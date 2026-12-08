@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { stripComments } from '../../testing/sourceScan';
 import {
   ALIGN_STAGE, alignStageLabel, confidenceVerdict, describeShift, halfExtent,
-  isWorthMoving, rotationAtEdge, shiftOntoReference,
+  isWorthMoving, rotationAtEdge, shiftOntoReference, storedAlignmentFor,
 } from './registration';
 
 const read = (p: string) => readFileSync(new URL(`../../../${p}`, import.meta.url), 'utf8');
@@ -100,5 +100,35 @@ describe('the Cloud registration panel', () => {
   it('says what the shift cannot do — rotate — and by how much', () => {
     expect(panel).toMatch(/rotationAtEdge\(alignment\.theta, halfExtent\(targetEntry\.bboxMin, targetEntry\.bboxMax\)\)/);
     expect(panel).toMatch(/is not applied — a georeference shift is a translation/);
+  });
+});
+
+/** The stored measurement carries the skeletons in the transfer and the
+ *  Compare (the rotation an Apply cannot shift stays in it): the panel
+ *  text says so, so the transfer panel has to send it. */
+describe('the stored registration in Tree Skeleton Transfer', () => {
+  const same = (a: string, b: string) => a === b;
+  const stored = { baselineDir: '/p/octrees/tls', dx: 0, dy: 0, theta: 0.01, cx: 3, cy: 4 };
+
+  it('is used when it was measured from the transfer’s baseline', () => {
+    expect(storedAlignmentFor(stored, '/p/octrees/tls', same)).toEqual({ dx: 0, dy: 0, theta: 0.01, cx: 3, cy: 4 });
+  });
+
+  it('is not used from another reference, nor when there is none', () => {
+    expect(storedAlignmentFor(stored, '/p/octrees/other', same)).toBeNull();
+    expect(storedAlignmentFor(null, '/p/octrees/tls', same)).toBeNull();
+    expect(storedAlignmentFor({ ...stored, theta: NaN }, '/p/octrees/tls', same)).toBeNull();
+  });
+
+  it('is sent on the transfer and the Compare, and the bridge passes it on', () => {
+    const panel = stripComments(read('src/components/shell/SkeletonTransferPanel.tsx'));
+    const transfer = panel.slice(panel.indexOf('const runTransfer'), panel.indexOf('const [views, setViews]'));
+    expect(transfer).toMatch(/const alignment = await currentAlignment\(\);/);
+    expect(transfer).toMatch(/targetHeight: tgtHeight,\s*alignment,\s*\}\);/);
+    const compare = panel.slice(panel.indexOf('const openCompare'), panel.indexOf('const setCompareColor'));
+    expect(compare).toMatch(/alignment: alignment \?\? null,\s*\}\);/);
+    const bridge = stripComments(read('src/persistence/desktopBridge.ts'));
+    const call = bridge.slice(bridge.indexOf("'octree_skeleton_transfer'"), bridge.indexOf("'octree_skeleton_transfer'") + 900);
+    expect(call).toMatch(/alignment: opts\.alignment,/);
   });
 });

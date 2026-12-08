@@ -132,6 +132,24 @@ export interface TreeBiomass {
 
 const CO2_PER_C = 44 / 12;
 
+/** One tree's biomass counted at an inclusion weight — the share of it a
+ *  plot boundary's edge correction counts (see metrics/plotStats
+ *  inclusionWeights). Every quantity and its σ scale by the same factor,
+ *  so computeBiomassTotals combines the weighted trees exactly as it
+ *  combines whole ones; the shared density and carbon fraction are
+ *  properties of the wood, not of how much of the tree is counted, and
+ *  stay as they are. A weight of 0 is a tree outside the plot. */
+export function weightTreeBiomass(b: TreeBiomass, w: number): TreeBiomass {
+  const k = Number.isFinite(w) ? Math.max(0, w) : 0;
+  return {
+    ...b,
+    volume: b.volume * k, volumeStd: b.volumeStd * k,
+    biomass: b.biomass * k, biomassStd: b.biomassStd * k,
+    carbon: b.carbon * k, carbonStd: b.carbonStd * k,
+    co2e: b.co2e * k, co2eStd: b.co2eStd * k,
+  };
+}
+
 /** Compute per-tree biomass + carbon + CO₂e with 1σ uncertainties. */
 export function computeTreeBiomass(t: TreeQsm, p: BiomassParams): TreeBiomass {
   const stemVol = t.stemVolume;

@@ -1269,11 +1269,12 @@ describe('one skeleton run at a time, and a log that outlives a crash', () => {
     expect((octree.match(/cancel::try_begin\("tst"\)/g) ?? []).length,
       'every tst command must claim the stage').toBe(2);
     // The guard rides inside the blocking closure, so it is released
-    // when the run ends — however it ends. Seven: the two tst commands,
+    // when the run ends — however it ends. Nine: the two tst commands,
     // the alignment, the centreline extraction, M3C2, the fine
-    // registration and the moved copy it writes, which claim their own
-    // stages the same way.
-    expect((octree.match(/spawn_blocking\(move \|\| \{\s*let _run = run;/g) ?? []).length).toBe(7);
+    // registration and the moved copy it writes, and the conversion of
+    // an import (a LAS / LAZ, or a text, PLY or E57 file), which claim
+    // their own stages the same way.
+    expect((octree.match(/spawn_blocking\(move \|\| \{\s*let _run = run;/g) ?? []).length).toBe(9);
     expect(octree).toMatch(/cancel::try_begin\("align"\)/);
     expect(octree).toMatch(/cancel::try_begin\("centerlines"\)/);
     expect(octree).toMatch(/cancel::try_begin\("m3c2"\)/);

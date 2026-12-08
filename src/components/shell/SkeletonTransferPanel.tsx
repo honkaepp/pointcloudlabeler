@@ -28,8 +28,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  useOctreeShell, type SkeletonTransferResult, type SkeletonColorMode,
+  useOctreeShell, type SkeletonTransferResult, type SkeletonColorMode, type SkeletonAlignment,
 } from './OctreeShellContext';
+import { describeShift, storedAlignmentFor } from './registration';
 import { onOctreeProgress } from '../../persistence/octreeStore';
 import {
   COMPARE_VIEWS_FILE, DEFAULT_EXPORT_SIZE, parseViews, serializeViews, buildSidecar, exportFileNames, exportStamp,
@@ -37,6 +38,7 @@ import {
 } from '../../three/comparePose';
 import type { SkeletonPlanar } from '../../persistence/skeletonPlanar';
 import { confirmDialog, alertDialog } from '../../ui/dialogs';
+import { nameWithKey } from '../../state/keybindings';
 import { guessFrame, suggestFrames, describeGuess, type HeightFrame } from './heightFrames';
 import { findDir, sameDir } from '../../persistence/datasetDirs';
 
@@ -91,6 +93,7 @@ interface Desktop {
   readFile?: (path: string) => Promise<ArrayBuffer>;
   writeFile?: (path: string, content: string) => Promise<boolean>;
   writeFileBytes?: (path: string, bytes: Uint8Array) => Promise<boolean>;
+  octreeSkeletonAlignmentRead?: (targetDir: string) => Promise<SkeletonAlignment | null>;
 }
 
 export default function SkeletonTransferPanel() {
@@ -272,6 +275,35 @@ export default function SkeletonTransferPanel() {
   const frameSuggestion = suggestFrames(baselineGuess, targetGuess);
   const [baseHeight, setBaseHeight] = useState<HeightFrame>('stored');
   const [tgtHeight, setTgtHeight] = useState<HeightFrame>('stored');
+
+  // THE STORED REGISTRATION. The Cloud registration panel keeps its
+  // measurement beside the target (skeleton_alignment.json): the
+  // transform from the baseline's skeletons onto the target's trees.
+  // Its Apply moves the target by the translation and cannot rotate, so
+  // the rest (the rotation, and the whole of it before Apply) stays in
+  // the measurement, and the transfer and the Compare take the
+  // skeletons through it. Read fresh whenever the pair changes and
+  // again right before a run, since the other panel can measure while
+  // this one is open.
+  const [storedAlignment, setStoredAlignment] = useState<SkeletonAlignment | null>(null);
+  const [useStoredAlignment, setUseStoredAlignment] = useState(true);
+  const readStoredAlignment = useCallback(async (dir: string): Promise<SkeletonAlignment | null> => {
+    if (!dir || !desktop?.octreeSkeletonAlignmentRead) return null;
+    try { return await desktop.octreeSkeletonAlignmentRead(dir); } catch { return null; }
+  }, [desktop]);
+  useEffect(() => {
+    let alive = true;
+    void readStoredAlignment(targetDir).then((a) => { if (alive) setStoredAlignment(a); });
+    return () => { alive = false; };
+  }, [targetDir, readStoredAlignment]);
+  const alignmentHere = storedAlignmentFor(storedAlignment, baselineDir, sameDir);
+  /** The registration a run takes the skeletons through, read again now. */
+  const currentAlignment = useCallback(async () => {
+    if (!useStoredAlignment) return undefined;
+    const a = await readStoredAlignment(targetDir);
+    setStoredAlignment(a);
+    return storedAlignmentFor(a, baselineDir, sameDir) ?? undefined;
+  }, [useStoredAlignment, readStoredAlignment, targetDir, baselineDir]);
 
   useEffect(() => {
     setBaseHeight(frameSuggestion.baseline);
@@ -530,13 +562,14 @@ export default function SkeletonTransferPanel() {
     const targetIsOpen = sameDir(targetDir, octree?.dir);
     const name = targetLabel || 'the target';
     const msg = !targetIsOpen
-      ? `Skeleton Transfer REPLACES every tree_id + semantic class in ${name} with the labels propagated from ${baselineLabel || 'the baseline'}.\n\n${name} is not the dataset you have open, so its existing labels — if it has any — cannot be checked from here and will be lost. This is saved immediately and can't be undone with Ctrl+Z.\n\nContinue?`
+      ? `Skeleton Transfer REPLACES every tree_id + semantic class in ${name} with the labels propagated from ${baselineLabel || 'the baseline'}.\n\n${name} is not the dataset you have open, so its existing labels — if it has any — cannot be checked from here and will be lost. This is saved immediately and can't be undone with ${nameWithKey('edit.undo')}.\n\nContinue?`
       : api.hasTreeIds()
-        ? `${name} already has tree_id data (e.g. an imported column or a previous segmentation).\n\nSkeleton Transfer REPLACES every tree_id + semantic class with the labels propagated from the baseline. The existing values will be lost. This is saved immediately and can't be undone with Ctrl+Z.\n\nContinue?`
+        ? `${name} already has tree_id data (e.g. an imported column or a previous segmentation).\n\nSkeleton Transfer REPLACES every tree_id + semantic class with the labels propagated from the baseline. The existing values will be lost. This is saved immediately and can't be undone with ${nameWithKey('edit.undo')}.\n\nContinue?`
         : `Skeleton Transfer writes fresh tree_ids + semantic classes from the baseline's QSM skeletons, overwriting any existing labels in ${name}. Continue?`;
     if (!await confirmDialog(msg)) return;
     setBusy('transfer'); setPct(0); setError(null); setTransferResult(null); setStopping(false);
     try {
+      const alignment = await currentAlignment();
       const res = await api.skeletonTransfer(baselineDir, targetDir, {
         distanceThreshold: distanceCm * 0.01,
         skeletonSpacing: spacingMm * 0.001,
@@ -551,6 +584,7 @@ export default function SkeletonTransferPanel() {
         dropFarFragments: dropFragments,
         baselineHeight: baseHeight,
         targetHeight: tgtHeight,
+        alignment,
       });
       setTransferResult(res);
       // Colour by tree_id to show the result — but only when the
@@ -572,7 +606,7 @@ export default function SkeletonTransferPanel() {
     }
   }, [api, baselineDir, targetDir, octree?.dir, targetLabel, baselineLabel,
       distanceCm, spacingMm, groundCm, baselineGroundCm, rCoverCm, minPts, qsmModels, skipAdded, dropFragments,
-      labelBeyond, baseHeight, tgtHeight, setDisplay, setFilters, showCloud]);
+      labelBeyond, baseHeight, tgtHeight, setDisplay, setFilters, showCloud, currentAlignment]);
 
   // -------------------- COMPARE (step 4) -----------------------------
   // The view itself is three/CompareView.tsx, shown by the shell in place
@@ -618,6 +652,12 @@ export default function SkeletonTransferPanel() {
     // there first — the view replaces the editor while it is up.
     try { await api?.save(); }
     catch (e) { setError(`Could not save the open cloud before comparing: ${e instanceof Error ? e.message : String(e)}`); return; }
+    const alignment = await currentAlignment();
+    // Skeletons already on screen from this baseline follow the same
+    // registration as the Compare draws them through.
+    if (skeletonOverlay && sameDir(skeletonOverlay.sourceDir, baselineDir)) {
+      setSkeletonOverlay({ ...skeletonOverlay, alignment: alignment ?? null });
+    }
     setCompare({
       sourceDir: baselineDir, targetDir, colorMode: 'tree_id', showSkeleton: false, skeletonColor: skelColor,
       hideUnlabeled: false,
@@ -625,8 +665,11 @@ export default function SkeletonTransferPanel() {
       // (a normalised plot beside an epoch in elevation); as stored
       // otherwise, so a real vertical offset between two epochs shows.
       alignHeights: frameSuggestion.mismatch,
+      // The target's trees where the skeletons are, through the
+      // stored registration — as the transfer matched them.
+      alignment: alignment ?? null,
     });
-  }, [api, baselineDir, targetDir, setCompare, skelColor, frameSuggestion.mismatch]);
+  }, [api, baselineDir, targetDir, setCompare, skelColor, frameSuggestion.mismatch, currentAlignment, skeletonOverlay, setSkeletonOverlay]);
 
   const setCompareColor = useCallback((m: CompareColorMode) => {
     setCompare((prev) => (prev ? { ...prev, colorMode: m } : prev));
@@ -651,6 +694,9 @@ export default function SkeletonTransferPanel() {
         setSkeletonOverlay({
           origin: payload.origin, xyz: payload.xyz, treeId: payload.treeId, order: payload.order,
           radiusMm: payload.radiusMm, colorMode: skelColor, sourceDir: compare.sourceDir,
+          // Over the target pane, through the registration the Compare
+          // was opened with.
+          alignment: compare.alignment ?? null,
         });
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -1123,6 +1169,23 @@ export default function SkeletonTransferPanel() {
             {targetDir && !sameDir(targetDir, octree?.dir)
               && ' It is not the open dataset, so it picks the new labels up the next time you open it.'}
           </div>
+          {storedAlignment && (alignmentHere ? (
+            <label className="mono text-[9.5px] flex items-start gap-1.5 px-0.5" style={{ color: 'var(--text-dim)', lineHeight: 1.5 }}
+              title="The measurement the Cloud registration panel stored beside the target. Its Apply moves the target by the translation; a rotation cannot be shifted, so it stays in the measurement and the skeletons are taken through it here and in the Compare.">
+              <input type="checkbox" checked={useStoredAlignment} disabled={!!busy}
+                onChange={(e) => setUseStoredAlignment(e.target.checked)} />
+              <span>
+                take the skeletons through the stored registration
+                ({describeShift(alignmentHere.dx, alignmentHere.dy)}
+                {Math.abs(alignmentHere.theta) > 1e-6 ? `, ${(alignmentHere.theta * 180 / Math.PI).toFixed(2)}°` : ''})
+              </span>
+            </label>
+          ) : (
+            <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
+              The registration stored beside {targetLabel || 'the target'} was measured from another reference, so
+              it is not used here. Measure it from {baselineLabel || 'this baseline'} in Cloud registration to use it.
+            </div>
+          ))}
           <div className="mono text-[9.5px]" style={{ lineHeight: 1.5, color: cached[baselineDir] && cached[baselineDir]!.complete !== false ? 'var(--text-mute)' : '#e6c068' }}>
             {cached[baselineDir] && cached[baselineDir]!.complete === false
               ? `${baselineLabel}'s cached skeletons are PARTIAL — ${cached[baselineDir]!.treeCount} trees `

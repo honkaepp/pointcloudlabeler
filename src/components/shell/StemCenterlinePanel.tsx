@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
+import { panelScope, usePanelState } from './panelSession';
 import { csvNum, csvBlob } from '../../io/csv';
 import { saveCsvFile } from '../../io/saveDownload';
 
@@ -57,10 +58,15 @@ export default function StemCenterlinePanel() {
   // "whatever the cover generation itself needs", which is the
   // backend's own precondition of thirty points.
   const [minPts, setMinPts] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const [result, setResult] = useState<Result | null>(null);
+  // The result, and a run still going, outlive the panel: closing it
+  // and opening it again on the same dataset shows them (see
+  // panelSession.ts). A run that ends while the panel is closed lands
+  // here all the same.
+  const kept = panelScope('centerline', octree?.dir);
+  const [busy, setBusy] = usePanelState(kept, 'busy', false);
+  const [error, setError] = usePanelState<string | null>(kept, 'error', null);
+  const [note, setNote] = usePanelState<string | null>(kept, 'note', null);
+  const [result, setResult] = usePanelState<Result | null>(kept, 'result', null);
   // A run streams the whole cloud and then fits every tree — minutes on
   // a large plot — and it used to show nothing but a busy label, with no
   // way to stop it. The backend reports on the "centerlines" channel

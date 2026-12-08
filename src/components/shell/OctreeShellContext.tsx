@@ -14,7 +14,7 @@ import { createContext, useContext } from 'react';
 import type { AnalysisLayer, LayerKind, LayerPayload } from '../../layers/analysisLayers';
 import type { CompareApi, CompareRequest } from '../../three/comparePose';
 import type { IsolateMargin } from '../../three/filterGeometry';
-import type { OctreeListEntry, OpenOctree, RasterLayer } from '../../persistence/octreeReader';
+import type { DensityMetricsResult, OctreeListEntry, OpenOctree, RasterLayer } from '../../persistence/octreeReader';
 import type { BranchFile } from '../../persistence/branchStore';
 
 /** A second (and beyond) point cloud rendered into the scene as a
@@ -1146,9 +1146,10 @@ export const DEFAULT_GROUND_PARAMS: GroundParams = {
 
 // --- Report hand-off summaries -------------------------------------------
 //
-// Stem taper, tree growth and M3C2 are computed on demand and, unlike
-// TreeMetric / QsmResult / DensityMetricsResult, never persisted to disk —
-// they live only in their panel's local state. Field validation has the
+// Stem taper, tree growth, M3C2 and the density metrics' plot summary
+// are computed on demand and, unlike TreeMetric / QsmResult, never
+// persisted to disk — they live only in their panel's local state (the
+// density run writes its rasters, not its summary). Field validation has the
 // same shape of problem: ValidationPanel computes real stats but nothing
 // ever wrote them anywhere the Report panel could read. Each producing
 // panel drops its finished, already-computed summary into one of the slots
@@ -1199,8 +1200,10 @@ export interface TaperMeasurement {
   dbhCm: number;
   heightM: number;
   stemVolumeM3: number;
-  sawlogM3: number;
-  pulpwoodM3: number;
+  /** The stem's volume in each assortment class of the shared table
+   *  (metrics/assortmentSettings.ts), in its order — every class, the
+   *  ones the user added too. */
+  byClass: Array<{ id: string; name: string; volumeM3: number }>;
 }
 
 // 'survey', 'viewtools' and 'height' are the Survey, Views & video and
@@ -1351,6 +1354,12 @@ export interface OctreeShellState {
    *  Owned by M3C2Panel; see {@link M3C2Summary}. */
   m3c2Summary: M3C2Summary | null;
   setM3c2Summary: (s: M3C2Summary | null) => void;
+  /** The Density metrics panel's last run on this dataset — hand-off for
+   *  the Report panel, which offered "Run density panel" and then never
+   *  read it. Owned by DensityMetricsPanel (it shows this as its result);
+   *  reset with the other summaries when the dataset changes. */
+  densityResult: DensityMetricsResult | null;
+  setDensityResult: (d: DensityMetricsResult | null) => void;
   /** The last fine registration's position error (m) — hand-off to the
    *  M3C2 panel's registration error. Owned by FineRegistrationPanel;
    *  null until a measurement, cleared with it. */

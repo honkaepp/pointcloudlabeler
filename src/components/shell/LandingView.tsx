@@ -9,7 +9,8 @@
 import type { OctreeListEntry } from '../../persistence/octreeReader';
 import { PRODUCT_NAME } from '../PointCloudLabelerLogo';
 import { OPENABLE_SUMMARY, pickData } from '../../io/dataOpen';
-import { formatChord } from '../../state/keybindings';
+import { formatChord, useKeybindings } from '../../state/keybindings';
+import { openHelp } from '../../help/helpStore';
 
 interface Props {
   list: OctreeListEntry[];
@@ -18,6 +19,8 @@ interface Props {
 }
 
 export default function LandingView({ list, onImport, onOpen }: Props) {
+  // The user's own keys; an unbound one is left out of the line.
+  const keys = useKeybindings();
   return (
     <div className="absolute inset-0 flex items-center justify-center">
       <div className="flex flex-col items-center" style={{ width: 600, maxWidth: '90%' }}>
@@ -92,7 +95,10 @@ export default function LandingView({ list, onImport, onOpen }: Props) {
         )}
 
         <div className="mono text-[10px] mt-7 flex items-center gap-1.5" style={{ color: 'var(--text-mute)' }}>
-          Press <span className="kbd">{formatChord('mod+k')}</span> for commands
+          {keys['view.palette'] && <>Press <span className="kbd">{formatChord(keys['view.palette'])}</span> for commands ·</>}
+          {keys['help.open'] && <span className="kbd">{formatChord(keys['help.open'])}</span>}{keys['help.open'] ? ' for the' : 'Open the'}
+          <button type="button" onClick={() => openHelp()} className="underline underline-offset-2"
+            style={{ color: 'var(--accent)', background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>user guide</button>
         </div>
       </div>
     </div>

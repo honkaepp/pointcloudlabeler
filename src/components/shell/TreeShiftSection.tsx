@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { TreeSummaryEntry } from '../../persistence/octreeReader';
 import { treeIdColor } from '../../three/palette';
+import { pushKeyLayer, KEY_LAYER } from '../../state/keyLayers';
 import { dragPicker, rayPlane, type PickPlane } from '../../three/planePick';
 import {
   dragDelta, dragPlane, getTreeShift, moveBy, setTreeShift, shiftAway, shiftBearing, subscribeTreeShift,
@@ -163,10 +164,15 @@ export default function TreeShiftSection({
     // Through an updater: the shell's setter is React's own, which would
     // CALL a function handed to it as the next state.
     setWorldPicker(() => picker);
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDragOn(false); };
-    window.addEventListener('keydown', onKey);
+    // Esc ends dragging, and only that (a gesture layer,
+    // state/keyLayers.ts): the selection stays.
+    const popKeys = pushKeyLayer((chord) => {
+      if (chord !== 'Escape') return false;
+      setDragOn(false);
+      return true;
+    }, KEY_LAYER.gesture);
     return () => {
-      window.removeEventListener('keydown', onKey);
+      popKeys();
       setWorldPicker(null);
     };
   }, [dragOn, setWorldPicker]);

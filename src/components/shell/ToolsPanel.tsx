@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
 import { isDeadwoodExtra } from '../../persistence/octreeReader';
-import { useKeybindings, formatChord } from '../../state/keybindings';
+import { useKeybindings, formatChord, keySuffix } from '../../state/keybindings';
 import { confirmDialog } from '../../ui/dialogs';
 
 export default function ToolsPanel() {
@@ -17,6 +17,9 @@ export default function ToolsPanel() {
   // are discoverable; empty when the user has cleared the binding.
   const assignKey = keys['edit.assign'] ? formatChord(keys['edit.assign']) : '';
   const resetKey = keys['edit.reset'] ? formatChord(keys['edit.reset']) : '';
+  // The keys the hints below name: the user's own, or none when unbound.
+  const modeKey = keys['mode.toggle'] ? formatChord(keys['mode.toggle']) : '';
+  const measureKey = keys['mode.measure'] ? formatChord(keys['mode.measure']) : '';
   const hasSel = selectedCount > 0;
   const ready = !!api;
   const canSelect = editMode && !measuring;
@@ -36,7 +39,7 @@ export default function ToolsPanel() {
 
   return (
     <div className="flex flex-col gap-3" style={{ width: 252 }}>
-      {/* Mode — camera vs edit. Space toggles globally; the chip here
+      {/* Mode — camera vs edit. Its key toggles globally; the chip here
           mirrors the active mode so the user can see at a glance which
           one a left-drag will execute. */}
       <Section label="Mode">
@@ -49,7 +52,7 @@ export default function ToolsPanel() {
           ]}
         />
         <Hint>
-          <b>Space</b> toggles · Camera: drag rotates · Edit: drag selects, <b>Shift</b>+drag orbits, <b>Shift</b>+click picks id
+          {modeKey && <><b>{modeKey}</b> toggles · </>}Camera: drag rotates · Edit: drag selects, <b>Shift</b>+drag orbits, <b>Shift</b>+click picks id
         </Hint>
         <button
           onClick={() => setMeasuring(!measuring)}
@@ -59,12 +62,12 @@ export default function ToolsPanel() {
             background: measuring ? 'rgba(255,210,74,0.12)' : 'transparent',
             color: measuring ? '#ffd24a' : 'var(--text-dim)',
           }}
-          title="Measure distance between two points (M)"
+          title={`Measure distance between two points${keySuffix(keys['mode.measure'])}`}
         >
           <RulerIcon /> {measuring ? 'Measuring…' : 'Measure'}
         </button>
         {measuring && (
-          <Hint>Click two points for a 3D distance · drag still orbits · <b>Esc</b> clears · <b>M</b> exits</Hint>
+          <Hint>Click two points for a 3D distance · drag still orbits · <b>Esc</b> clears{measureKey && <> · <b>{measureKey}</b> exits</>}</Hint>
         )}
       </Section>
 
@@ -90,7 +93,7 @@ export default function ToolsPanel() {
           />
         </div>
         {!canSelect && (
-          <Hint>Selection is off in Camera mode — press <b>Space</b> or click <b>Edit</b> above.</Hint>
+          <Hint>Selection is off in Camera mode — {modeKey && <>press <b>{modeKey}</b> or </>}click <b>Edit</b> above.</Hint>
         )}
       </Section>
 
@@ -224,8 +227,8 @@ export default function ToolsPanel() {
           Both are fully undoable and never touch the source file. */}
       <Section label="Points">
         <div className="grid grid-cols-2 gap-1.5">
-          <button className="btn !h-7 !px-2 mono text-[11px]" disabled={!ready || !hasSel} onClick={() => api?.apply({ deleted: 1 })} title="Delete selected — removed from the view and from every export (Delete / Backspace)">Delete</button>
-          <button className="btn !h-7 !px-2 mono text-[11px]" disabled={!ready || !hasSel} onClick={() => api?.apply({ deleted: 2 })} title="Restore previously deleted points in the selection">Restore</button>
+          <button className="btn !h-7 !px-2 mono text-[11px]" disabled={!ready || !hasSel} onClick={() => api?.apply({ deleted: 1 })} title={`Delete selected — removed from the view and from every export${keySuffix(keys['edit.delete'])}`}>Delete</button>
+          <button className="btn !h-7 !px-2 mono text-[11px]" disabled={!ready || !hasSel} onClick={() => api?.apply({ deleted: 2 })} title={`Restore previously deleted points in the selection${keySuffix(keys['edit.restore'])}`}>Restore</button>
         </div>
         <button
           className="btn btn-ghost !h-7 w-full justify-center mono text-[11px] mt-1.5"

@@ -14,6 +14,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
+import { useKeybindings, keySuffix, formatChord, type KeyActionId } from '../../state/keybindings';
+import { useActionKeys, KEY_LAYER } from '../../state/keyLayers';
 import { viewer, type CameraPose } from './viewToolsStore';
 import { sectionPose } from './SlabPanel';
 import { planePicker } from '../../three/planePick';
@@ -28,10 +30,11 @@ const SLABS = [0.025, 0.05, 0.1];
 
 type ClickMode = 'move' | 'radius' | 'add';
 
-const CLICKS: [ClickMode, string, string, string][] = [
-  ['move', 'Move', 'M', 'Click where the centre of the stem is'],
-  ['radius', 'Radius', 'R', 'Click on the bark: the circle goes through it'],
-  ['add', 'Add', 'A', 'Click the centre of a stem that has none'],
+/** The click modes: mode, button, its key's action, what to click. */
+const CLICKS: [ClickMode, string, KeyActionId, string][] = [
+  ['move', 'Move', 'stemReview.move', 'Click where the centre of the stem is'],
+  ['radius', 'Radius', 'stemReview.radius', 'Click on the bark: the circle goes through it'],
+  ['add', 'Add', 'stemReview.add', 'Click the centre of a stem that has none'],
 ];
 
 interface CaliperFit {
@@ -196,31 +199,23 @@ export default function StemReview() {
 
   const exit = useCallback(() => { setMode(null); setForestState({ review: null, mode: 'select' }); }, []);
 
-  // keys: ← → step, Enter accepts, Delete deletes, M R A click modes, F fits,
-  // Esc ends the click mode, then the review. Taken before the editor's own
-  // bindings (Delete there deletes the selected points).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const k = e.key;
-      let done = true;
-      if (k === 'ArrowRight' || k === 'PageDown') go(1);
-      else if (k === 'ArrowLeft' || k === 'PageUp') go(-1);
-      else if (k === 'Enter') accept();
-      else if (k === 'Delete' || k === 'Backspace') remove();
-      else if (k === 'm' || k === 'M') setMode((m) => (m === 'move' ? null : 'move'));
-      else if (k === 'r' || k === 'R') setMode((m) => (m === 'radius' ? null : 'radius'));
-      else if (k === 'a' || k === 'A') setMode((m) => (m === 'add' ? null : 'add'));
-      else if (k === 'f' || k === 'F') void fit();
-      else if (k === 'Escape') { if (modeRef.current) setMode(null); else exit(); }
-      else done = false;
-      if (done) { e.preventDefault(); e.stopPropagation(); }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [go, accept, remove, fit, exit]);
+  // The review's keys — ← → step, Enter accepts, Delete deletes, M R A the
+  // click modes, F fits, Esc ends the click mode, then the review — are
+  // rebindable panel keys (state/keybindings.ts), taken before the
+  // editor's own (Delete there deletes the selected points) and before
+  // Tree review's, so one press does one thing (state/keyLayers.ts).
+  const keys = useKeybindings();
+  useActionKeys(r !== null, {
+    'forestReview.next': () => go(1),
+    'forestReview.prev': () => go(-1),
+    'forestReview.ok': () => accept(),
+    'stemReview.delete': () => remove(),
+    'stemReview.move': () => setMode((m) => (m === 'move' ? null : 'move')),
+    'stemReview.radius': () => setMode((m) => (m === 'radius' ? null : 'radius')),
+    'stemReview.add': () => setMode((m) => (m === 'add' ? null : 'add')),
+    'stemReview.fit': () => { void fit(); },
+    'forestReview.end': () => { if (modeRef.current) setMode(null); else exit(); },
+  }, KEY_LAYER.review);
 
   if (!r) return null;
   const total = r.order.length;
@@ -246,15 +241,15 @@ export default function StemReview() {
         <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>this stem is gone</div>
       )}
       <div className="flex gap-1">
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={() => go(-1)} disabled={r.index === 0} title="Previous stem (←)">◀</button>
-        <button type="button" className="btn btn-primary !h-6 flex-[2] justify-center mono text-[10px]" onClick={accept} title="The stem is right: mark it and go on (Enter)">OK ▶</button>
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={() => go(1)} disabled={r.index >= total - 1} title="Next stem without marking (→)">▶</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={() => go(-1)} disabled={r.index === 0} title={`Previous stem${keySuffix(keys['forestReview.prev'])}`}>◀</button>
+        <button type="button" className="btn btn-primary !h-6 flex-[2] justify-center mono text-[10px]" onClick={accept} title={`The stem is right: mark it and go on${keySuffix(keys['forestReview.ok'])}`}>OK ▶</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={() => go(1)} disabled={r.index >= total - 1} title={`Next stem without marking${keySuffix(keys['forestReview.next'])}`}>▶</button>
       </div>
       <div className="flex gap-1">
-        {CLICKS.map(([m, label, key, hint]) => {
+        {CLICKS.map(([m, label, action, hint]) => {
           const on = mode === m;
           return (
-            <button key={m} type="button" title={`${hint} (${key})`} onClick={() => setMode(on ? null : m)}
+            <button key={m} type="button" title={`${hint}${keySuffix(keys[action])}`} onClick={() => setMode(on ? null : m)}
               className="flex-1 rounded py-1 mono text-[10px]"
               style={{
                 border: `1px solid ${on ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
@@ -264,12 +259,12 @@ export default function StemReview() {
           );
         })}
         <button type="button" className="btn !h-6 !px-1.5 mono text-[10px]" disabled={busy || !cur} onClick={() => void fit()}
-          title="Fit a circle to the points of the slab round the stem (the virtual caliper) and take it (F)">Fit</button>
-        <button type="button" className="btn !h-6 !px-1.5 mono text-[10px]" disabled={!cur} onClick={remove} title="Delete the stem: a stump, a shrub, a branch (Delete)">Delete</button>
+          title={`Fit a circle to the points of the slab round the stem (the virtual caliper) and take it${keySuffix(keys['stemReview.fit'])}`}>Fit</button>
+        <button type="button" className="btn !h-6 !px-1.5 mono text-[10px]" disabled={!cur} onClick={remove} title={`Delete the stem: a stump, a shrub, a branch${keySuffix(keys['stemReview.delete'])}`}>Delete</button>
       </div>
       {mode && (
         <div className="mono text-[9.5px]" style={{ color: 'var(--accent)', lineHeight: 1.4 }}>
-          {CLICKS.find(([m]) => m === mode)?.[3]}. Esc to move the view.
+          {CLICKS.find(([m]) => m === mode)?.[3]}.{keys['forestReview.end'] ? ` ${formatChord(keys['forestReview.end'])} to move the view.` : ''}
         </div>
       )}
       {note && <div className="mono text-[9.5px]" style={{ color: note.warn ? 'var(--danger, #f87171)' : 'var(--text-dim)', lineHeight: 1.4 }}>{note.text}</div>}
@@ -297,7 +292,7 @@ export default function StemReview() {
         ))}
       </div>
       <div className="flex gap-1">
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={exit} title="Back to the view as it was (Esc)">End review</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={exit} title={`Back to the view as it was${keySuffix(keys['forestReview.end'])}`}>End review</button>
       </div>
     </div>
   );

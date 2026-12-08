@@ -1,11 +1,9 @@
 // E57 preprocessing commands.
 //
 // E57 (ASTM E2807) is the universal interchange format for terrestrial
-// and mobile laser scanning. Every major vendor (FARO Focus / Orbis,
-// Leica BLK360 / RTC360 / Cyclone, Trimble X7 / X9, NavVis VLX, Emesent
-// Hovermap / Aura, XGRIDS Lixel, GreenValley LiDAR360) can export E57
-// from their processing software, so one importer covers a wide swath
-// of the Preprocessing module without per-vendor SDKs.
+// and mobile laser scanning. Scanners and the software that registers
+// their scans export E57 whoever made them, so one importer covers a
+// wide swath of the Preprocessing module without per-vendor SDKs.
 //
 // E57 is fully pure-Rust here: we read both metadata AND point bytes via
 // the `e57` crate (MIT, no FFI, no unsafe). `e57_export_region` actually

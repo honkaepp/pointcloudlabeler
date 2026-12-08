@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
+import { panelScope, usePanelState } from './panelSession';
 import type { TreeMetric, QsmResult } from '../../persistence/octreeReader';
 import { loadTreeMetrics } from '../../metrics/loadMetrics';
 import { csvField, csvText } from '../../io/csv';
@@ -55,14 +56,20 @@ export default function CrossSensorPanel() {
   const { octree, octreeList, api } = useOctreeShell();
   const desktop = (window as unknown as { desktop?: Desktop }).desktop;
 
-  const [alsDir, setAlsDir] = useState('');
-  const [tlsDir, setTlsDir] = useState('');
-  const [radius, setRadius] = useState(2.5);
-  const [method, setMethod] = useState<MatchMethod>('optimal');
+  // The join — the two clouds' measurements and the radius and method it
+  // is paired with — outlives the panel: closing it and opening it again
+  // on the same dataset shows it as it was, and a measurement that ends
+  // while the panel is closed lands here all the same (see
+  // panelSession.ts).
+  const kept = panelScope('crosssensor', octree?.dir);
+  const [alsDir, setAlsDir] = usePanelState(kept, 'alsDir', '');
+  const [tlsDir, setTlsDir] = usePanelState(kept, 'tlsDir', '');
+  const [radius, setRadius] = usePanelState(kept, 'radius', 2.5);
+  const [method, setMethod] = usePanelState<MatchMethod>(kept, 'method', 'optimal');
 
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [stage, setStage] = useState<string | null>(null);
+  const [busy, setBusy] = usePanelState(kept, 'busy', false);
+  const [error, setError] = usePanelState<string | null>(kept, 'error', null);
+  const [stage, setStage] = usePanelState<string | null>(kept, 'stage', null);
   // Each cloud's measurement is a pass over the whole of it, reported on
   // the "metrics" channel; a Stop reaches the one that is running.
   const [metricsPct, setMetricsPct] = useState(0);
@@ -82,9 +89,12 @@ export default function CrossSensorPanel() {
   }, [desktop]);
   // Kept raw so changing the radius or the method re-pairs instantly
   // without re-streaming either cloud — only the pairing depends on them.
-  const [loaded, setLoaded] = useState<{
+  // Tagged with the two datasets it was measured on, and shown only while
+  // those are still the two picked.
+  const [measured, setLoaded] = usePanelState<{
+    alsDir: string; tlsDir: string;
     als: TreeMetric[]; tls: TreeMetric[]; volumes: Map<number, number> | null;
-  } | null>(null);
+  } | null>(kept, 'loaded', null);
 
   useEffect(() => {
     if (octreeList.length === 0) return;
@@ -95,8 +105,11 @@ export default function CrossSensorPanel() {
     }
   }, [octreeList, octree, alsDir, tlsDir]);
 
-  // A new dataset list invalidates a result computed from the old one.
-  useEffect(() => { setLoaded(null); }, [alsDir, tlsDir]);
+  // Another dataset on either side invalidates a result computed from
+  // the old pair. Derived rather than cleared by an effect: an effect on
+  // the two picks also ran when the panel mounted, and would have thrown
+  // the kept result away every time the panel was opened again.
+  const loaded = measured && measured.alsDir === alsDir && measured.tlsDir === tlsDir ? measured : null;
 
   const run = useCallback(async () => {
     if (!desktop || !alsDir || !tlsDir) return;
@@ -117,14 +130,14 @@ export default function CrossSensorPanel() {
           if (qsm) volumes = new Map(qsm.trees.map(t => [t.treeId, t.stemVolume]));
         } catch { volumes = null; }
       }
-      setLoaded({ als, tls, volumes });
+      setLoaded({ alsDir, tlsDir, als, tls, volumes });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setLoaded(null);
     } finally {
       setBusy(false); setStage(null); setStopping(false); setMetricsPct(0);
     }
-  }, [desktop, alsDir, tlsDir, api]);
+  }, [desktop, alsDir, tlsDir, api, setBusy, setError, setStage, setLoaded]);
 
   const join: JoinResult | null = useMemo(
     () => (loaded ? joinSensors(loaded.als, loaded.tls, { radius, method }) : null),
@@ -144,7 +157,7 @@ export default function CrossSensorPanel() {
   // Fit on the trees BOTH sensors saw, then predict for the ones ALS
   // found and the ground scan did not. Those are the trees the plot
   // total is currently missing entirely.
-  const [useModel, setUseModel] = useState(false);
+  const [useModel, setUseModel] = usePanelState(kept, 'useModel', false);
   const model: FittedModel | null = useMemo(() => {
     if (!join || !loaded) return null;
     const pairs: TrainingPair[] = [];

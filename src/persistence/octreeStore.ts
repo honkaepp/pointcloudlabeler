@@ -36,8 +36,9 @@ export interface OctreeImportResult {
 export interface OctreeImportOptions {
   /** Source LAZ/LAS path (native filesystem path, not a File object). */
   srcPath: string;
-  /** Target directory the converter writes into. Will be created if it
-   *  doesn't exist; existing files inside are overwritten. */
+  /** Target directory the converter writes into. Created if it does
+   *  not exist. A directory that already holds a dataset is refused
+   *  unless `ifExists` says otherwise. */
   outDir: string;
   /** Human-readable name stored in metadata.json. */
   name: string;
@@ -80,6 +81,42 @@ export interface OctreeImportOptions {
   /** A text, PLY or E57 source: which of its columns fills which field
    *  (io/pointFile.ts). Ignored for LAS/LAZ. */
   mapping?: PointFileMapping;
+  /** When `outDir` already holds a dataset: 'refuse' (the default — the
+   *  error starts with DATASET_EXISTS, see isDatasetExists), 'keep'
+   *  (keep both: the new one goes to a free name beside it, and the
+   *  result's outDir says which) or 'replace' (the dataset there, with
+   *  its edits, review marks, species and branches, is rebuilt). */
+  ifExists?: 'refuse' | 'keep' | 'replace';
+}
+
+/** The start of the converter's refusal to write over a dataset. */
+export const DATASET_EXISTS = 'DATASET_EXISTS';
+
+/** Whether an import failed because its dataset folder is taken. */
+export function isDatasetExists(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : String(e);
+  return msg.startsWith(DATASET_EXISTS);
+}
+
+/** The stage a running conversion answers Stop on (octree.rs IMPORT_STAGE). */
+export const IMPORT_STAGE = 'import';
+
+/** Whether an import ended because it was stopped (octree.rs IMPORT_STOPPED). */
+export function isImportStopped(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : String(e);
+  return msg.startsWith('Stopped');
+}
+
+/** What the import does when a dataset already has the name. */
+export type DatasetConflictChoice = 'keep' | 'replace' | 'cancel';
+
+/** The question asked when a dataset already has the name, in words. */
+export function datasetConflictText(fileName: string, datasetName: string): { title: string; body: string; replace: string } {
+  return {
+    title: `A dataset named \u201c${datasetName}\u201d is already in this project`,
+    body: `Importing ${fileName} would go into the same folder. Keep both imports the new cloud under a new name beside it; the dataset that is there stays as it is.`,
+    replace: 'Replace rebuilds that dataset from this file. Its saved edits (tree ids, labels, deletions), tree merges, review marks, species, plot boundary and hand-measured branches are deleted and cannot be brought back.',
+  };
 }
 
 type DesktopApi = {

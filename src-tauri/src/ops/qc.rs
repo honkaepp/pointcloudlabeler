@@ -369,7 +369,7 @@ pub fn compute_flags(
             if e.out {
                 push(&mut out, FlagCode::CrownLarge, Severity::Warning,
                     format!("Crown area {:.1} m² is {} the plot median ({:.1} m²)", t.crown_area, excess_text(&e), c_med),
-                    "Likely two trees fused into one. Isolate this tree, lasso the half to peel off, click Split.");
+                    "Likely two trees fused into one. Isolate this tree, lasso the half to peel off, and press Split off lassoed points → new tree in Tree review.");
             }
         }
 
@@ -454,7 +454,7 @@ pub fn compute_flags(
                 if z > 4.0 {
                     push(&mut out, FlagCode::QsmVolume, Severity::Warning,
                         format!("Stem volume {:.2} m³ is {z:.1}σ above plot median ({:.2} m³)", q.stem_volume, v_med),
-                        "Likely a runaway slice radius. Check the taper sparkline (Metrics panel) and consider re-running QSM with a smaller continuity tolerance.");
+                        "Likely a runaway slice radius: a branch, a neighbour or noise in a stem slice. Click the tree's row in the Metrics tab to see its taper, fix the segmentation in Tree review if a neighbour is in it, then re-run the QSM — a higher Min points / slice or a larger Slice height makes each slice's circle rest on more points.");
                 }
             }
         }

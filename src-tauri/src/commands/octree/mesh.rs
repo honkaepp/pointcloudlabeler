@@ -19,7 +19,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::survey::{class, for_each_point, frame, lossy, safe_name, surface_grid, voxel_key, Dxf};
+use super::survey::{class, for_each_point, frame, free_stem, lossy, safe_name, surface_grid, voxel_key, Dxf};
 use super::ProgressSink;
 
 #[derive(Deserialize, JsonSchema, Clone, Debug)]
@@ -536,7 +536,8 @@ pub fn run_mesh(p: &MeshParams, progress: ProgressSink) -> Result<MeshResult, St
     progress(0.85);
     let mdir = dir.join("mesh");
     std::fs::create_dir_all(&mdir).map_err(|e| format!("create {}: {e}", mdir.display()))?;
-    let name = safe_name(&p.out_name, "mesh");
+    // A free name: an earlier mesh of the same name is not replaced.
+    let name = free_stem(&mdir, &safe_name(&p.out_name, "mesh"), &[".ply", ".obj", ".stl", ".dxf"]);
     let (lo, hi) = mesh.bounds();
     let ply = mdir.join(format!("{name}.ply"));
     write_ply(&ply, &mesh)?;

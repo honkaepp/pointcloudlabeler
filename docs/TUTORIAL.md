@@ -11,6 +11,11 @@ with a corrected tree segmentation (1.1 GB) and a 2023 helicopter-borne
 scan of the same plot (58 MB), the pair the Tree Skeleton Transfer
 carries labels across. Or substitute your own.
 
+Every panel and module named here has its own page in the
+[user guide](USER-GUIDE.md), with each control explained; in the
+application, **Help → User Guide** (<kbd>Shift</kbd>+<kbd>?</kbd>) or
+the **?** in a panel's title bar opens the same page.
+
 ## 0. Install
 
 See [`README.md`](../README.md) for installation: an installer for
@@ -78,7 +83,7 @@ The import dialog maps the file's columns and asks the **Scanner
 type**; choose **Mobile (MLS)** for a mobile or handheld scan, as the
 forest pass (chapter 5) tunes itself to it. PointCloudLabeler then
 builds an out-of-core octree. For a typical forestry plot (50 M to
-200 M points) this takes a few minutes, and the run can be cancelled.
+200 M points) this takes a few minutes.
 Running conversions and unpackings show at the right end of the module
 bar; click one to go to it.
 
@@ -285,7 +290,7 @@ sidebar.
 - **Min points / slice**: 15
 - **Min tree height**: 3 m
 
-Click "Compute QSM". For each tree this slices the stem into
+Click "Compute QSM (stem)". For each tree this slices the stem into
 horizontal bands, fits a Taubin circle to each, computes a 12-sector
 angular coverage per slice, integrates frustum volumes between
 consecutive slices, and propagates per-slice σ_r through the
@@ -296,7 +301,11 @@ hierarchy and cylinder chains:
 
 - Check "Fit branches"
 - Method: "TreeQSM (Raumonen 2013)"
-- Branch voxel: 0.02 m
+
+TreeQSM has no cover size to set: like the original, it fits eight
+models over a sweep of patch diameters and keeps the one whose
+cylinders sit closest to the cloud. (The faster "Simple" branch method
+has a **Branch voxel**, 0.10 m by default.)
 
 Click "Compute QSM (TreeQSM)". The QSM cache lives at
 `<dataset>/qsm.json` so a reopened project skips the recompute.
@@ -330,10 +339,12 @@ The buttons under the QSM section turn it into files and tubes:
 
 ## 8. Biomass and carbon
 
-Open the "Biomass & carbon" section. Pick a species preset (Scots
-pine, Norway spruce, birch, aspen, or oak) or choose "Custom…" and
-type your own density + carbon fraction. The plot totals card row
-shows:
+Give the trees their species in **Tree review** (the species field of
+each tree); every tree uses its own species' wood density and carbon
+fraction. Then open the "Biomass & carbon" section: **Fallback
+species** (Scots pine, Norway spruce, birch, aspen, oak, or "Custom…"
+with your own density and carbon fraction) is used only for the trees
+without a species. The plot totals card row shows:
 
 - Σ stem volume (m³)
 - Σ biomass (kg / t, scale auto-picked)
@@ -655,30 +666,63 @@ file's layer, and **all files** lists the rest too.
 
 ## 11. Transfer a segmentation to another scan of the plot
 
-A corrected segmentation can be carried into any other cloud of the same plot, a later year or another sensor. The demo pair on Zenodo is made for this: the 2021 terrestrial scan carries a corrected segmentation in its tree_id column, the 2023 helicopter-borne scan carries none.
+A corrected segmentation can be carried into any other cloud of the same
+plot, a later year or another sensor. The demo pair on Zenodo is made
+for this: the 2021 terrestrial scan carries a corrected segmentation in
+its `tree_id` column, the 2023 helicopter-borne scan carries none.
 
-Before you start. Both clouds must be in one project and one coordinate system. The target must have its ground classified (chapter 3): the transfer measures every target point's height above the target's own ground and skips points lower than the ground threshold, and without ground points it stops with "no ground points found". The demo target is delivered without a ground classification, so classify it first. The baseline needs one only for its own per-tree metrics, not for the transfer.
+**Before you start.** Both clouds must be in one project and one
+coordinate system. The target must have its ground classified
+(chapter 3): the transfer measures every target point's height above the
+target's own ground and skips points lower than the ground threshold, and
+without ground points it stops with "no ground points found". The demo
+target is delivered without a ground classification, so classify it
+first. The baseline needs one only for its own per-tree metrics, not for
+the transfer.
 
-Import both clouds (chapter 2). For the terrestrial cloud, tick This file already carries tree_id / semantic / deadwood in extra columns in the import dialog and check that tree_id is matched to the tree_id column.
-Open the airborne cloud and classify its ground (chapter 3).
-Open Tree Skeleton Transfer from the activity bar.
-1. Build skeletons. Choose the terrestrial cloud as Baseline dataset and press Build skeletons. A stem model is fitted to each of the 65 trees and sampled into a skeleton (about 2.1 million points). The result is cached beside the baseline, so one baseline serves any number of targets.
-3. Transfer labels to target. Choose the airborne cloud as Target dataset. The defaults are a 30 cm distance threshold, a 20 cm ground threshold and label points beyond the threshold on. Press Transfer.
-Read the result box. With the defaults it shows about 39.6 % transferred, 48,102 stem and 1,306,451 branch points; the exact percentage moves a little with the ground classification. It is the share of all target points above the ground threshold, and this target covers 60 m × 60 m against the baseline's 40 m × 40 m. The line outside the skeleton's outline (about 2.17 million points) counts what lay outside the baseline's trees and was left unlabelled on purpose. Of the points inside the outline, 92.5 % received a tree.
-To reproduce the numbers of the article, untick label points beyond the threshold and transfer again: 35.6 % of the target, 83.1 % inside the outline, and tree 50 has 57,528 points.
-4. Compare. Open the two clouds side by side under one camera. Points the transfer did not reach are grey. Repair them in Tree Review like any other segmentation.
+1. **Import both clouds** (chapter 2). For the terrestrial cloud, tick
+   *This file already carries tree_id / semantic / deadwood in extra
+   columns* in the import dialog and check that `tree_id` is matched to
+   the `tree_id` column.
+2. **Open the airborne cloud and classify its ground** (chapter 3).
+3. Open **Tree Skeleton Transfer** from the activity bar.
+4. **1. Build skeletons.** Choose the terrestrial cloud as *Baseline
+   dataset* and press **Build skeletons**. A stem model is fitted to each
+   of the 65 trees and sampled into a skeleton (about 2.1 million
+   points). The result is cached beside the baseline, so one baseline
+   serves any number of targets.
+5. **3. Transfer labels to target.** Choose the airborne cloud as
+   *Target dataset*. The defaults are a 30 cm distance threshold, a
+   20 cm ground threshold and *label points beyond the threshold* on.
+   Press **Transfer**.
+6. **Read the result box.** With the defaults it shows about 39.6 %
+   transferred, 48,102 stem and 1,306,451 branch points; the exact
+   percentage moves a little with the ground classification. It is the
+   share of all target points above the ground threshold, and this
+   target covers 60 m × 60 m against the baseline's 40 m × 40 m. The
+   line *outside the skeleton's outline* (about 2.17 million points)
+   counts what lay outside the baseline's trees and was left unlabelled
+   on purpose. Of the points inside the outline, 92.5 % received a tree.
+7. **The article's numbers.** To reproduce them, untick *label points
+   beyond the threshold* and transfer again: 35.6 % of the target,
+   83.1 % inside the outline, and tree 50 has 57,528 points.
+8. **4. Compare.** Open the two clouds side by side under one camera.
+   Points the transfer did not reach are grey. Repair them in Tree
+   review like any other segmentation.
 
 From the command line the same run is:
 
-bash
+```bash
 pointcloudlabeler project create --folder ./evo --name Evo --epsg 3067
 pointcloudlabeler dataset import --src-path Evo_TLS_2021_1001.laz --project-folder ./evo --scanner-type tls --tree-id-extra-name tree_id
 pointcloudlabeler dataset import --src-path Evo_HeliALS-TW_2023_1001.laz --project-folder ./evo --scanner-type als
 pointcloudlabeler ground classify --octree-dir ./evo/octrees/Evo_HeliALS-TW_2023_1001
 pointcloudlabeler transfer build-skeletons --baseline-dir ./evo/octrees/Evo_TLS_2021_1001
 pointcloudlabeler transfer run --baseline-dir ./evo/octrees/Evo_TLS_2021_1001 --target-dir ./evo/octrees/Evo_HeliALS-TW_2023_1001
+```
 
-Add --label-beyond-threshold false to the last line for the stricter mode of step 7.
+Add `--label-beyond-threshold false` to the last line for the stricter
+mode of step 7.
 
 ## Troubleshooting
 
@@ -691,9 +735,10 @@ Add --label-beyond-threshold false to the last line for the stricter mode of ste
 - **QSM confidence < 50 %** on most trees → the stem was seen from
   one side only. Acquire additional scans from the missing
   azimuths.
-- **TreeQSM gives 0 cylinders** → the cover-ball radius is too large
-  for the data's point spacing. Try `branch_voxel = 0.015` or
-  `0.025` and recompute.
+- **TreeQSM gives 0 cylinders** → the tree has too few wood points
+  for its cover sets: check in Display (colour by semantic) that the
+  stem was not labelled leaf, or fit that plot with the "Simple" branch
+  method and a smaller **Branch voxel** (0.05 m).
 - **Forest pass: "classify ground first"** or **"too few points above
   the ground"** → the ground is not classified. Step 3, then run again.
 - **Shrubs or stumps came out as trees** → delete their stems in the

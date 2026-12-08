@@ -38,6 +38,7 @@ const HEIGHT = 52;
 export default function ModuleTabs({ active, onChange, project, onRenameProject }: Props) {
   return (
     <div
+      data-tour="module-tabs"
       className="absolute top-0 left-0 right-0 z-40 flex items-stretch px-3 hairline-b"
       style={{
         height: HEIGHT,

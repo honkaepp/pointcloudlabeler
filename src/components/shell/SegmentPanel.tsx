@@ -21,6 +21,7 @@ import {
 import { isDeadwoodExtra } from '../../persistence/octreeReader';
 import { onOctreeProgress } from '../../persistence/octreeStore';
 import { confirmDialog } from '../../ui/dialogs';
+import { nameWithKey } from '../../state/keybindings';
 import ForestSection from './ForestSection';
 
 export default function SegmentPanel() {
@@ -72,7 +73,7 @@ function CrownSection({ canRun }: { canRun: boolean }) {
     if (!api) return;
     const hasExisting = api.hasTreeIds();
     const msg = hasExisting
-      ? 'This cloud already has tree_id data (e.g. an imported column or a previous run).\n\nAuto-segmentation REPLACES every tree_id with a fresh CHM segmentation — the existing values will be lost. This is saved immediately and can\'t be undone with Ctrl+Z.\n\nContinue?'
+      ? 'This cloud already has tree_id data (e.g. an imported column or a previous run).\n\nAuto-segmentation REPLACES every tree_id with a fresh CHM segmentation — the existing values will be lost. This is saved immediately and can\'t be undone with ' + nameWithKey('edit.undo') + '.\n\nContinue?'
       : 'Auto-segmentation writes fresh tree_ids from the CHM, overwriting any existing tree_id data in this cloud. Continue?';
     if (!await confirmDialog(msg)) return;
     setBusy(true); setPct(0); setError(null); setResult(null);
@@ -137,7 +138,7 @@ function DeadwoodSection({ canRun, hasDeadwood }: { canRun: boolean; hasDeadwood
   const run = useCallback(async () => {
     if (!api) return;
     if (!await confirmDialog(
-      'Auto-detect laying deadwood writes a fresh segmentation into the laying_deadwood column, OVERWRITING any existing laying-deadwood labelling in this cloud. It\'s a starting point you then refine by hand. This is saved immediately and can\'t be undone with Ctrl+Z.\n\nContinue?',
+      'Auto-detect laying deadwood writes a fresh segmentation into the laying_deadwood column, OVERWRITING any existing laying-deadwood labelling in this cloud. It\'s a starting point you then refine by hand. This is saved immediately and can\'t be undone with ' + nameWithKey('edit.undo') + '.\n\nContinue?',
     )) return;
     setBusy(true); setPct(0); setError(null); setResult(null);
     try {
@@ -217,7 +218,7 @@ function TreeIsolationSection({ canRun }: { canRun: boolean }) {
     if (!api) return;
     const hasExisting = api.hasTreeIds();
     const msg = hasExisting
-      ? 'This cloud already has tree_id data (e.g. an imported column or a previous run).\n\nTree isolation REPLACES every tree_id with a fresh bottom-up segmentation — the existing values will be lost. This is saved immediately and can\'t be undone with Ctrl+Z.\n\nContinue?'
+      ? 'This cloud already has tree_id data (e.g. an imported column or a previous run).\n\nTree isolation REPLACES every tree_id with a fresh bottom-up segmentation — the existing values will be lost. This is saved immediately and can\'t be undone with ' + nameWithKey('edit.undo') + '.\n\nContinue?'
       : 'Tree isolation writes fresh tree_ids from the bottom-up cut-pursuit cascade, overwriting any existing tree_id data in this cloud. Continue?';
     if (!await confirmDialog(msg)) return;
     setBusy(true); setPct(0); setError(null); setResult(null);
@@ -297,7 +298,7 @@ function Li2012Section({ canRun }: { canRun: boolean }) {
     if (!api) return;
     const hasExisting = api.hasTreeIds();
     const msg = hasExisting
-      ? 'This cloud already has tree_id data (e.g. an imported column or a previous run).\n\nLi 2012 REPLACES every tree_id with a fresh segmentation — the existing values will be lost. This is saved immediately and can\'t be undone with Ctrl+Z.\n\nContinue?'
+      ? 'This cloud already has tree_id data (e.g. an imported column or a previous run).\n\nLi 2012 REPLACES every tree_id with a fresh segmentation — the existing values will be lost. This is saved immediately and can\'t be undone with ' + nameWithKey('edit.undo') + '.\n\nContinue?'
       : 'Li 2012 writes fresh tree_ids from the top-down point-cloud pass, overwriting any existing tree_id data in this cloud. Continue?';
     if (!await confirmDialog(msg)) return;
     setBusy(true); setPct(0); setError(null); setResult(null);
@@ -382,7 +383,7 @@ function LeafWoodSection({ canRun }: { canRun: boolean }) {
   const run = useCallback(async () => {
     if (!api) return;
     if (!await confirmDialog(
-      'Leaf–wood separation writes a fresh wood/leaf label into the semantic column, OVERWRITING any existing semantic labelling (e.g. from AI segmentation or skeleton transfer). This is saved immediately and can\'t be undone with Ctrl+Z.\n\nContinue?',
+      'Leaf–wood separation writes a fresh wood/leaf label into the semantic column, OVERWRITING any existing semantic labelling (e.g. from AI segmentation or skeleton transfer). This is saved immediately and can\'t be undone with ' + nameWithKey('edit.undo') + '.\n\nContinue?',
     )) return;
     setBusy(true); setPct(0); setError(null); setResult(null);
     try {
@@ -419,7 +420,7 @@ function LeafWoodSection({ canRun }: { canRun: boolean }) {
       {result && !busy && <Ok>{result}</Ok>}
       {error && <Err>{error}</Err>}
       <div className="mono text-[9.5px] mt-0.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-        Colour by <b>semantic</b> to see wood vs leaf, then run <b>Tree QSM</b> on the wood.
+        Colour by <b>semantic</b> to see wood vs leaf. Then <b>Compute QSM</b> in the <b>Metrics</b> tab (Stem QSM) fits the trees on the wood: it leaves the leaf points out.
       </div>
     </Drawer>
   );

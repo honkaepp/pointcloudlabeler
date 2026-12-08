@@ -50,6 +50,9 @@ describe('the application has no network egress', () => {
         // An href is a link offered to a person, not a request the
         // application makes; the citation links in the panels are that.
         if (/\bhref\s*=/.test(line)) return;
+        // So are the addresses the user guide prints with a "copy link"
+        // button; the application opens none of them.
+        if (file.replace(/\\/g, '/').endsWith('src/help/links.ts')) return;
         const m = /['"`]https?:\/\/([^'"`\s)]+)/.exec(line);
         if (!m) return;
         // XML namespaces are identifiers, never dereferenced: the GPX

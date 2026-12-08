@@ -7,16 +7,18 @@
 //   1. Load the field CSV — sniffed delimiter, auto-detected header,
 //      column-role dropdowns (X / Y / DBH / height / species / id).
 //
-//   2. Match field trees to detected trees. Greedy bipartite nearest-
-//      neighbour within a tunable search radius: build every candidate
-//      pair under the threshold, sort by distance, claim in order, no
-//      double-claims. The result is one PointCloudLabeler tree per field tree
-//      (when a partner exists in range).
+//   2. Match field trees to detected trees: the optimal one-to-one
+//      assignment (metrics/assignment.ts, Hungarian) over the pairs
+//      within a tunable search radius — as many pairs as the radius
+//      allows, then the smallest total squared distance. The result is
+//      at most one PointCloudLabeler tree per field tree and the other
+//      way round.
 //
 //   3. Validation: per-metric (DBH, height) bias + RMSE + R^2 + n
 //      matched, the linear fit (slope + intercept), and a scatter
 //      plot of caliper-DBH vs PointCloudLabeler-DBH with the 1:1 line + fit line
-//      drawn over it. Residuals histogram lives below the scatter.
+//      drawn over it — DBH in cm, height in m, the units every other
+//      figure in the panel is in.
 //
 // No backend changes — everything runs on the cached per-tree
 // metrics. The CSV is parsed in-browser via FileReader. v1 keeps the
@@ -148,7 +150,8 @@ export default function ValidationPanel() {
   }, [matchResult]);
 
   const activeStats = view === 'dbh' ? dbhStats : heightStats;
-  const axisLabel = view === 'dbh' ? 'DBH (m)' : 'height (m)';
+  const axis = scatterAxis(view);
+  const axisLabel = axis.label;
 
   // --- Scatter rendering ---
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -166,17 +169,21 @@ export default function ValidationPanel() {
     ctx.clearRect(0, 0, cssW, cssH);
     if (!activeStats || !matchResult) return;
 
+    // Diameters are stored in metres and drawn in centimetres, like
+    // every other DBH figure in this panel; `k` converts. The slope is
+    // unit-free, the intercept scales with the axes.
+    const k = axis.scale;
     const pairs = matchResult.matches
       .map(m => view === 'dbh'
-        ? { c: m.field.caliperDbh, t: m.pointcloudlabeler.dbh }
-        : { c: m.field.hypHeight, t: m.pointcloudlabeler.height })
+        ? { c: m.field.caliperDbh * k, t: m.pointcloudlabeler.dbh * k }
+        : { c: m.field.hypHeight * k, t: m.pointcloudlabeler.height * k })
       .filter(p => Number.isFinite(p.c) && p.c > 0 && Number.isFinite(p.t) && p.t > 0);
     if (pairs.length === 0) return;
 
     // Axis range — extend both to include 0 and a 5 % pad, and force
     // a square frame so the 1:1 line is at 45°.
-    const allMin = Math.min(activeStats.xMin, activeStats.yMin, 0);
-    const allMax = Math.max(activeStats.xMax, activeStats.yMax) * 1.05;
+    const allMin = Math.min(activeStats.xMin * k, activeStats.yMin * k, 0);
+    const allMax = Math.max(activeStats.xMax * k, activeStats.yMax * k) * 1.05;
     const range = allMax - allMin || 1;
 
     const padL = 36, padB = 28, padT = 12, padR = 12;
@@ -203,8 +210,8 @@ export default function ValidationPanel() {
       ctx.moveTo(px, padT); ctx.lineTo(px, cssH - padB);
       ctx.moveTo(padL, py); ctx.lineTo(cssW - padR, py);
       ctx.stroke();
-      ctx.fillText(t.toFixed(view === 'dbh' ? 2 : 1), px - 8, cssH - padB + 10);
-      ctx.fillText(t.toFixed(view === 'dbh' ? 2 : 1), 2, py + 3);
+      ctx.fillText(t.toFixed(axis.decimals), px - 8, cssH - padB + 10);
+      ctx.fillText(t.toFixed(axis.decimals), 2, py + 3);
     }
 
     // 1:1 line.
@@ -224,8 +231,8 @@ export default function ValidationPanel() {
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     {
-      const yA = activeStats.slope * allMin + activeStats.intercept;
-      const yB = activeStats.slope * allMax + activeStats.intercept;
+      const yA = activeStats.slope * allMin + activeStats.intercept * k;
+      const yB = activeStats.slope * allMax + activeStats.intercept * k;
       const [x0, y0] = toPx(allMin, yA);
       const [x1, y1] = toPx(allMax, yB);
       ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
@@ -253,7 +260,7 @@ export default function ValidationPanel() {
     ctx.rotate(-Math.PI / 2);
     ctx.fillText(`PointCloudLabeler ${axisLabel}`, 0, 0);
     ctx.restore();
-  }, [activeStats, matchResult, view, axisLabel]);
+  }, [activeStats, matchResult, view, axis]);
 
   // --- CSV export ---
   // One flat table: matched pairs first, then unmatched field rows
@@ -527,4 +534,19 @@ function niceTicks(lo: number, hi: number, approx: number): number[] {
   const out: number[] = [];
   for (let t = start; t <= hi; t += step) out.push(t);
   return out;
+}
+
+/** The scatter's units. Diameters are stored in metres but every other
+ *  DBH figure in this panel (bias, RMSE, the fit's intercept, the CSV,
+ *  the unmatched list) is in centimetres — the unit a caliper reads — so
+ *  the scatter is too. A plot of 0.18 against 0.21 next to a bias of
+ *  "+3.0 cm" made the reader convert in their head. Constant objects, so
+ *  the drawing effect does not re-run on every render. */
+const SCATTER_AXES = {
+  dbh: { label: 'DBH (cm)', scale: 100, decimals: 0 },
+  height: { label: 'height (m)', scale: 1, decimals: 1 },
+} as const;
+
+export function scatterAxis(view: 'dbh' | 'height'): { label: string; scale: number; decimals: number } {
+  return SCATTER_AXES[view];
 }

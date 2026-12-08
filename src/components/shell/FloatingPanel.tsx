@@ -6,6 +6,9 @@
 // never blocks the viewport behind it.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { openHelp } from '../../help/helpStore';
+import { topicForPanel } from '../../help/topics';
+import { PANEL_POSITION_PREFIX, onLayoutReset } from '../../persistence/resetPreferences';
 
 interface Props {
   id: string;
@@ -17,14 +20,18 @@ interface Props {
   /** Optional fixed width — default 280. */
   width?: number;
   /** When false the panel renders nothing (and unmounts its tree).
-   *  The shell uses this to wire visibility to the activity bar. */
+   *  The shell uses this to wire visibility to the activity bar. A panel
+   *  whose results must outlive that keeps them in panelSession.ts —
+   *  not by staying mounted, since several draw into the view while
+   *  they are. */
   open: boolean;
   /** Right-side icon button slot (e.g. close ✕). */
   onClose?: () => void;
   children: React.ReactNode;
 }
 
-const STORAGE_PREFIX = 'pointcloudlabeler.panel.';
+// pointcloudlabeler.panel.<id>; "Reset panel layout" clears them.
+const STORAGE_PREFIX = PANEL_POSITION_PREFIX;
 
 /** The fold caret and the close ✕ keep their small icons but
  *  take a 28 px square to click — the 10 px icon alone was hard to hit.
@@ -51,6 +58,14 @@ export default function FloatingPanel({ id, title, initial, width = 280, open, o
   const dragRef = useRef<{ ox: number; oy: number; px: number; py: number } | null>(null);
 
   useEffect(() => { savePos(id, pos); }, [id, pos]);
+
+  // "Reset panel layout": back where it first opened, unfolded.
+  const initialRef = useRef(initial);
+  initialRef.current = initial;
+  useEffect(() => onLayoutReset(() => {
+    setPos(initialRef.current);
+    setCollapsed(false);
+  }), []);
 
   // Clamp on window resize so a panel dragged off-screen on a big
   // monitor doesn't vanish when the user later opens PointCloudLabeler on a smaller
@@ -89,6 +104,7 @@ export default function FloatingPanel({ id, title, initial, width = 280, open, o
   return (
     <div
       className="panel rounded-lg overflow-hidden absolute select-none"
+      data-panel-window={id}
       style={{
         left: pos.x, top: pos.y, width,
         zIndex: 25,
@@ -120,6 +136,19 @@ export default function FloatingPanel({ id, title, initial, width = 280, open, o
         >
           {title}
         </div>
+        {/* This panel's page in the user guide */}
+        {topicForPanel(id) && (
+          <button
+            onClick={(e) => { e.stopPropagation(); openHelp(topicForPanel(id)!.id); }}
+            onPointerDown={(e) => e.stopPropagation()}
+            className={`${HEADER_BUTTON} opacity-60 mono text-[11px] font-semibold`}
+            style={{ color: 'var(--text-dim)' }}
+            title={`Help: what ${title} does and how to use it`}
+            data-panel-help={id}
+          >
+            ?
+          </button>
+        )}
         {onClose && (
           <button
             onClick={(e) => { e.stopPropagation(); onClose(); }}

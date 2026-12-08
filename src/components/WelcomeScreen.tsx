@@ -4,6 +4,8 @@ import { browseForFolder, listRecent, removeRecent } from '../persistence/projec
 import { formatAgo } from '../utils/format';
 import { PointCloudLabelerLogoMark, PointCloudLabelerWordmark } from './PointCloudLabelerLogo';
 import { OPENABLE_SUMMARY, pickData } from '../io/dataOpen';
+import { openHelp, startTour } from '../help/helpStore';
+import { formatChord, getBindings } from '../state/keybindings';
 
 interface Props {
   onNew: () => void;
@@ -198,6 +200,23 @@ export default function WelcomeScreen({ onNew, onOpen, onOpenRecent, refreshTick
         )}
         <div className="mono text-[10px] mt-4" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
           A project is a folder: the clouds as streaming octrees, your edits, a SQLite database of trees, plots and forest metrics, and the project’s settings.
+        </div>
+        {/* New here: the tour and the guide */}
+        <div className="flex items-center gap-3 mt-3 mono text-[10.5px]">
+          <button type="button" onClick={() => startTour('welcome')} className="underline underline-offset-2"
+            style={{ color: 'var(--accent)', background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
+            New here? Take the tour
+          </button>
+          <span style={{ color: 'var(--text-mute)' }}>·</span>
+          <button type="button" onClick={() => openHelp('first-steps')} className="underline underline-offset-2"
+            style={{ color: 'var(--accent)', background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
+            Your first plot, step by step
+          </button>
+          <span style={{ color: 'var(--text-mute)' }}>·</span>
+          <button type="button" onClick={() => openHelp()} className="underline underline-offset-2"
+            style={{ color: 'var(--accent)', background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
+            User guide <span className="kbd" style={{ marginLeft: 2 }}>{formatChord(getBindings()['help.open'])}</span>
+          </button>
         </div>
       </div>
     </div>

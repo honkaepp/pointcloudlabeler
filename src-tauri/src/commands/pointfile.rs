@@ -54,7 +54,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::octree::{
-    parse_extra_dims, read_extra_raw_f64, run_convert, LasExtraDim, OctreeImportResult, ProgressSink,
+    parse_extra_dims, read_extra_raw_f64, run_convert_stoppable, LasExtraDim, OctreeImportResult, ProgressSink,
     StagedSink,
 };
 use super::pointscale::{ColourScale, IntensityScale};
@@ -1079,7 +1079,21 @@ pub fn stage_to_las(
     mapping: &PointFileMapping,
     out_las: &str,
 ) -> Result<StageReport, String> {
+    stage_to_las_stoppable(progress, src_path, kind, mapping, out_las, &std::sync::atomic::AtomicBool::new(false))
+}
+
+/// stage_to_las that a Stop on `cancel` ends with IMPORT_STOPPED, asked
+/// as often as the progress is reported.
+pub fn stage_to_las_stoppable(
+    progress: ProgressSink,
+    src_path: &str,
+    kind: PointFileKind,
+    mapping: &PointFileMapping,
+    out_las: &str,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<StageReport, String> {
     use las::{Builder, Color, Point, Transform, Vector, Writer};
+    let stopped = || crate::commands::cancel::stopped(cancel);
     let mut src = open_source(kind, src_path)?;
     let columns = src.columns().to_vec();
     let res = resolve(mapping, &columns)?;
@@ -1116,6 +1130,7 @@ pub fn stage_to_las(
         }
         n_ok += 1;
         if n_ok % 262_144 == 0 {
+            if stopped() { return Err(super::octree::IMPORT_STOPPED.to_string()); }
             progress(0.45 * (n_ok as f32 / total_hint as f32).min(1.0));
         }
         Ok(true)
@@ -1195,6 +1210,7 @@ pub fn stage_to_las(
     let mut result = src.rows(&mut |row| {
         seen += 1;
         if seen % 262_144 == 0 {
+            if stopped() { return Err(super::octree::IMPORT_STOPPED.to_string()); }
             progress(0.45 + 0.5 * (seen as f32 / total_hint as f32).min(1.0));
         }
         let (x, y, z) = (row[ix], row[iy], row[iz]);
@@ -1281,21 +1297,52 @@ pub fn import_pointfile(
     mapping: &PointFileMapping,
     include_deadwood: bool,
 ) -> Result<OctreeImportResult, String> {
+    let never = std::sync::atomic::AtomicBool::new(false);
+    import_pointfile_stoppable(
+        progress, src_path, out_dir, name, scanner_type, root_spacing, max_depth, mapping, include_deadwood, &never,
+    )
+}
+
+/// import_pointfile that a Stop on `cancel` ends, in the staging or in
+/// the conversion; the partial dataset is removed either way (a
+/// dataset that was there before and is being replaced stays whole
+/// while only the staging file has been written).
+#[allow(clippy::too_many_arguments)]
+pub fn import_pointfile_stoppable(
+    progress: StagedSink,
+    src_path: &str,
+    out_dir: &str,
+    name: &str,
+    scanner_type: &str,
+    root_spacing: f64,
+    max_depth: u32,
+    mapping: &PointFileMapping,
+    include_deadwood: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<OctreeImportResult, String> {
     let kind = PointFileKind::of_path(src_path)
         .ok_or_else(|| format!("{src_path}: not a text, PLY or E57 point file"))?;
+    let existed = Path::new(out_dir).join("metadata.json").exists();
     std::fs::create_dir_all(out_dir).map_err(|e| format!("create {out_dir}: {e}"))?;
     let staged = Path::new(out_dir).join(".import_stage.las");
     let staged_s = staged.to_string_lossy().into_owned();
     progress("stage", 0.0);
     let stage = |pct: f32| progress("stage", pct);
-    let report = match stage_to_las(&stage, src_path, kind, mapping, &staged_s) {
+    let report = match stage_to_las_stoppable(&stage, src_path, kind, mapping, &staged_s, cancel) {
         Ok(r) => r,
         Err(e) => {
             let _ = std::fs::remove_file(&staged);
+            if crate::commands::cancel::stopped(cancel) {
+                if existed {
+                    return Err(format!("{}; the dataset that was there is unchanged.", super::octree::IMPORT_STOPPED));
+                }
+                let _ = std::fs::remove_dir_all(out_dir);
+                return Err(format!("{}; the partial dataset was removed.", super::octree::IMPORT_STOPPED));
+            }
             return Err(e);
         }
     };
-    let result = run_convert(
+    let result = run_convert_stoppable(
         progress,
         &staged_s,
         out_dir,
@@ -1309,6 +1356,7 @@ pub fn import_pointfile(
         if report.laying_deadwood { "laying_deadwood" } else { "" },
         &report.carried,
         include_deadwood,
+        cancel,
     );
     let _ = std::fs::remove_file(&staged);
     result

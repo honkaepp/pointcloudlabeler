@@ -60,10 +60,16 @@ describe('the transfer searches as it did, and takes the skeletons through the a
 });
 
 describe('the plumbing that takes skeletons and the Compare through a transform is the registration panel\u2019s, not the transfer\u2019s', () => {
-  it('the TST panel carries none of it', () => {
+  it('the TST panel measures and moves nothing: it only takes the stored measurement through', () => {
     const panel = stripComments(read('src/components/shell/SkeletonTransferPanel.tsx'));
-    expect(panel).not.toMatch(/octreeSkeletonAlign|octreeShiftGeoreference|alignmentToWorld|Georeference the target|alignStems/);
-    expect(panel, 'the overlay is still handed an alignment').not.toMatch(/alignment:/);
+    expect(panel).not.toMatch(/octreeSkeletonAlign\(|octreeSkeletonAlignmentClear|octreeShiftGeoreference|alignmentToWorld|Georeference the target|alignStems/);
+    // The rotation a georeference shift cannot carry stays in the
+    // stored measurement (RegistrationPanel says so), and the transfer
+    // and its Compare take the skeletons through it — as the command
+    // line's transfer.run does by default.
+    expect(panel).toMatch(/desktop\.octreeSkeletonAlignmentRead\(dir\)/);
+    expect(panel).toMatch(/storedAlignmentFor\(a, baselineDir, sameDir\)/);
+    expect(read('src-tauri/src/ops/transfer.rs')).toMatch(/None => read_stored_alignment\(&p\.target_dir\)\?/);
   });
 
   it('the overlay rotates about the centre and shifts before the origin goes on', () => {

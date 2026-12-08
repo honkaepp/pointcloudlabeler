@@ -215,7 +215,7 @@ export function computeQcFlags(
       out.push({
         treeId: t.treeId, code: 'crown-large', severity: 'warning', bbox: box,
         reason: `Crown area ${t.crownArea.toFixed(1)} m² is ${excessText(crownExcess)} the plot median (${cMed.toFixed(1)} m²)`,
-        hint: 'Likely two trees fused into one. Isolate this tree, lasso the half to peel off, click Split.',
+        hint: 'Likely two trees fused into one. Isolate this tree, lasso the half to peel off, and press Split off lassoed points → new tree in Tree review.',
       });
     }
 
@@ -324,7 +324,7 @@ export function computeQcFlags(
           out.push({
             treeId: t.treeId, code: 'qsm-volume', severity: 'warning', bbox: box,
             reason: `Stem volume ${q.stemVolume.toFixed(2)} m³ is ${z.toFixed(1)}σ above plot median (${vMed.toFixed(2)} m³)`,
-            hint: 'Likely a runaway slice radius. Check the taper sparkline (Metrics panel) and consider re-running QSM with a smaller continuity tolerance.',
+            hint: 'Likely a runaway slice radius: a branch, a neighbour or noise in a stem slice. Click the tree\'s row in the Metrics tab to see its taper, fix the segmentation in Tree review if a neighbour is in it, then re-run the QSM — a higher Min points / slice or a larger Slice height makes each slice\'s circle rest on more points.',
           });
         }
       }

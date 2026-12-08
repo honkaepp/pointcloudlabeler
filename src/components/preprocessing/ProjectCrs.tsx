@@ -1,5 +1,6 @@
 // The open project's coordinate system, shown and changed where data comes
-// in (the Data tab). It is the project's record; each dataset keeps its own.
+// in (the Data tab). Each dataset keeps its own; a dataset that records
+// none is taken to be in the project's (persistence/effectiveCrs.ts).
 
 import { useState } from 'react';
 import { useProject } from '../../context/ProjectContext';
@@ -38,7 +39,7 @@ export default function ProjectCrs() {
   const presetIndex = COORD_PRESETS.findIndex((p) => p.epsg === crs?.epsg);
   return (
     <div className="flex items-center gap-2 mono text-[10.5px] flex-wrap" style={{ color: 'var(--text-mute)' }}
-      title="The project's coordinate system, as recorded in project.json. Each imported dataset keeps its own coordinate system.">
+      title="The project's coordinate system, as recorded in project.json. A dataset keeps its own coordinate system; one that records none is taken to be in this one, and its exports, GeoTIFFs and survey files say so.">
       <span>Project coordinate system</span>
       {!editing ? (
         <>

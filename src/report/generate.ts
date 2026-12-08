@@ -10,8 +10,11 @@
 
 import { version as APP_VERSION } from '../../package.json';
 import { PRODUCT_NAME } from '../components/PointCloudLabelerLogo';
-import { countRefined, treeStats } from '../metrics/plotStats';
-import type { TreeMetric, QsmResult, TreeQsm, DensityMetricsResult } from '../persistence/octreeReader';
+import { computePlotStats, countRefined, treeStats, topHeightNote, DOMINANT_HEIGHT_BASIS } from '../metrics/plotStats';
+import type { TreeMetric, QsmResult, TreeQsm, DensityMetricsResult, OctreeCrs } from '../persistence/octreeReader';
+import type { PlotBoundary, EdgeCorrection } from '../components/shell/OctreeShellContext';
+import type { ProjectMeta } from '../persistence/projectStore';
+import { edgeCorrectionLabel } from '../metrics/edgeCorrection';
 import { median, mean, stdDev as sd } from '../metrics/stats';
 
 export interface ReportInputs {
@@ -29,7 +32,15 @@ export interface ReportInputs {
    *  plot or a rough guess, instead of every card quietly claiming the
    *  same precision. */
   plotAreaBasis: 'boundary' | 'bbox' | 'manual';
-  /** Active dataset's CRS / source-coord units, just for the header. */
+  /** The plot boundary plotAreaHa came from, with the edge correction
+   *  the Plot boundary panel is set to. Used only when plotAreaBasis is
+   *  'boundary': every per-hectare figure then counts the trees inside
+   *  the plot, each by its inclusion weight — the panel's own
+   *  computePlotStats — instead of dividing every segmented tree in the
+   *  cloud by the plot's area. */
+  boundary?: { plot: PlotBoundary; edge: EdgeCorrection; halfcountBuffer: number };
+  /** The coordinate system the cloud's coordinates are in, for the
+   *  cover — see `reportCrsLabel`. */
   crsLabel?: string;
   metrics: TreeMetric[];
   qsm: QsmResult | null;
@@ -52,7 +63,10 @@ export interface ReportInputs {
    *  per-tree by the caller (each tree used its own assigned species'
    *  density, or the caller's fallback when unassigned) and summed —
    *  the generator only renders them, it never assumes one species for
-   *  the whole plot. Undefined ⇒ no biomass / carbon section. */
+   *  the whole plot. With a boundary (see `boundary`) the caller sums
+   *  each tree by its inclusion weight, so the per-hectare biomass counts
+   *  the same trees as the stems and basal area. Undefined ⇒ no biomass /
+   *  carbon section. */
   biomass?: {
     /** Per-species tree counts behind the totals below, richest first. */
     speciesMix: { label: string; treeCount: number }[];
@@ -116,8 +130,8 @@ export interface ReportInputs {
     dbhCm: number;
     heightM: number;
     stemVolumeM3: number;
-    sawlogM3: number;
-    pulpwoodM3: number;
+    /** Volume per assortment class of the shared table, in its order. */
+    byClass: Array<{ id: string; name: string; volumeM3: number }>;
   }[];
 }
 
@@ -138,11 +152,22 @@ export interface PlotStats {
   sd: { dbh: number; height: number };
   median: { dbh: number; height: number };
   loreyMeanHeight: number;     // basal-area weighted
-  dominantHeight: number;      // mean of top 10 % stems
+  dominantHeight: number;      // mean height of the 100 thickest per ha
   topNCount: number;
+  topNTarget: number;
   basalAreaTotalM2: number;
   basalAreaPerHa: number;
   stemsPerHa: number;
+  /** What the per-hectare figures count. With a boundary, the trees in
+   *  the plot by their edge-corrected weights (Σ weight = nWeighted);
+   *  otherwise every segmented tree. */
+  perHaBasis:
+    | { kind: 'boundary'; nWeighted: number; nOut: number; edge: string }
+    | { kind: 'all' };
+  /** Stem volume per hectare and its 95 % half-width, over the same
+   *  trees as stemsPerHa. Null without a QSM. */
+  stemVolumePerHa: number | null;
+  stemVolumeCi95PerHa: number | null;
   // QSM-derived
   totalStemVolumeM3: number | null;
   stemVolumeCi95: number | null;
@@ -169,7 +194,8 @@ export function summarise(inp: ReportInputs): PlotStats {
   // four, the report showed 25 % fewer stems and 26 % less basal area
   // than the Plot Boundary panel did for the same plot — two screens
   // disagreeing about how many trees are standing there.
-  const ts = treeStats(inp.metrics);
+  const boundary = inp.plotAreaBasis === 'boundary' && inp.boundary ? inp.boundary : null;
+  const ts = treeStats(inp.metrics, inp.plotAreaHa, boundary?.plot ?? null);
   const withDbh = inp.metrics.filter(t => Number.isFinite(t.dbh) && t.dbh > 0);
   const withHeight = inp.metrics.filter(t => Number.isFinite(t.height) && t.height > 0);
   const dbhs = withDbh.map(t => t.dbh);
@@ -209,6 +235,13 @@ export function summarise(inp: ReportInputs): PlotStats {
   }
 
   const haDenom = Math.max(0.0001, inp.plotAreaHa);
+  // With a boundary, the per-hectare figures are the Plot boundary
+  // panel's: in-plot trees only, each by its inclusion weight. Without
+  // one there is no plot edge to correct for, and every segmented tree
+  // is divided by the area — which the report then says.
+  const plot = boundary
+    ? computePlotStats(inp.metrics, boundary.plot, boundary.edge, boundary.halfcountBuffer, inp.qsm)
+    : null;
   return {
     treeCount: ts.treeCount,
     nWithDbh: ts.nWithDbh,
@@ -223,9 +256,18 @@ export function summarise(inp: ReportInputs): PlotStats {
     loreyMeanHeight: ts.loreyMeanHeight,
     dominantHeight: ts.dominantHeight,
     topNCount: ts.topNCount,
+    topNTarget: ts.topNTarget,
     basalAreaTotalM2: ts.basalAreaTotal,
-    basalAreaPerHa: ts.basalAreaTotal / haDenom,
-    stemsPerHa: ts.treeCount / haDenom,
+    basalAreaPerHa: plot ? plot.basalAreaPerHa : ts.basalAreaTotal / haDenom,
+    stemsPerHa: plot ? plot.stemsPerHa : ts.treeCount / haDenom,
+    perHaBasis: plot && boundary
+      ? {
+        kind: 'boundary', nWeighted: plot.nWeighted, nOut: plot.nOut,
+        edge: edgeCorrectionLabel({ method: boundary.edge, halfcountBuffer: boundary.halfcountBuffer }),
+      }
+      : { kind: 'all' },
+    stemVolumePerHa: totalVol === null ? null : plot ? plot.stemVolumePerHa : totalVol / haDenom,
+    stemVolumeCi95PerHa: volCi === null ? null : plot ? plot.stemVolumeCi95PerHa : volCi / haDenom,
     totalStemVolumeM3: totalVol,
     stemVolumeCi95: volCi,
     totalBranchVolumeM3: totalBranch,
@@ -472,6 +514,19 @@ function kvSection(rows: [string, string][]): string {
   return `<div class="kvs">${rows.map(([k, v]) => `<div class="k">${escapeXml(k)}</div><div class="v">${v}</div>`).join('')}</div>`;
 }
 
+/** The assortment classes the taper table has a column for: every class
+ *  any measured stem was cut by, in the order they first appear. The
+ *  table had a Sawlog and a Pulpwood column filled from the classes with
+ *  ids `saw` and `pulp`, so a class added to the shared table (Stem
+ *  bucking and Stem taper edit one) was counted nowhere. */
+export function taperClasses(taper: NonNullable<ReportInputs['taper']>): Array<{ id: string; name: string }> {
+  const out: Array<{ id: string; name: string }> = [];
+  for (const t of taper) {
+    for (const c of t.byClass) if (!out.some(o => o.id === c.id)) out.push({ id: c.id, name: c.name });
+  }
+  return out;
+}
+
 /** Human label for plotAreaBasis, shown once next to "Plot area" — every
  *  per-ha card in the report inherits this same basis since they all
  *  divide by the same plotAreaHa. */
@@ -479,6 +534,46 @@ function areaBasisLabel(basis: ReportInputs['plotAreaBasis']): string {
   if (basis === 'boundary') return 'defined plot boundary';
   if (basis === 'manual') return 'manual entry';
   return 'estimated — tree bbox';
+}
+
+/** Which trees the per-hectare figures count, said once beside the
+ *  plot area. Without a boundary there is no edge to correct for, and a
+ *  cloud reaching beyond the plot inflates every per-hectare figure: the
+ *  reader has to be told that rather than find out. */
+function perHaBasisText(s: PlotStats): string {
+  if (s.perHaBasis.kind === 'boundary') {
+    const b = s.perHaBasis;
+    return `trees inside the plot boundary, ${escapeXml(b.edge)} edge correction (Σ weight ${b.nWeighted.toFixed(1)}; ${b.nOut} outside, not counted)`;
+  }
+  return 'every segmented tree ÷ the plot area, with no edge correction (the area is not a plot boundary); a cloud reaching beyond the plot inflates these figures';
+}
+
+/** The coordinate system for the report's cover: the one recorded for
+ *  the dataset, else the project's, else "not set".
+ *
+ *  The cover printed the scanner type here — a word like "TLS" where a
+ *  reader looks for the coordinate system every position in the report
+ *  is in. A dataset's own record wins because the project's is only the
+ *  default its datasets are expected to share; a project created with no
+ *  system has `epsg: null`, which is not one. */
+export function reportCrsLabel(
+  dataset: OctreeCrs | null | undefined,
+  project: ProjectMeta['coordinateSystem'] | null | undefined,
+): string {
+  if (dataset) {
+    const label = dataset.label?.trim() ?? '';
+    if ('epsg' in dataset) {
+      const code = `EPSG:${dataset.epsg}`;
+      return label && !label.includes(code) ? `${label} (${code})` : (label || code);
+    }
+    if (label) return label;
+  }
+  if (project && project.epsg !== null && Number.isFinite(project.epsg)) {
+    const code = `EPSG:${project.epsg}`;
+    const name = project.name && project.name !== code && project.name !== 'unknown' ? `${project.name} (${code})` : code;
+    return `${name}${project.vertical ? ` + ${project.vertical}` : ''} — project`;
+  }
+  return 'not set';
 }
 
 export function generateReportHtml(inp: ReportInputs): string {
@@ -495,7 +590,7 @@ export function generateReportHtml(inp: ReportInputs): string {
     headCard('Mean DBH', `${fmtN(s.mean.dbh * 100, 1)} <span class="unit">cm</span>`,
       `± ${fmtN(s.sd.dbh * 100, 1)} cm SD`),
     headCard('Lorey\'s mean H', `${fmtN(s.loreyMeanHeight, 1)} <span class="unit">m</span>`,
-      `dominant ${fmtN(s.dominantHeight, 1)} m`),
+      `dominant ${fmtN(s.dominantHeight, 1)} m · ${DOMINANT_HEIGHT_BASIS}`),
     headCard('Basal area', `${fmtN(s.basalAreaPerHa, 1)} <span class="unit">m²/ha</span>`,
       `${fmtN(s.basalAreaTotalM2, 2)} m² total`),
   ].join('');
@@ -503,8 +598,8 @@ export function generateReportHtml(inp: ReportInputs): string {
   // Volume / biomass / carbon card row (only when QSM is present).
   let volumeBlock = '';
   if (s.totalStemVolumeM3 !== null) {
-    const stemPerHa = s.totalStemVolumeM3 / Math.max(0.0001, inp.plotAreaHa);
-    const ci95PerHa = (s.stemVolumeCi95 ?? 0) / Math.max(0.0001, inp.plotAreaHa);
+    const stemPerHa = s.stemVolumePerHa ?? NaN;
+    const ci95PerHa = s.stemVolumeCi95PerHa ?? 0;
     const cards = [
       headCard('Stem volume', `${fmtN(stemPerHa, 1)} <span class="unit">m³/ha</span>`,
         `± ${fmtN(ci95PerHa, 2)} m³/ha · 95 % CI`),
@@ -553,17 +648,20 @@ ${biomassNote}
   }
 
   // Optional revenue line from the uniform-grade price.
+  //
+  // Stem volume only. A stumpage price is a price per cubic metre of
+  // STEM wood; the branches are not sold at it, and multiplying it by
+  // stem + branch volume priced the crown as if it were logs.
   let revenueBlock = '';
-  if (s.totalStemVolumeM3 !== null && inp.bucking) {
-    const totalVol = s.totalStemVolumeM3 + (s.totalBranchVolumeM3 ?? 0);
-    const revPerHa = (totalVol * inp.bucking.unitPrice) / Math.max(0.0001, inp.plotAreaHa);
+  if (s.stemVolumePerHa !== null && inp.bucking) {
+    const revPerHa = s.stemVolumePerHa * inp.bucking.unitPrice;
     // Escaped: the currency is free text the user types, and it lands in
     // a document somebody else opens.
     const cur = escapeXml(inp.bucking.currency);
     revenueBlock = `<div class="headline"><div class="head-card">
       <div class="label">Revenue estimate</div>
       <div class="value">${fmtN(revPerHa, 0)} <span class="unit">${cur}/ha</span></div>
-      <div class="ci">uniform-grade ${inp.bucking.unitPrice} ${cur}/m³ × ${fmtN(totalVol, 1)} m³ total · use the Bucking panel for sawlog / pulp / energy breakdown</div>
+      <div class="ci">uniform-grade ${inp.bucking.unitPrice} ${cur}/m³ × ${fmtN(s.stemVolumePerHa, 1)} m³/ha stem volume (branches not priced) · use the Bucking panel for sawlog / pulp / energy breakdown</div>
     </div></div>`;
   }
 
@@ -681,20 +779,20 @@ ${kvSection([
   // Stem-taper block — a small table, one row per measured stem (Stem Taper panel).
   let taperBlock = '';
   if (inp.taper && inp.taper.length > 0) {
+    const classes = taperClasses(inp.taper);
     taperBlock = `
 <h2>Stem taper measurements</h2>
 <table class="tree-table">
   <thead><tr>
-    <th>Stem</th><th>DBH (cm)</th><th>Height (m)</th><th>Stem vol (m³)</th><th>Sawlog (m³)</th><th>Pulpwood (m³)</th>
+    <th>Stem</th><th>DBH (cm)</th><th>Height (m)</th><th>Stem vol (m³)</th>${classes.map(c => `<th>${escapeXml(c.name)} (m³)</th>`).join('')}
   </tr></thead>
   <tbody>${inp.taper.map(t => `
     <tr>
       <td>${escapeXml(t.label)}</td>
       <td>${t.dbhCm.toFixed(1)}</td>
       <td>${t.heightM.toFixed(1)}</td>
-      <td>${t.stemVolumeM3.toFixed(3)}</td>
-      <td>${t.sawlogM3.toFixed(3)}</td>
-      <td>${t.pulpwoodM3.toFixed(3)}</td>
+      <td>${t.stemVolumeM3.toFixed(3)}</td>${classes.map(c => `
+      <td>${(t.byClass.find(b => b.id === c.id)?.volumeM3 ?? 0).toFixed(3)}</td>`).join('')}
     </tr>`).join('')}</tbody>
 </table>`;
   }
@@ -702,6 +800,7 @@ ${kvSection([
   // Methodology references — sized to what the user actually computed.
   const refs: string[] = [];
   refs.push('<b>QSM (volume + uncertainty)</b>: Raumonen, P. et al. (2013), <i>Fast Automatic Precision Tree Models from Terrestrial Laser Scanner Data</i>, Remote Sensing 5(2):491–520.');
+  refs.push(`<b>Dominant height</b>: top height, the mean height of the 100 thickest trees per hectare of plot area (here ${escapeXml(topHeightNote({ value: s.dominantHeight, count: s.topNCount, target: s.topNTarget }))}), over the trees with both a diameter and a height${s.perHaBasis.kind === 'boundary' ? ' standing inside the plot boundary' : ''}.`);
   if (s.biomassKg !== null) {
     // Cited only when the density came from the bundled presets. A
     // forester outside the boreal zone supplies their own figure, and
@@ -717,10 +816,10 @@ ${kvSection([
     refs.push('<b>Forestry density metrics</b>: Pixel-level statistics matching lidR\'s <code>pixel_metrics</code> output; type-7 percentile interpolation matches R\'s default.');
   }
   if (inp.fieldValidation) {
-    refs.push('<b>Field validation</b>: Greedy bipartite nearest-neighbour matching within the configured search radius; linear regression for the R² figure.');
+    refs.push('<b>Field validation</b>: Optimal one-to-one matching of field and detected stems by position — the pairing with the smallest total squared distance among pairs within the search radius (Hungarian assignment); linear regression for the R² figure.');
   }
   if (inp.growth) {
-    refs.push('<b>Tree growth</b>: Greedy bipartite nearest-neighbour stem matching between the reference and active epoch by planimetric position; unmatched reference stems are harvested/fallen, unmatched active stems are ingrowth.');
+    refs.push('<b>Tree growth</b>: Optimal one-to-one stem matching between the reference and active epoch by planimetric position — the pairing with the smallest total squared distance within the search radius (Hungarian assignment); unmatched reference stems are harvested/fallen, unmatched active stems are ingrowth.');
   }
   if (inp.m3c2) {
     refs.push('<b>M3C2 (surface change)</b>: Lague, D., Brodu, N. &amp; Leroux, J. (2013), <i>Accurate 3D comparison of complex topography with terrestrial laser scanner: application to the Rangitikei canyon (N-Z)</i>, ISPRS Journal of Photogrammetry and Remote Sensing 82:10–26.');
@@ -742,7 +841,7 @@ ${kvSection([
 <div class="report">
   <div class="cover">
     <h1>${escapeXml(inp.projectName)}</h1>
-    <div class="sub">PointCloudLabeler forestry inventory report · ${today}${inp.crsLabel ? ` · ${escapeXml(inp.crsLabel)}` : ''}</div>
+    <div class="sub">PointCloudLabeler forestry inventory report · ${today} · coordinate system ${escapeXml(inp.crsLabel ?? 'not set')}</div>
     ${inp.description ? `<p style="margin-top:12px;color:var(--dim);">${escapeXml(inp.description)}</p>` : ''}
   </div>
 
@@ -750,6 +849,7 @@ ${kvSection([
   <div class="headline">${headline}</div>
   ${kvSection([
     ['Plot area', `${inp.plotAreaHa.toFixed(3)} ha (${(inp.plotAreaHa * 10000).toFixed(0)} m²) — ${areaBasisLabel(inp.plotAreaBasis)}`],
+    ['Per-hectare figures', perHaBasisText(s)],
     ['Trees', s.nWithDbh < s.treeCount || s.nWithHeight < s.treeCount
       ? `${s.treeCount} (${s.nWithDbh} with a diameter, ${s.nWithHeight} with a height)`
       : `${s.treeCount}`],

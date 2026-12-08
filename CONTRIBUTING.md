@@ -13,7 +13,7 @@ npm run tauri dev
 ```
 
 See [`README.md`](README.md) for full system requirements (Rust 1.77+,
-Node 20+, Tauri system dependencies on your OS).
+Node 24+, Tauri system dependencies on your OS).
 
 ## Reporting bugs
 

@@ -127,7 +127,9 @@ describe('the wiring', () => {
     expect(read('./ForestSection.tsx')).toContain('<StemReview />');
     const rv = read('./StemReview.tsx');
     // the review's keys before the editor's (Delete there deletes the selected points)
-    expect(rv).toContain("window.addEventListener('keydown', onKey, true)");
+    expect(rv).toContain('useActionKeys(r !== null, {');
+    expect(rv).toContain('}, KEY_LAYER.review);');
+    expect(rv).toContain("'stemReview.delete': () => remove(),");
     expect(rv).toContain('setWorldPicker(() => planePicker(plane, onClick))');
     expect(rv).toContain("setFilters({ planeSlab: { anchor: [cx, cy, cz], normal: [0, 0, 1], halfHeight: rv.slab } })");
     expect(read('../../three/OctreeView.tsx')).toContain('pickOnPlane(camera, e.clientX - r.left, e.clientY - r.top, r.width, r.height, plane, sceneOffset)');

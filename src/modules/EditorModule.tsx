@@ -10,6 +10,7 @@ import { useProject } from '../context/ProjectContext';
 import EditorShell, { type ShellStatus } from '../components/shell/EditorShell';
 import type { FilterConfig } from '../components/shell/OctreeShellContext';
 import ImportMappingDialog from '../components/ImportMappingDialog';
+import DatasetExistsDialog from '../components/DatasetExistsDialog';
 import OctreeExportDialog, { type OctreeExportOptions, type OctreeExportFilter } from '../components/OctreeExportDialog';
 import type { ExportReport } from '../persistence/desktopBridge';
 import {
@@ -17,9 +18,11 @@ import {
   type OpenOctree, type OctreeListEntry,
 } from '../persistence/octreeReader';
 import { takeReopen } from '../persistence/reopenAfterReload';
-import { findDir } from '../persistence/datasetDirs';
+import { findDir, sameDir } from '../persistence/datasetDirs';
+import { effectiveCrs } from '../persistence/effectiveCrs';
 import {
-  importLazAsOctree, octreeImportAvailable, onOctreeProgress, safeOutputName,
+  importLazAsOctree, isDatasetExists, isImportStopped, octreeImportAvailable, onOctreeProgress, safeOutputName,
+  type DatasetConflictChoice,
 } from '../persistence/octreeStore';
 import { suggestMapping, type ColumnMapping } from '../io/columnMapping';
 import { detectLasSource, isLasLikeName } from '../io/parseLasStream';
@@ -60,6 +63,9 @@ interface PendingImport {
 export default function EditorModule() {
   const { project } = useProject();
   const [viewingOctree, setViewingOctree] = useState<OpenOctree | null>(null);
+  // For the import, which must not hold the open cloud in its deps.
+  const viewingRef = useRef<OpenOctree | null>(null);
+  viewingRef.current = viewingOctree;
   const [octreeList, setOctreeList] = useState<OctreeListEntry[]>([]);
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -67,6 +73,13 @@ export default function EditorModule() {
   const [operation, setOperation] = useState<string | null>(null);
   const [status, setStatus] = useState<ShellStatus | null>(null);
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
+  // The question an import asks when its dataset name is taken, and the
+  // answer it waits for (keep both, replace, cancel).
+  const [conflict, setConflict] = useState<{ fileName: string; datasetName: string; answer: (c: DatasetConflictChoice) => void } | null>(null);
+  const askConflict = useCallback((fileName: string, datasetName: string) =>
+    new Promise<DatasetConflictChoice>((resolve) => {
+      setConflict({ fileName, datasetName, answer: (c) => { setConflict(null); resolve(c); } });
+    }), []);
   // `filters` rides along with the export target: the shell owns the live
   // Filters-panel state (not EditorModule), so onExportLas hands us a
   // snapshot when the dialog opens — that's what OctreeExportDialog uses
@@ -219,19 +232,44 @@ export default function EditorModule() {
   ) => {
     if (!project?.folder) return;
     const outDir = `${project.folder}/octrees/${safeOutputName(p.fileName)}`;
+    // The folder comes from the file name alone: a dataset already
+    // there is never written over without asking. Keep both is the
+    // default; the backend refuses on its own as well (DATASET_EXISTS),
+    // which covers a folder the list does not show.
+    let ifExists: 'refuse' | 'keep' | 'replace' = 'refuse';
+    const resolveConflict = async (datasetName: string): Promise<boolean> => {
+      const choice = await askConflict(p.fileName, datasetName);
+      if (choice === 'cancel') {
+        setStatus({ kind: 'info', msg: `Not imported: ${p.fileName} — a dataset of that name is already in the project.` });
+        return false;
+      }
+      // Not the dataset on screen: the viewer streams from the files the
+      // rebuild truncates, and its edits would be saved into the new one.
+      if (choice === 'replace' && viewingRef.current && sameDir(viewingRef.current.dir, outDir)) {
+        setStatus({ kind: 'warn', msg: `Not imported: ${datasetName} is open in the editor. Open another dataset first, then import ${p.fileName} again to replace it.` });
+        return false;
+      }
+      ifExists = choice;
+      return true;
+    };
+    // Busy from the question on, so the next queued import waits for it.
     setOperation('Converting');
     setLoading(true);
     setProgress(0);
-    setStatus({ kind: 'info', msg: `Converting ${p.fileName} → octree…` });
     let unlisten: (() => void) | null = null;
     try {
+      let taken: OctreeListEntry | undefined;
+      try { taken = findDir(await listOctrees(project.folder), outDir); }
+      catch { /* no list: the backend's refusal asks instead */ }
+      if (taken && !await resolveConflict(taken.name)) return;
+      setStatus({ kind: 'info', msg: `Converting ${p.fileName} → octree…` });
       setJob('editor-convert', { label: `Converting ${p.fileName}`, stage: 'starting', pct: 0, module: 'editor' });
       unlisten = await onOctreeProgress((stage, pct) => {
         setProgress(pct);
         setStatus({ kind: 'info', msg: `Octree · ${stage} · ${Math.round(pct * 100)}%` });
         setJob('editor-convert', { label: `Converting ${p.fileName}`, stage, pct: pct * 100, module: 'editor' });
       });
-      const res = await importLazAsOctree({
+      const convert = () => importLazAsOctree({
         srcPath: p.srcPath, outDir, name: p.fileName,
         scannerType,
         rootSpacing: 0,
@@ -243,7 +281,18 @@ export default function EditorModule() {
         extraNames: extraNames && extraNames.length > 0 ? extraNames : undefined,
         includeDeadwood,
         mapping,
+        ifExists,
       });
+      let res;
+      try {
+        res = await convert();
+      } catch (e) {
+        // Taken after all (a folder the list did not show): ask, then
+        // once more with the answer.
+        if (!isDatasetExists(e) || ifExists !== 'refuse') throw e;
+        if (!await resolveConflict(safeOutputName(p.fileName))) return;
+        res = await convert();
+      }
       const sec = (res.durationMs / 1000).toFixed(1);
       // Surface the observed tree_id range when a source column was
       // mapped — a too-narrow range (e.g. 0..255) is the dead giveaway
@@ -272,7 +321,9 @@ export default function EditorModule() {
       try { setViewingOctree(await openOctree(listed?.dir ?? res.outDir)); }
       catch (e) { setStatus({ kind: 'err', msg: `Open after convert failed: ${(e as Error).message}` }); }
     } catch (e) {
-      setStatus({ kind: 'err', msg: `Convert failed: ${e instanceof Error ? e.message : String(e)}` });
+      // A Stop is not a failure: the backend removed what it had written.
+      if (isImportStopped(e)) setStatus({ kind: 'info', msg: `${p.fileName}: ${e instanceof Error ? e.message : String(e)}` });
+      else setStatus({ kind: 'err', msg: `Convert failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
       unlisten?.();
       setJob('editor-convert', null);
@@ -280,7 +331,7 @@ export default function EditorModule() {
       setOperation(null);
       setProgress(0);
     }
-  }, [project?.folder, refreshList]);
+  }, [project?.folder, refreshList, askConflict]);
 
   // Our own LAZ (`auto`) needs no questions — its scanner is known and
   // every attribute it carries comes along.
@@ -549,7 +600,7 @@ export default function EditorModule() {
           datasetName={exportTarget.name}
           availableExtras={viewingOctree?.meta.extras?.map(e => ({ name: e.name, min: e.min, max: e.max })) ?? []}
           filters={exportTarget.filters}
-          sourceCrs={viewingOctree?.meta.crs}
+          sourceCrs={effectiveCrs(viewingOctree?.meta.crs, project?.meta.coordinateSystem)?.crs}
           verticalCrs={viewingOctree?.meta.vertical}
           onCancel={() => setExportTarget(null)}
           onExport={(opts) => {
@@ -571,6 +622,10 @@ export default function EditorModule() {
             })();
           }}
         />
+      )}
+
+      {conflict && (
+        <DatasetExistsDialog fileName={conflict.fileName} datasetName={conflict.datasetName} onChoose={conflict.answer} />
       )}
 
       {pendingImport && !pendingImport.auto && (

@@ -315,7 +315,9 @@ fn the_manuscript_workflow_runs_headless_from_import_to_export() {
     let html = std::fs::read_to_string(&report_path).unwrap();
     assert_eq!(html.len(), report["bytes"].as_u64().unwrap() as usize);
     assert!(html.starts_with("<!doctype html>"));
-    assert!(html.contains("<h1>Synthetic plot</h1>") && html.contains("2026-10-08") && html.contains("· tls"));
+    assert!(html.contains("<h1>Synthetic plot</h1>") && html.contains("2026-10-08"));
+    // The cover names the coordinate system, not the scanner type.
+    assert!(html.contains("2026-10-08 · coordinate system ") && !html.contains("· tls"));
     assert!(html.contains("Volume · biomass · carbon") && html.contains("Birch (Betula spp.) (1)") && html.contains("Revenue estimate"));
     assert!(html.contains("0.090 ha (900 m²) — defined plot boundary"));
     assert!(!html.contains("NaN"));
@@ -612,6 +614,35 @@ fn the_manuscript_workflow_runs_headless_from_import_to_export() {
     // and Windows will not delete an open file, so the scratch
     // directory stayed behind there.
     go("project.close", Value::Null);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `dataset import` of a file whose name a dataset already has does not
+/// replace it (and with it its edits): it is refused unless told to keep
+/// both or to replace.
+#[test]
+fn an_import_never_replaces_a_dataset_it_was_not_told_to() {
+    let dir = scratch("reimport");
+    let las = dir.join("plot.las");
+    synthetic_plot(&las);
+    let ctx = OpContext::silent();
+    let go = |name: &str, v: Value| -> Value { run(name, v, &ctx).unwrap_or_else(|e| panic!("{name}: {e}")) };
+    go("project.create", json!({ "folder": dir.join("proj").to_string_lossy(), "name": "Again" }));
+    let first = go("dataset.import", json!({ "srcPath": las.to_string_lossy(), "scannerType": "tls" }));
+    let first_dir = Path::new(first["outDir"].as_str().unwrap()).to_path_buf();
+    std::fs::write(first_dir.join("review.json"), b"{\"reviewed\":[1]}").unwrap();
+
+    let err = run("dataset.import", json!({ "srcPath": las.to_string_lossy(), "scannerType": "tls" }), &ctx).unwrap_err();
+    assert!(err.starts_with("DATASET_EXISTS"), "{err}");
+    assert!(first_dir.join("review.json").is_file(), "a refused import touched the dataset");
+
+    let both = go("dataset.import", json!({ "srcPath": las.to_string_lossy(), "scannerType": "tls", "ifExists": "keep" }));
+    assert!(both["outDir"].as_str().unwrap().ends_with("plot_2"), "{both}");
+    assert_eq!(both["name"], "plot (2)");
+    assert!(first_dir.join("review.json").is_file());
+
+    go("dataset.import", json!({ "srcPath": las.to_string_lossy(), "scannerType": "tls", "ifExists": "replace" }));
+    assert!(!first_dir.join("review.json").exists(), "replace rebuilds the dataset, its sidecars cleared");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

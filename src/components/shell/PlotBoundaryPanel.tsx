@@ -13,12 +13,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
 import type { TreeMetric, QsmResult } from '../../persistence/octreeReader';
-import type { PlotBoundary, EdgeCorrection } from './OctreeShellContext';
+import type { PlotBoundary } from './OctreeShellContext';
 import { loadTreeMetrics } from '../../metrics/loadMetrics';
 import {
   plotAreaHa, fitRectangularToBbox, fitCircularToBbox, treeWeight,
 } from '../../utils/plotBoundary';
 import { computePlotStats } from '../../metrics/plotStats';
+import {
+  useEdgeSetting, setEdgeSetting, HALFCOUNT_BUFFER_MIN, HALFCOUNT_BUFFER_MAX,
+} from '../../metrics/edgeCorrection';
 
 interface Desktop {
   octreeTreeMetrics?: (
@@ -70,14 +73,13 @@ export default function PlotBoundaryPanel() {
   // truth; these are local-only inputs the user edits before clicking
   // "Apply". Auto-fit buttons write straight to shell state.
   const [kind, setKind] = useState<'circular' | 'rectangular'>('circular');
-      {busy && (
-        <div className="mono text-[10px] px-1 py-0.5 rounded-sm" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)' }}>
-          Loading per-tree metrics — streaming the cloud…
-        </div>
-      )}
   const [picking, setPicking] = useState(false);
-  const [edge, setEdge] = useState<EdgeCorrection>('crownArea');
-  const [halfcountBuffer, setHalfcountBuffer] = useState(1.0);
+  // The edge correction is shared: the report, the thinning simulator
+  // and the Inventory tab count boundary trees the way it is set here
+  // (metrics/edgeCorrection.ts), so it is not this panel's own state.
+  const { method: edge, halfcountBuffer } = useEdgeSetting();
+  const setEdge = (method: typeof edge) => { setEdgeSetting({ method }); };
+  const setHalfcountBuffer = (b: number) => { setEdgeSetting({ halfcountBuffer: b }); };
 
   // Circular inputs.
   const [circCx, setCircCx] = useState('');
@@ -317,6 +319,11 @@ export default function PlotBoundaryPanel() {
 
   return (
     <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 420 }}>
+      {busy && (
+        <div className="mono text-[10px] px-1 py-0.5 rounded-sm" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)' }}>
+          Loading per-tree metrics — streaming the cloud…
+        </div>
+      )}
       {error && (
         <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
       )}
@@ -412,7 +419,7 @@ export default function PlotBoundaryPanel() {
         {edge === 'halfcount' && (
           <div className="flex items-center gap-1.5">
             <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>Buffer (m)</label>
-            <input type="range" min={0.1} max={3} step={0.1}
+            <input type="range" min={HALFCOUNT_BUFFER_MIN} max={HALFCOUNT_BUFFER_MAX} step={0.1}
               value={halfcountBuffer}
               onChange={(e) => setHalfcountBuffer(parseFloat(e.target.value))}
               className="flex-1" />
@@ -460,7 +467,7 @@ export default function PlotBoundaryPanel() {
       )}
 
       <div className="mono text-[9.5px] px-1.5 py-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-        The boundary is saved next to the dataset (plot.json) — Report, Thinning and Inventory all read the same value for their per-hectare figures. Green dots = trees fully inside, yellow = partial (edge-corrected), grey = outside.
+        The boundary is saved next to the dataset (plot.json) — Report, Thinning and Inventory all read the same value for their per-hectare figures, and count boundary trees with the edge correction chosen here. Green dots = trees fully inside, yellow = partial (edge-corrected), grey = outside.
       </div>
     </div>
   );

@@ -205,7 +205,9 @@ describe('the section view', () => {
   });
   it('steps with [ and ] while the slab is on', () => {
     const slab = read('../components/shell/SlabPanel.tsx');
-    expect(slab).toContain("if (e.key === '[') { e.preventDefault(); step(-1); }");
+    expect(slab).toContain("'slab.back': () => step(-1),");
+    expect(slab).toContain('useActionKeys(active, {');
+    expect(read('../state/keybindings.ts')).toContain("{ id: 'slab.back',            group: 'Cross-section slab', context: ['slab'], label: 'Step the slab back one thickness', defaultChord: '['");
     expect(slab).toContain("setDisplay({ projection: 'ortho' });");
   });
 });

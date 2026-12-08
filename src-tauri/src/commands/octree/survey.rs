@@ -47,6 +47,9 @@ pub(super) struct Frame {
 pub(super) fn frame(dir: &Path) -> Result<Frame, String> {
     let bytes = std::fs::read(dir.join("metadata.json")).map_err(|e| format!("read metadata.json: {e}"))?;
     let meta: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| format!("parse metadata.json: {e}"))?;
+    // The rasters and vectors state the dataset's CRS, or the project's
+    // when the dataset records none.
+    let meta = super::meta_with_project_crs(dir, meta);
     let bbox = meta.get("boundingBox").ok_or("metadata.boundingBox missing")?;
     Ok(Frame {
         scale: json_f64_3(&meta, "scale")?,
@@ -147,6 +150,22 @@ pub(super) fn safe_name(name: &str, fallback: &str) -> String {
     let s: String = name.trim().chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '_' }).collect();
     let s = s.trim_matches('.').to_string();
     if s.is_empty() { fallback.to_string() } else { s }
+}
+
+/// A stem none of whose files exist yet in `dir`: `name`, else `name_2`,
+/// `name_3`, … Every file one run writes (`suffixes`: ".tif", "_gone.csv")
+/// is checked together, so a run's files keep one stem and nothing an
+/// earlier run wrote is replaced. Two tools given the same name, or one
+/// tool run twice, used to overwrite each other's files without a word.
+pub(super) fn free_stem(dir: &Path, name: &str, suffixes: &[&str]) -> String {
+    let taken = |stem: &str| suffixes.iter().any(|s| dir.join(format!("{stem}{s}")).exists());
+    if !taken(name) {
+        return name.to_string();
+    }
+    (2u32..)
+        .map(|i| format!("{name}_{i}"))
+        .find(|stem| !taken(stem))
+        .expect("an unused number")
 }
 
 pub(super) fn lossy(p: &Path) -> String {
@@ -487,7 +506,7 @@ pub fn run_contours(p: &ContourParams, progress: ProgressSink) -> Result<Contour
     // files: GeoJSON (with the dataset's CRS when it is known) and DXF
     let tdir = dir.join("terrain");
     std::fs::create_dir_all(&tdir).map_err(|e| format!("create terrain/: {e}"))?;
-    let stem = format!("contours_{}m", number_label(p.interval));
+    let stem = free_stem(&tdir, &format!("contours_{}m", number_label(p.interval)), &[".geojson", ".dxf"]);
     let features: Vec<serde_json::Value> = lines
         .iter()
         .map(|l| {
@@ -842,7 +861,7 @@ pub fn run_volume(p: &VolumeParams, progress: ProgressSink) -> Result<VolumeResu
     }
     progress(0.9);
     let sdir = survey_dir(dir)?;
-    let name = safe_name(&p.out_name, "volume");
+    let name = free_stem(&sdir, &safe_name(&p.out_name, "volume"), &[".tif", ".json"]);
     let tif = sdir.join(format!("{name}.tif"));
     crate::commands::geotiff::write_geotiff_f32(&tif, &diff, cols, rows, min[0], min[1], cell, fr.epsg)?;
     let res = VolumeResult {
@@ -989,10 +1008,11 @@ pub fn run_voxel_change(p: &VoxelChangeParams, progress: ProgressSink) -> Result
     }
     let v3 = size * size * size;
     let sdir = survey_dir(dir)?;
+    let stem = free_stem(&sdir, "voxel_change", &["_gone.csv", ".json"]);
     let mut files = Vec::new();
     // the gone voxels as points (x, y, z) for a GIS or another import
     {
-        let path = sdir.join("voxel_change_gone.csv");
+        let path = sdir.join(format!("{stem}_gone.csv"));
         let mut w = std::io::BufWriter::new(File::create(&path).map_err(|e| format!("create {}: {e}", path.display()))?);
         writeln!(w, "x,y,z").map_err(|e| e.to_string())?;
         for &k in &gone {
@@ -1049,7 +1069,7 @@ pub fn run_voxel_change(p: &VoxelChangeParams, progress: ProgressSink) -> Result
         gone: gone.iter().take(200_000).map(|&k| voxel_centre(k, origin, size)).collect(),
         files,
     };
-    let js = sdir.join("voxel_change.json");
+    let js = sdir.join(format!("{stem}.json"));
     let mut v = serde_json::to_value(&res).unwrap_or_default();
     if let Some(o) = v.as_object_mut() {
         o.remove("gone");
@@ -1383,7 +1403,7 @@ pub fn run_ortho(p: &OrthoParams, progress: ProgressSink) -> Result<OrthoResult,
     }
     progress(0.9);
     let sdir = survey_dir(dir)?;
-    let name = safe_name(&p.out_name, "ortho");
+    let name = free_stem(&sdir, &safe_name(&p.out_name, "ortho"), &[".png", ".pgw", ".tif", ".json"]);
     let png = sdir.join(format!("{name}.png"));
     image::save_buffer(&png, &img, width as u32, height as u32, image::ExtendedColorType::Rgba8).map_err(|e| format!("write {}: {e}", png.display()))?;
     let mut files = vec![lossy(&png)];
@@ -1583,7 +1603,7 @@ pub fn run_profile(p: &ProfileParams, progress: ProgressSink) -> Result<ProfileR
     }
     progress(0.9);
     let sdir = survey_dir(dir)?;
-    let name = safe_name(&p.out_name, "profile");
+    let name = free_stem(&sdir, &safe_name(&p.out_name, "profile"), &[".csv", ".svg", ".dxf"]);
     let csv = sdir.join(format!("{name}.csv"));
     {
         let mut w = std::io::BufWriter::new(File::create(&csv).map_err(|e| format!("create {}: {e}", csv.display()))?);
@@ -1697,7 +1717,7 @@ pub fn save_geometry(p: &GeometryParams) -> Result<GeometryResult, String> {
     let fr = frame(dir)?;
     let m = measures(&p.points, p.closed);
     let sdir = survey_dir(dir)?;
-    let name = safe_name(&p.name, "polyline");
+    let name = free_stem(&sdir, &safe_name(&p.name, "polyline"), &[".geojson", ".dxf", ".csv"]);
     let mut coords = p.points.clone();
     if p.closed {
         coords.push(coords[0]);
@@ -1812,7 +1832,7 @@ pub fn run_dxf_points(p: &DxfPointsParams, progress: ProgressSink) -> Result<Dxf
         return Err(format!("{total} points: more than {} — keep every n-th point or a smaller area", p.max_points));
     }
     let sdir = survey_dir(dir)?;
-    let name = safe_name(&p.out_name, "points");
+    let name = free_stem(&sdir, &safe_name(&p.out_name, "points"), &[".dxf"]);
     let path = sdir.join(format!("{name}.dxf"));
     let io = |e: std::io::Error| format!("write {}: {e}", path.display());
     let mut w = std::io::BufWriter::with_capacity(4 << 20, File::create(&path).map_err(|e| format!("create {}: {e}", path.display()))?);
@@ -2079,6 +2099,37 @@ pub(super) mod tests {
 
     fn quiet() -> impl Fn(f32) {
         |_| {}
+    }
+
+    /// A file of the same name is never replaced: the next free stem is
+    /// taken for every file of the run together.
+    #[test]
+    fn a_run_never_replaces_an_earlier_file() {
+        let dir = std::env::temp_dir().join(format!("tp_free_stem_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(free_stem(&dir, "survey_volume", &[".tif", ".json"]), "survey_volume");
+        std::fs::write(dir.join("survey_volume.json"), b"{}").unwrap();
+        // One of the run's files taken is enough to move them all on.
+        assert_eq!(free_stem(&dir, "survey_volume", &[".tif", ".json"]), "survey_volume_2");
+        std::fs::write(dir.join("survey_volume_2.tif"), b"").unwrap();
+        assert_eq!(free_stem(&dir, "survey_volume", &[".tif", ".json"]), "survey_volume_3");
+        // Another tool's suffixes do not collide with these.
+        assert_eq!(free_stem(&dir, "survey_volume", &[".dxf"]), "survey_volume");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // End to end: the same volume twice keeps both results.
+        let ds = dataset("pile_twice", true);
+        let d = ds.to_string_lossy().into_owned();
+        let sq = vec![[6.0, 6.0], [14.0, 6.0], [14.0, 14.0], [6.0, 14.0]];
+        let p = VolumeParams {
+            octree_dir: d, polygon: sq, surface: "top".into(), reference: "rim".into(), plane_z: None,
+            cell_size: 0.5, classes: vec![], fill_gaps: true, out_name: "pile".into(),
+        };
+        let a = run_volume(&p, &quiet()).unwrap();
+        let b = run_volume(&p, &quiet()).unwrap();
+        assert!(a.files[0].ends_with("pile.tif") && b.files[0].ends_with("pile_2.tif"), "{:?} {:?}", a.files, b.files);
+        assert!(a.files.iter().chain(b.files.iter()).all(|f| Path::new(f).is_file()));
     }
 
     #[test]

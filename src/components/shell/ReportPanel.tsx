@@ -7,12 +7,17 @@
 // sections (no QSM yet → no volume block, no field data → no
 // validation block) degrade gracefully.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useOctreeShell } from './OctreeShellContext';
 import type { TreeMetric, QsmResult, DensityMetricsResult, StemFit } from '../../persistence/octreeReader';
 import { useProject } from '../../context/ProjectContext';
-import { generateReportHtml } from '../../report/generate';
-import { SPECIES_DENSITIES, computeSpeciesAwareBiomass, computeBiomassTotals } from '../../metrics/biomass';
+import { generateReportHtml, reportCrsLabel, type ReportInputs } from '../../report/generate';
+import {
+  SPECIES_DENSITIES, computeSpeciesAwareBiomass, computeBiomassTotals, weightTreeBiomass,
+} from '../../metrics/biomass';
+import { computePlotStats, estimatedPlotAreaHa, inclusionWeights } from '../../metrics/plotStats';
+import { useEdgeSetting, edgeCorrectionLabel } from '../../metrics/edgeCorrection';
 import {
   CUSTOM_SPECIES_KEY, fallbackDensityLabel, loadBiomassSettings, saveBiomassSettings,
   withFallbackSpecies,
@@ -44,7 +49,11 @@ export default function ReportPanel() {
     // on a successful run (ValidationPanel / TreeGrowthPanel / M3C2Panel /
     // StemTaperPanel). This panel only reads them; it never recomputes.
     validationSummary, growthSummary, m3c2Summary, taperMeasurements,
+    // The Density metrics panel's last run (DensityMetricsPanel).
+    densityResult,
   } = useOctreeShell();
+  // How boundary trees are counted — set in the Plot boundary panel.
+  const edgeSetting = useEdgeSetting();
   const { project } = useProject();
   const desktop = (window as unknown as { desktop?: Desktop }).desktop;
 
@@ -84,7 +93,14 @@ export default function ReportPanel() {
   // ---- Cached data ----
   const [metrics, setMetrics] = useState<TreeMetric[] | null>(null);
   const [qsm, setQsm] = useState<QsmResult | null>(null);
-  const [density, setDensity] = useState<DensityMetricsResult | null>(null);
+  // Density metrics: the Density metrics panel's run when there is one,
+  // else this panel's own "Run density now". Whichever happened last
+  // wins — a new run in the Density panel replaces the slot, and that
+  // clears this panel's own copy.
+  const [ownDensity, setOwnDensity] = useState<DensityMetricsResult | null>(null);
+  useEffect(() => { setOwnDensity(null); }, [densityResult, octree?.dir]);
+  const density = ownDensity ?? densityResult;
+  const densitySource: 'panel' | 'here' | null = ownDensity ? 'here' : densityResult ? 'panel' : null;
   // Per-tree species assignment (species.json) — same bookkeeping
   // overlay Tree Review writes; read-only here, refreshed alongside the
   // other caches.
@@ -96,7 +112,7 @@ export default function ReportPanel() {
   // Pull every cache the report can use. Each call is best-effort —
   // a missing cache just means that section won't render.
   const refresh = useCallback(async () => {
-    if (!octree?.dir || !desktop) { setMetrics(null); setQsm(null); setDensity(null); setSpeciesByTree(new Map()); return; }
+    if (!octree?.dir || !desktop) { setMetrics(null); setQsm(null); setSpeciesByTree(new Map()); return; }
     setLoading(true); setError(null);
     try {
       if (desktop.octreeTreeMetrics) {
@@ -121,10 +137,9 @@ export default function ReportPanel() {
           setSpeciesByTree(m);
         } catch { setSpeciesByTree(new Map()); }
       }
-      // Density metrics is heavier — don't auto-trigger a fresh
-      // compute, only pick it up if a previous run cached results
-      // (the panel exposes a "Run density now" toggle for that).
-      // For now we just leave density null unless explicitly run.
+      // Density metrics is heavier and is never started from here on
+      // its own: the Density metrics panel hands its run over through
+      // the shell, and "Run density now" below is the explicit way.
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -133,15 +148,12 @@ export default function ReportPanel() {
   }, [octree?.dir, desktop]);
   useEffect(() => { void refresh(); }, [refresh]);
 
-  // Auto plot area from tree bbox — minimal axis-aligned envelope.
-  const autoPlotAreaValue = useMemo(() => {
-    if (!metrics || metrics.length === 0) return null;
-    const xs = metrics.map(t => t.x).filter(Number.isFinite);
-    const ys = metrics.map(t => t.y).filter(Number.isFinite);
-    if (xs.length === 0 || ys.length === 0) return null;
-    const span = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
-    return Math.max(0.0025, span / 10000); // ha
-  }, [metrics]);
+  // Auto plot area from tree bbox — minimal axis-aligned envelope, the
+  // same estimate the Density metrics panel and Thinning fall back to.
+  const autoPlotAreaValue = useMemo(
+    () => (metrics && metrics.length > 0 ? estimatedPlotAreaHa(metrics) : null),
+    [metrics],
+  );
   // When a Plot Boundary panel has defined a boundary, prefer its
   // exact area (with edge-correction in mind) over the tree-bbox
   // auto-fit. The user can still tick "auto" off + type a manual
@@ -166,6 +178,19 @@ export default function ReportPanel() {
     if (!autoPlotArea) return 'manual';
     return boundaryAreaHa !== null ? 'boundary' : 'bbox';
   }, [autoPlotArea, boundaryAreaHa]);
+  // With the area taken from the boundary, the per-hectare figures count
+  // the trees in the plot the way the Plot boundary panel does — its
+  // edge correction, its function. Without, there is no edge to correct.
+  const boundaryInput = useMemo<ReportInputs['boundary']>(() => (
+    plotAreaBasis === 'boundary' && plotBoundary
+      ? { plot: plotBoundary, edge: edgeSetting.method, halfcountBuffer: edgeSetting.halfcountBuffer }
+      : undefined
+  ), [plotAreaBasis, plotBoundary, edgeSetting]);
+  const plotWeights = useMemo(() => (
+    boundaryInput && metrics
+      ? inclusionWeights(computePlotStats(metrics, boundaryInput.plot, boundaryInput.edge, boundaryInput.halfcountBuffer, null))
+      : null
+  ), [boundaryInput, metrics]);
 
   // ---- Trigger a density compute on demand ----
   const runDensity = useCallback(async () => {
@@ -179,7 +204,7 @@ export default function ReportPanel() {
       const d = await desktop.octreeDensityMetrics(octree.dir, 2.0, {
         minHeight: 0.2, canopyThreshold: 2.0,
       });
-      setDensity(d);
+      setOwnDensity(d);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -196,10 +221,15 @@ export default function ReportPanel() {
     if (!qsm || qsm.trees.length === 0) return null;
     return computeSpeciesAwareBiomass(qsm.trees, speciesByTree, fallbackSpeciesKey, biomassSettings.params);
   }, [qsm, speciesByTree, fallbackSpeciesKey, biomassSettings.params]);
+  // With a boundary each tree counts at its inclusion weight, like the
+  // stems and basal area beside it; a tree outside the plot counts 0.
   const biomassTotals = useMemo(() => {
     if (!speciesBiomass) return null;
-    return computeBiomassTotals([...speciesBiomass.byTree.values()]);
-  }, [speciesBiomass]);
+    const perTree = [...speciesBiomass.byTree.values()];
+    return computeBiomassTotals(plotWeights
+      ? perTree.map(b => weightTreeBiomass(b, plotWeights.get(b.treeId) ?? 0))
+      : perTree);
+  }, [speciesBiomass, plotWeights]);
   // Per-species tree counts behind the totals — the fallback count is
   // tracked separately by computeSpeciesAwareBiomass above.
   const speciesMix = useMemo(() => {
@@ -253,17 +283,23 @@ export default function ReportPanel() {
   }), [metrics, qsm, density, biomassInput, validationSummary, growthSummary, m3c2Summary, taperMeasurements]);
 
   // ---- Generate + download ----
-  const generate = useCallback(() => {
-    if (!metrics || metrics.length === 0) {
-      setError('No per-tree metrics yet. Compute them in the Metrics module first.');
-      return;
-    }
-    const html = generateReportHtml({
+  // The coordinate system the cloud's positions are in: the dataset's
+  // own record, else the project's, else "not set" (reportCrsLabel).
+  const crsLabel = useMemo(
+    () => reportCrsLabel(octree?.meta?.crs, project?.meta.coordinateSystem),
+    [octree?.meta?.crs, project?.meta.coordinateSystem],
+  );
+  // One set of inputs for the saved file and the preview, so the two
+  // cannot show different reports.
+  const buildHtml = useCallback((): string | null => {
+    if (!metrics || metrics.length === 0) return null;
+    return generateReportHtml({
       projectName: projectName || octree?.meta.name || 'PointCloudLabeler plot',
       description: description || undefined,
       plotAreaHa: plotAreaHa ?? autoPlotAreaValue ?? 0.04,
       plotAreaBasis,
-      crsLabel: octree?.meta?.scannerType,
+      boundary: boundaryInput,
+      crsLabel,
       metrics,
       qsm,
       density,
@@ -277,37 +313,28 @@ export default function ReportPanel() {
       m3c2: m3c2Summary ?? undefined,
       taper: taperMeasurements ?? undefined,
     });
+  }, [metrics, qsm, density, projectName, description, plotAreaHa, autoPlotAreaValue, plotAreaBasis,
+      boundaryInput, crsLabel, biomassInput, unitPrice, currency, octree, validationSummary,
+      growthSummary, m3c2Summary, taperMeasurements]);
+
+  const generate = useCallback(() => {
+    const html = buildHtml();
+    if (html === null) {
+      setError('No per-tree metrics yet. Compute them in the Metrics module first.');
+      return;
+    }
     const safe = (projectName || 'pointcloudlabeler-plot').replace(/[\\/:*?"<>|]+/g, '_');
     void saveTextFile(html, `${safe}-report.html`, 'text/html;charset=utf-8');
-  }, [metrics, qsm, density, projectName, description, plotAreaHa, autoPlotAreaValue, plotAreaBasis,
-      biomassInput, unitPrice, octree, validationSummary, growthSummary, m3c2Summary, taperMeasurements]);
+  }, [buildHtml, projectName]);
 
+  // The preview is shown inside the app. It used to window.open a blob
+  // URL, and nothing in the desktop app opens a new window for that, so
+  // the button did nothing at all.
+  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const openPreview = useCallback(() => {
-    if (!metrics) return;
-    const html = generateReportHtml({
-      projectName: projectName || octree?.meta.name || 'PointCloudLabeler plot',
-      description: description || undefined,
-      plotAreaHa: plotAreaHa ?? autoPlotAreaValue ?? 0.04,
-      plotAreaBasis,
-      crsLabel: octree?.meta?.scannerType,
-      metrics,
-      qsm,
-      density,
-      bucking: { unitPrice, currency },
-      biomass: biomassInput,
-      fieldValidation: validationSummary ?? undefined,
-      growth: growthSummary ?? undefined,
-      m3c2: m3c2Summary ?? undefined,
-      taper: taperMeasurements ?? undefined,
-    });
-    // Use a Blob URL so the preview window can also be printed → PDF.
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    window.open(url, '_blank', 'noopener,noreferrer');
-    // Don't revoke immediately; the new tab still needs it.
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  }, [metrics, qsm, density, projectName, description, plotAreaHa, autoPlotAreaValue, plotAreaBasis,
-      biomassInput, unitPrice, octree, validationSummary, growthSummary, m3c2Summary, taperMeasurements]);
+    const html = buildHtml();
+    if (html !== null) setPreviewHtml(html);
+  }, [buildHtml]);
 
   return (
     <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 440 }}>
@@ -359,6 +386,11 @@ export default function ReportPanel() {
           <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
             {plotAreaBasis === 'boundary' ? '(defined plot boundary)' : plotAreaBasis === 'manual' ? '(manual override)' : '(estimated — tree bbox)'}
           </span>
+        </div>
+        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', paddingLeft: 118, lineHeight: 1.45 }}>
+          {plotAreaBasis === 'boundary'
+            ? `Per-hectare figures count the trees inside the plot boundary, with the ${edgeCorrectionLabel(edgeSetting)} edge correction set in the Plot boundary panel.`
+            : 'Per-hectare figures divide every segmented tree by this area, with no edge correction. Use a plot boundary if the cloud reaches beyond the plot.'}
         </div>
         <div className="flex items-center gap-1.5">
           <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>Fallback species</label>
@@ -418,7 +450,13 @@ export default function ReportPanel() {
               ? `${speciesMix.length} species · ${speciesBiomass.fallbackCount} fallback`
               : undefined}
         />
-        <SectionStatus label="Density metrics" available={have.density} hint={have.density ? `${density!.cols}×${density!.rows} grid` : 'Run density panel — or generate one here'} />
+        <SectionStatus
+          label="Density metrics"
+          available={have.density}
+          hint={have.density
+            ? `${density!.cols}×${density!.rows} grid · ${densitySource === 'here' ? 'run here' : 'from the Density metrics panel'}`
+            : 'Run the Density metrics panel, or Run density now below'}
+        />
         {!have.density && (
           <button
             className="btn !h-6 !px-2 mono text-[10px] self-start mt-1"
@@ -448,7 +486,7 @@ export default function ReportPanel() {
           className="btn !h-7 mono text-[11px] flex-1 justify-center"
           disabled={!have.metrics || loading}
           onClick={openPreview}
-          title="Open the report in a new browser tab"
+          title="Show the report here, as it will look in the saved file"
         >
           Open preview
         </button>
@@ -465,7 +503,56 @@ export default function ReportPanel() {
       <div className="mono text-[9.5px] px-1.5 py-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
         The report is a single self-contained .html file — every chart is an inline SVG, no external assets. Open it in any browser; print to PDF if a paper deliverable is needed. Missing sections (no QSM, no field validation, no density) just don't render; the file still works.
       </div>
+
+      {previewHtml !== null && (
+        <ReportPreview html={previewHtml} onClose={() => setPreviewHtml(null)} onDownload={generate} />
+      )}
     </div>
+  );
+}
+
+/** The report shown inside the app, in a sandboxed frame: the document
+ *  is the exact file Download report saves, and it runs no script.
+ *  `allow-same-origin` (without `allow-scripts`) only lets this side see
+ *  whether the frame rendered, so a webview that refuses inline frames
+ *  says so instead of showing an empty box. */
+function ReportPreview({ html, onClose, onDownload }: { html: string; onClose: () => void; onDownload: () => void }) {
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+  const onLoad = () => {
+    let shown = false;
+    try { shown = !!frameRef.current?.contentDocument?.querySelector('.report'); } catch { shown = false; }
+    setFailed(!shown);
+  };
+  return createPortal(
+    <div className="fixed inset-0 flex items-center justify-center" style={{ zIndex: 96, background: 'rgba(4,8,6,0.55)', backdropFilter: 'blur(2px)' }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-label="Report preview" className="rounded-xl flex flex-col overflow-hidden"
+        style={{ width: 'min(980px, 94vw)', height: 'min(860px, 90vh)', background: 'var(--panel-solid)', border: '1px solid var(--line)', boxShadow: '0 24px 80px rgba(0,0,0,0.55)' }}>
+        <div className="flex items-center gap-2 px-3 py-2" style={{ borderBottom: '1px solid var(--line)' }}>
+          <span className="text-[12.5px] font-semibold" style={{ color: 'var(--text)' }}>Report preview</span>
+          <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>the file Download report saves</span>
+          <span className="flex-1" />
+          <button className="btn !h-7 !px-2.5 mono text-[11px]" onClick={onDownload}>Download report</button>
+          <button className="btn !h-7 !px-2.5 mono text-[11px]" onClick={onClose}>Close</button>
+        </div>
+        {failed && (
+          <div className="mono text-[10.5px] px-3 py-2" style={{ color: '#e6c068', background: 'rgba(230,192,104,0.10)' }}>
+            The preview could not be shown here. Download the report and open the file in a web browser.
+          </div>
+        )}
+        <iframe ref={frameRef} title="Report preview" srcDoc={html} sandbox="allow-same-origin" onLoad={onLoad}
+          className="flex-1 w-full" style={{ border: 0, background: '#fafaf8' }} />
+      </div>
+    </div>,
+    document.body,
   );
 }
 

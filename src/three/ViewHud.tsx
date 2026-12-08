@@ -13,6 +13,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { isOrtho, unitsPerPixel } from './viewCamera';
+import { keySuffix, useKeybindings } from '../state/keybindings';
 
 /** The longest the bar may be, in CSS pixels. */
 const MAX_BAR_PX = 120;
@@ -89,6 +90,8 @@ export default function ViewHud({ orbitRef, projection, onProjection }: {
   }, [orbitRef]);
 
   const ortho = projection === 'ortho';
+  // The projection switch's key, as the user has bound it.
+  const orthoKey = useKeybindings()['view.ortho'];
   return (
     // Beside the orientation gizmo (AxisGizmo: 76 px at right 14, bottom 36).
     <div ref={root} className="absolute z-10 flex items-end gap-3 pointer-events-none select-none"
@@ -110,7 +113,7 @@ export default function ViewHud({ orbitRef, projection, onProjection }: {
         <div className="flex rounded-md overflow-hidden pointer-events-auto" style={{ border: '1px solid var(--line-strong)', background: 'rgba(8,14,11,0.82)' }}>
           {(['perspective', 'ortho'] as const).map((p) => (
             <button key={p} onClick={() => onProjection(p)}
-              title={p === 'ortho' ? 'Parallel (orthographic) projection: true scale everywhere — profiles, sections, measuring (5)' : 'Perspective projection (5)'}
+              title={`${p === 'ortho' ? 'Parallel (orthographic) projection: true scale everywhere — profiles, sections, measuring' : 'Perspective projection'}${keySuffix(orthoKey)}`}
               className="mono text-[10px] px-2 py-1"
               style={{ background: projection === p ? 'color-mix(in oklch, var(--accent) 22%, transparent)' : 'transparent', color: projection === p ? 'var(--accent)' : 'var(--text-dim)', border: 'none', cursor: 'pointer' }}>
               {p === 'ortho' ? 'Parallel' : 'Persp'}

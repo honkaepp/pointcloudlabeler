@@ -263,6 +263,16 @@ impl AreaBasis {
 /// so one tree does not read as a million stems per hectare.
 pub const MIN_ESTIMATED_AREA_HA: f64 = 0.0025;
 
+/// The edge correction in the words the Plot boundary panel's chips use
+/// (`edgeCorrectionLabel`).
+pub fn edge_correction_label(method: EdgeCorrection, halfcount_buffer: f64) -> String {
+    match method {
+        EdgeCorrection::None => "none (stem centre in or out)".to_string(),
+        EdgeCorrection::Halfcount => format!("halfcount ({} m band)", super::csvtext::to_fixed(halfcount_buffer, 1)),
+        EdgeCorrection::CrownArea => "crown area".to_string(),
+    }
+}
+
 /// The Report and Thinning panels' fallback when no boundary is
 /// recorded: the stems' bounding box, in hectares, never below
 /// `MIN_ESTIMATED_AREA_HA`. None without a positioned tree.
@@ -384,21 +394,51 @@ pub fn compute_plot_stats(
     }
 }
 
-/// The fraction of the measured heights the dominant height averages.
-pub const DOMINANT_FRACTION: f64 = 0.10;
+/// Trees per hectare the dominant height averages (`plotStats.ts`).
+pub const TOP_HEIGHT_STEMS_PER_HA: f64 = 100.0;
 
-/// Mean of the top `fraction` of the finite values (at least one),
-/// and how many that was; NaN and 0 when there are none (`stats.ts`).
-pub fn top_fraction_mean(values: &[f64], fraction: f64) -> (f64, usize) {
-    let mut s: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
-    if s.is_empty() {
-        return (f64::NAN, 0);
+/// The dominant height and what it rests on.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TopHeight {
+    /// Mean height of the trees taken, m; NaN when there were none.
+    pub value: f64,
+    /// How many trees it averages.
+    pub count: usize,
+    /// How many the definition asks for: 100 per hectare of plot.
+    /// Larger than `count` when the plot has fewer measured trees.
+    pub target: usize,
+}
+
+/// Dominant height as forestry defines top height (`topHeight`): the
+/// mean height of the 100 thickest trees per hectare —
+/// n = round(100 × area), at least 1 — over the trees with both a
+/// diameter and a height. With a boundary only the trees whose stem
+/// centre is inside it are candidates. It was the tallest tenth of the
+/// heights here, which is a share of the tree count and moves with
+/// stand density; the renderer and the headless core now agree.
+pub fn top_height(metrics: &[TreeMetric], area_ha: f64, boundary: Option<&PlotBoundary>) -> TopHeight {
+    if !(area_ha.is_finite() && area_ha > 0.0) {
+        return TopHeight { value: f64::NAN, count: 0, target: 0 };
     }
-    s.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let f = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 1.0 };
-    let count = ((s.len() as f64 * f).ceil() as usize).max(1);
-    let sum: f64 = s[s.len() - count..].iter().sum();
-    (sum / count as f64, count)
+    let target = ((TOP_HEIGHT_STEMS_PER_HA * area_ha).round() as usize).max(1);
+    let mut candidates: Vec<&TreeMetric> = metrics
+        .iter()
+        .filter(|t| t.dbh.is_finite() && t.dbh > 0.0 && t.height.is_finite() && t.height > 0.0)
+        .filter(|t| match boundary {
+            Some(b) => t.x.is_finite() && t.y.is_finite() && stem_centre_inside([t.x, t.y], b),
+            None => true,
+        })
+        .collect();
+    // Thickest first; the id settles equal diameters, so the same plot
+    // always takes the same trees.
+    candidates.sort_by(|a, b| b.dbh.partial_cmp(&a.dbh).unwrap_or(std::cmp::Ordering::Equal).then(a.tree_id.cmp(&b.tree_id)));
+    let taken = &candidates[..candidates.len().min(target)];
+    if taken.is_empty() {
+        return TopHeight { value: f64::NAN, count: 0, target };
+    }
+    let value = taken.iter().map(|t| t.height).sum::<f64>() / taken.len() as f64;
+    TopHeight { value, count: taken.len(), target }
 }
 
 /// The unweighted plot-level figures, each over the trees that have
@@ -412,12 +452,18 @@ pub struct TreeStats {
     /// Σ basal area over the trees that have a diameter (m²).
     pub basal_area_total: f64,
     pub lorey_mean_height: f64,
-    /// Mean height of the tallest tenth of the measured heights.
+    /// Mean height of the 100 thickest trees per hectare (`top_height`).
     pub dominant_height: f64,
+    /// How many trees the dominant height averages…
     pub top_n_count: usize,
+    /// …and how many the plot area asks for.
+    pub top_n_target: usize,
 }
 
-pub fn tree_stats(metrics: &[TreeMetric]) -> TreeStats {
+/// `area_ha` is the area the caller's per-hectare figures divide by and
+/// `boundary` the plot boundary when that area is one: the dominant
+/// height takes its tree count from them (see `top_height`).
+pub fn tree_stats(metrics: &[TreeMetric], area_ha: f64, boundary: Option<&PlotBoundary>) -> TreeStats {
     let has_dbh = |t: &TreeMetric| t.dbh.is_finite() && t.dbh > 0.0;
     let has_height = |t: &TreeMetric| t.height.is_finite() && t.height > 0.0;
     let basal_area_total: f64 = metrics.iter().filter(|t| has_dbh(t)).map(|t| basal_area(t.dbh)).sum();
@@ -426,16 +472,16 @@ pub fn tree_stats(metrics: &[TreeMetric]) -> TreeStats {
         ba_both += basal_area(t.dbh);
         ba_h += basal_area(t.dbh) * t.height;
     }
-    let heights: Vec<f64> = metrics.iter().filter(|t| has_height(t)).map(|t| t.height).collect();
-    let (dominant_height, top_n_count) = top_fraction_mean(&heights, DOMINANT_FRACTION);
+    let dominant = top_height(metrics, area_ha, boundary);
     TreeStats {
         tree_count: metrics.len(),
         n_with_dbh: metrics.iter().filter(|t| has_dbh(t)).count(),
-        n_with_height: heights.len(),
+        n_with_height: metrics.iter().filter(|t| has_height(t)).count(),
         basal_area_total,
         lorey_mean_height: if ba_both > 0.0 { ba_h / ba_both } else { f64::NAN },
-        dominant_height,
-        top_n_count,
+        dominant_height: dominant.value,
+        top_n_count: dominant.count,
+        top_n_target: dominant.target,
     }
 }
 
@@ -727,6 +773,26 @@ pub struct TreeBiomass {
 }
 
 const CO2_PER_C: f64 = 44.0 / 12.0;
+
+/// One tree's biomass counted at an inclusion weight (`weightTreeBiomass`):
+/// every quantity and its σ scale by the weight, so the totals combine
+/// weighted trees exactly as whole ones; the density and the carbon
+/// fraction are properties of the wood and stay. 0 is a tree outside
+/// the plot.
+pub fn weight_tree_biomass(b: &TreeBiomass, w: f64) -> TreeBiomass {
+    let k = if w.is_finite() { w.max(0.0) } else { 0.0 };
+    TreeBiomass {
+        volume: b.volume * k,
+        volume_std: b.volume_std * k,
+        biomass: b.biomass * k,
+        biomass_std: b.biomass_std * k,
+        carbon: b.carbon * k,
+        carbon_std: b.carbon_std * k,
+        co2e: b.co2e * k,
+        co2e_std: b.co2e_std * k,
+        ..b.clone()
+    }
+}
 
 /// Biomass = ρ V, carbon = cf B, CO₂e = C · 44/12, with relative errors
 /// added in quadrature: the stem's QSM σ and a fraction of the branch
@@ -1171,12 +1237,15 @@ fn metrics_plot(ctx: &OpContext, p: PlotParams) -> Result<PlotReport, String> {
 
     let qsm = if p.use_qsm { octree_read_qsm(p.octree_dir.clone())? } else { None };
     let stats = compute_plot_stats(&rows, &boundary, p.edge, p.halfcount_buffer, qsm.as_ref());
+    // The dominant height counts its trees on the boundary's area, among
+    // the trees inside it, as the per-hectare figures beside it do.
+    let tree_stats = tree_stats(&rows, plot_area_ha(&boundary), Some(&boundary));
     Ok(PlotReport {
         boundary,
         boundary_source,
         edge: p.edge,
         halfcount_buffer: p.halfcount_buffer,
-        tree_stats: tree_stats(&rows),
+        tree_stats,
         stats,
     })
 }
@@ -1456,19 +1525,24 @@ mod tests {
             tree(3, 0.0, 0.0, 0.35, 24.0),
             tree(4, 0.0, 0.0, 0.32, 0.0),
         ];
-        let s = tree_stats(&with_gap);
+        let s = tree_stats(&with_gap, 0.04, None);
         assert_eq!((s.tree_count, s.n_with_dbh, s.n_with_height), (4, 4, 3));
         assert!(close(s.basal_area_total, g(0.30) + g(0.28) + g(0.35) + g(0.32), 12));
         let num = g(0.30) * 22.0 + g(0.28) * 21.0 + g(0.35) * 24.0;
         let den = g(0.30) + g(0.28) + g(0.35);
         assert!(close(s.lorey_mean_height, num / den, 10));
-        assert_eq!(s.top_n_count, 1);
-        assert!(close(s.dominant_height, 24.0, 12));
+        // 0.04 ha asks for 4; three trees have both a diameter and a height.
+        assert_eq!((s.top_n_count, s.top_n_target), (3, 4));
+        assert!(close(s.dominant_height, (22.0 + 21.0 + 24.0) / 3.0, 12));
+        // 0.02 ha asks for 2: the two thickest with a height, 0.35 and 0.30.
+        let two = tree_stats(&with_gap, 0.02, None);
+        assert_eq!((two.top_n_count, two.top_n_target), (2, 2));
+        assert!(close(two.dominant_height, (24.0 + 22.0) / 2.0, 12));
 
-        let none = tree_stats(&[tree(1, 0.0, 0.0, f64::NAN, 0.0)]);
+        let none = tree_stats(&[tree(1, 0.0, 0.0, f64::NAN, 0.0)], 0.04, None);
         assert_eq!((none.tree_count, none.basal_area_total), (1, 0.0));
         assert!(none.lorey_mean_height.is_nan() && none.dominant_height.is_nan());
-        let empty = tree_stats(&[]);
+        let empty = tree_stats(&[], 0.04, None);
         assert_eq!((empty.tree_count, empty.n_with_dbh, empty.basal_area_total), (0, 0, 0.0));
 
         let per_ha = compute_plot_stats(&with_gap, &PLOT, EdgeCorrection::None, 1.0, None);
@@ -1755,13 +1829,36 @@ mod tests {
         assert_eq!((l.label.as_str(), l.density), ("custom density", 600.0));
     }
 
+    /// `plotStats.test.ts`'s topHeight cases: the thickest, not the
+    /// tallest; the count rounded and at least one; only trees inside a
+    /// boundary; nothing without an area.
     #[test]
-    fn top_fraction_mean_takes_at_least_one() {
-        assert_eq!(top_fraction_mean(&[], 0.1).1, 0);
-        assert!(top_fraction_mean(&[], 0.1).0.is_nan());
-        assert_eq!(top_fraction_mean(&[5.0, 1.0, 3.0], 0.1), (5.0, 1));
-        assert_eq!(top_fraction_mean(&[5.0, 1.0, 3.0, f64::NAN], 0.5), (4.0, 2));
-        assert_eq!(top_fraction_mean(&[2.0, 4.0], f64::NAN), (3.0, 2));
+    fn top_height_is_the_mean_of_the_100_thickest_per_hectare() {
+        // Thicker trees are shorter, so "thickest" and "tallest" differ.
+        let ten: Vec<TreeMetric> = (0..10).map(|i| tree(i + 1, i as f64 * 4.0, 0.0, 0.10 + 0.03 * i as f64, 30.0 - i as f64)).collect();
+        let t = top_height(&ten, 0.03, None);
+        assert_eq!((t.target, t.count), (3, 3));
+        assert!(close(t.value, (21.0 + 22.0 + 23.0) / 3.0, 12));
+        assert_eq!(top_height(&ten, 0.024, None).target, 2);
+        assert_eq!(top_height(&ten, 0.025, None).target, 3);
+        assert_eq!(top_height(&ten, 0.001, None).target, 1);
+        assert!(close(top_height(&ten, 0.001, None).value, 21.0, 12));
+        let all = top_height(&ten, 0.5, None);
+        assert_eq!((all.target, all.count), (50, 10));
+
+        let gaps = [tree(1, 0.0, 0.0, 0.50, 0.0), tree(2, 1.0, 0.0, f64::NAN, 40.0), tree(3, 2.0, 0.0, 0.30, 20.0)];
+        let t = top_height(&gaps, 0.01, None);
+        assert_eq!(t.count, 1);
+        assert!(close(t.value, 20.0, 12));
+
+        let two = [tree(1, 5.0, 5.0, 0.30, 20.0), tree(2, 50.0, 50.0, 0.60, 35.0)];
+        let rect = PlotBoundary::Rectangular { min: [0.0, 0.0], max: [20.0, 20.0] };
+        assert!(close(top_height(&two, 0.01, Some(&rect)).value, 20.0, 12));
+        assert!(close(top_height(&two, 0.01, None).value, 35.0, 12));
+
+        let none = top_height(&ten, f64::NAN, None);
+        assert!(none.value.is_nan() && none.count == 0 && none.target == 0);
+        assert_eq!(top_height(&ten, 0.0, None).count, 0);
     }
 
     // --- the operations, through the catalogue ---

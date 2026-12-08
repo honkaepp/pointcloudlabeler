@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import type { TreeMetric } from '../persistence/octreeReader';
 import {
   computeQcFlags, worstByTree, SEV_RANK, SEV_COLOR, FLAG_LABEL, hdCurve, hdExpected,
@@ -260,5 +261,29 @@ describe('the height–DBH curve', () => {
     const hd = computeQcFlags(m, null, null).filter(f => f.code === 'hd-curve');
     expect(hd.map(f => f.treeId)).toEqual([21]);
     expect(hdCurve(m.slice(0, 14))).toBeNull();
+  });
+});
+
+/** Two hints named controls that do not exist: "click Split" (the
+ *  button is "Split off lassoed points → new tree") and "a smaller
+ *  continuity tolerance" (the QSM has no such setting). A hint the user
+ *  cannot follow is a dead end. */
+describe('the hints name controls the program has', () => {
+  const src = readFileSync(new URL('./qcFlags.ts', import.meta.url), 'utf8');
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+  it('names the Split button by its label', () => {
+    expect(src).not.toMatch(/click Split\b/);
+    expect(src).toContain('Split off lassoed points → new tree');
+    expect(read('../components/shell/TreeReviewPanel.tsx')).toContain('Split off lassoed points → new tree');
+  });
+
+  it('points the QSM volume flag at the QSM settings that exist', () => {
+    expect(src).not.toMatch(/continuity tolerance/);
+    const metrics = read('../modules/MetricsModule.tsx');
+    for (const label of ['Min points / slice', 'Slice height']) {
+      expect(src).toContain(label);
+      expect(metrics).toContain(`label="${label}"`);
+    }
   });
 });

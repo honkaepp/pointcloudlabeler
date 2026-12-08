@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { median, percentile, mad, mean, stdDev, finiteCount, topFractionMean } from './stats';
+import { median, percentile, mad, mean, stdDev, finiteCount } from './stats';
 
 describe('percentile', () => {
   /** The same fixture and the same three values octree.rs pins for
@@ -182,48 +182,6 @@ describe('mean and stdDev', () => {
   it('counts what it used', () => {
     expect(finiteCount([1, NaN, 3, Infinity, 5])).toBe(3);
     expect(finiteCount([])).toBe(0);
-  });
-});
-
-describe('topFractionMean', () => {
-  /** Dominant height: the mean of the tallest 10 %. */
-  it('averages the largest fraction', () => {
-    const v = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-    expect(topFractionMean(v, 0.1)).toEqual({ value: 10, count: 1 });
-    expect(topFractionMean(v, 0.3)).toEqual({ value: 9, count: 3 });   // 8,9,10
-    expect(topFractionMean(v, 1)).toEqual({ value: 5.5, count: 10 });
-  });
-
-  it('does not care what order it is given', () => {
-    const v = [7, 2, 9, 4, 1];
-    expect(topFractionMean(v, 0.4)).toEqual(topFractionMean([...v].reverse(), 0.4));
-  });
-
-  /** A plot of three trees still has a dominant height. Rounding the
-   *  count to zero would make it NaN and drop the plot from a summary
-   *  that should have said "over 3 trees". */
-  it('always takes at least one', () => {
-    expect(topFractionMean([4, 5, 6], 0.01)).toEqual({ value: 6, count: 1 });
-    expect(topFractionMean([4, 5, 6], 0)).toEqual({ value: 6, count: 1 });
-  });
-
-  it('ignores unmeasurable trees rather than being poisoned by them', () => {
-    // Four measurable values, so ceil(4 x 0.5) = 2: the top two are
-    // 4 and 10. The two unmeasurable trees do not inflate the count.
-    expect(topFractionMean([1, NaN, 3, 4, NaN, 10], 0.5))
-      .toEqual({ value: 7, count: 2 });
-  });
-
-  it('reports nothing, and no count, for a plot with no measured heights', () => {
-    const r = topFractionMean([NaN, NaN], 0.1);
-    expect(r.value).toBeNaN();
-    expect(r.count).toBe(0);
-  });
-
-  it('survives a nonsense fraction', () => {
-    expect(topFractionMean([1, 2, 3], -1).count).toBe(1);
-    expect(topFractionMean([1, 2, 3], 5).count).toBe(3);
-    expect(topFractionMean([1, 2, 3], NaN).count).toBe(3);
   });
 });
 

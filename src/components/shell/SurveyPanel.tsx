@@ -23,11 +23,11 @@ import NumberField from '../NumberField';
 import { useOctreeShell } from './OctreeShellContext';
 import { Btn, Check, Choice, Labeled, LinkBtn, Note, PathLine, Section, Warn } from './panelUi';
 import {
-  addMesh, addPoint, addTrajectory, bindDataset, changeParams, clearPoints, contourParams, dxfParams, fmtArea, fmtLength, fmtVolume, getSurveyState,
-  measure, meshParams, orthoParams, profileParams, removeMesh, runSurveyJob, setSurveyState, stopSurveyJob, surveyDesktop,
+  addMesh, addPoint, addTrajectory, bindDataset, changeParams, clearPoints, contourParams, dxfParams, fmtArea, fmtLength, fmtVolume, geometryParams, getSurveyState,
+  measure, meshParams, orthoParams, outputHint, profileParams, removeMesh, runSurveyJob, setSurveyState, stopSurveyJob, surveyDesktop,
   surveyPanelMounted, undoPoint, updateMesh, useSurveyStore, volumeParams,
   type ContourResult, type DxfPointsResult, type GeometryResult, type MeshResult, type OrthoResult, type ProfileResult,
-  type SurveyState, type SurveyTab, type Vec3, type VolumeResult, type VoxelChangeResult, removeTrajectory, updateTrajectory,
+  type SurveyOutputTool, type SurveyState, type SurveyTab, type Vec3, type VolumeResult, type VoxelChangeResult, removeTrajectory, updateTrajectory,
 } from './surveyStore';
 
 const TABS: Array<[SurveyTab, string, string]> = [
@@ -148,7 +148,7 @@ function MeasureTab({ s, dir }: { s: SurveyState; dir: string }) {
   const save = async () => {
     const d = surveyDesktop();
     if (!d?.surveySaveGeometry) return;
-    const r = await runSurveyJob('measure', async () => await d.surveySaveGeometry!({ octreeDir: dir, name: s.name, points: s.points, closed: s.closed }) as GeometryResult);
+    const r = await runSurveyJob('measure', async () => await d.surveySaveGeometry!(geometryParams(getSurveyState(), dir)) as GeometryResult);
     if (r) setSurveyState({ geometry: r });
   };
   const slope = m.length2d > 0 ? Math.atan2(m.rise, m.length2d) * 180 / Math.PI : 0;
@@ -175,8 +175,8 @@ function MeasureTab({ s, dir }: { s: SurveyState; dir: string }) {
           </table>
         </div>
       )}
-      <NameRow s={s} />
-      <Btn onClick={() => void save()} disabled={n < 2 || !!s.job} title="survey/<name>.geojson (with the measures), .dxf and .csv in the dataset folder">
+      <NameRow s={s} tool="measure" />
+      <Btn onClick={() => void save()} disabled={n < 2 || !!s.job} title={`${outputHint(s, 'measure')} in the dataset's folder (the GeoJSON with the measures)`}>
         Save line (GeoJSON, DXF, CSV)
       </Btn>
       {s.geometry && <Files files={s.geometry.files} />}
@@ -208,6 +208,7 @@ function ContoursTab({ s, dir }: { s: SurveyState; dir: string }) {
       </div>
       <Check checked={c.useArea} onChange={(x) => set({ useArea: x })} disabled={!(s.closed && s.points.length >= 3)}
         title="Only inside the drawn area — the ground model beyond the plot is extrapolated">Only the area</Check>
+      <Note>Written to terrain/contours_{c.interval.trim() || '…'}m.geojson and .dxf in the dataset&rsquo;s folder, named by the interval (the File name of the other tabs is not used). A file of that name already there is kept and the new one gets _2, _3…</Note>
       <Btn primary onClick={() => void run()} disabled={!!s.job}>Draw contour lines</Btn>
       {r && (
         <>
@@ -256,7 +257,7 @@ function VolumeTab({ s, dir }: { s: SurveyState; dir: string }) {
         <Check checked={v.fillGaps} onChange={(x) => set({ fillGaps: x })} title="Empty cells inside the area take the mean of their neighbours (shadowed sides of a pile)">Fill gaps</Check>
         <Check checked={v.wholeDataset} onChange={(x) => set({ wholeDataset: x })}>Whole dataset (no area)</Check>
       </div>
-      <NameRow s={s} />
+      <NameRow s={s} tool="volume" />
       <Btn primary onClick={() => void run()} disabled={!!s.job || (!v.wholeDataset && !(s.closed && s.points.length >= 3))}
         title={!v.wholeDataset && !(s.closed && s.points.length >= 3) ? 'Draw an area first (three points or more, Area ticked)' : 'Compute the volume'}>
         Compute volume
@@ -313,6 +314,7 @@ function ChangeTab({ s, dir, others, reload }: {
         <Check checked={c.neighbours} onChange={(x) => set({ neighbours: x })} title="Unchanged when the other acquisition has a point in the voxel or one of its 26 neighbours — absorbs registration noise">Tolerate a voxel of offset</Check>
         <Check checked={c.writeColumn} onChange={(x) => set({ writeColumn: x })} title="voxel_change on every point: 1 = in a new voxel, 0 = unchanged (colour by it in Display)">Write voxel_change column</Check>
       </div>
+      <Note>Written to survey/voxel_change_gone.csv and voxel_change.json in the dataset&rsquo;s folder; an earlier comparison&rsquo;s files are kept and the new ones get _2, _3…</Note>
       <Btn primary onClick={() => void run()} disabled={!!s.job || !c.referenceDir}>Compare</Btn>
       {r && (
         <>
@@ -372,7 +374,7 @@ function OrthoTab({ s, dir, extras }: { s: SurveyState; dir: string; extras: str
         <Check checked={o.shade} onChange={(x) => set({ shade: x })} title="Light the nearest surface from the upper left: relief and edges read better">Relief shading</Check>
         <Check checked={o.useArea} onChange={(x) => set({ useArea: x })} disabled={!(s.closed && s.points.length >= 3)}>Only the area</Check>
       </div>
-      <NameRow s={s} />
+      <NameRow s={s} tool="ortho" />
       <Btn primary onClick={() => void run()} disabled={!!s.job}>Make the image</Btn>
       {r && (
         <>
@@ -408,7 +410,7 @@ function ProfileTab({ s, dir }: { s: SurveyState; dir: string }) {
             options={[['1', '1 : 1'], ['2', '2 ×'], ['5', '5 ×'], ['10', '10 ×']]} />
         </Labeled>
       </div>
-      <NameRow s={s} />
+      <NameRow s={s} tool="profile" />
       <Btn primary onClick={() => void run()} disabled={!!s.job || s.points.length < 2}>Cut the section</Btn>
       {r && (
         <>
@@ -514,7 +516,7 @@ function MeshTab({ s, dir }: { s: SurveyState; dir: string }) {
           <Check checked={m.stl} onChange={(x) => set({ stl: x })} title="32-bit floats: relative to the origin written in the header">STL</Check>
           <Check checked={m.dxf} onChange={(x) => set({ dxf: x })} title="3DFACE entities (large for big meshes)">DXF</Check>
         </div>
-        <NameRow s={s} />
+        <NameRow s={s} tool="mesh" />
         <Btn primary onClick={() => void run()} disabled={!!s.job}>Make the mesh</Btn>
         {r && (
           <>
@@ -581,7 +583,7 @@ function ExportTab({ s, dir }: { s: SurveyState; dir: string }) {
         <NumberField label="at most" value={d.maxPoints} width={90} onChange={(t) => set({ maxPoints: t })} />
       </div>
       <Check checked={d.useArea && hasArea} onChange={(x) => set({ useArea: x })} disabled={!hasArea}>Only the area</Check>
-      <NameRow s={s} />
+      <NameRow s={s} tool="export" />
       <Btn primary onClick={() => void run()} disabled={!!s.job}>Write DXF</Btn>
       {r && (
         <>
@@ -600,13 +602,19 @@ function ExportTab({ s, dir }: { s: SurveyState; dir: string }) {
 // ---------------------------------------------------------------------------
 // bits
 
-function NameRow({ s }: { s: SurveyState }) {
+/** The File name, shared by the tabs, and where THIS tab's files go:
+ *  each tool adds its own suffix, Mesh writes to mesh/ and the rest to
+ *  survey/, and a name already used gets _2, _3… instead of replacing. */
+function NameRow({ s, tool }: { s: SurveyState; tool: SurveyOutputTool }) {
   return (
     <label className="flex flex-col gap-0.5">
-      <span className="mono" style={{ fontSize: 9, color: 'var(--text-mute)' }}>File name (in the dataset's survey/ folder)</span>
+      <span className="mono" style={{ fontSize: 9, color: 'var(--text-mute)' }}>File name</span>
       <input className="mono text-[11px] py-1 px-1.5 rounded-md outline-none w-full" spellCheck={false}
         style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
         value={s.name} onChange={(e) => setSurveyState({ name: e.target.value })} />
+      <span className="mono" style={{ fontSize: 9, color: 'var(--text-mute)', lineHeight: 1.45, overflowWrap: 'anywhere' }}>
+        Writes {outputHint(s, tool)} in the dataset&rsquo;s folder. A file of that name already there is kept; the new one gets _2, _3…
+      </span>
     </label>
   );
 }

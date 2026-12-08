@@ -50,6 +50,7 @@ import { pointInPolygon, flattenRemap, applyRemapInPlace } from './selectionMath
 import { onOctreeProgress } from '../persistence/octreeStore';
 import { describeRendererMemory, readPerformanceMemory, type RendererMemoryInfo } from '../persistence/rendererMemory';
 import { rememberReopen } from '../persistence/reopenAfterReload';
+import { pushKeyLayer, KEY_LAYER } from '../state/keyLayers';
 import {
   eastRangeToScene, northRangeToScene, upRangeToScene,
   slabToScene, isolateBoxToScene, inSlab, inBox, viewDepthSpan,
@@ -2293,17 +2294,29 @@ function OctreeSelectController({
       setTimeout(() => { activeRef.current = null; drawShape(); }, 120);
       enableOrbit(true);
     };
-    const onKey = (e: KeyboardEvent) => {
+    // The shape's keys, while one is being drawn: Enter or Space finishes
+    // a polygon, Backspace or Delete takes back its last corner, Esc drops
+    // the shape. Fixed keys, and the shape's alone: they are a gesture
+    // layer (state/keyLayers.ts), so Space does not also switch to camera
+    // mode, Esc does not also clear the selection and Delete does not also
+    // delete the selected points. A modifier held makes it no shape key.
+    const onKey = (chord: string): boolean => {
       const a = activeRef.current;
-      if (!a) return;
-      if (a.kind === 'lasso' && a.mode === 'poly' && (e.key === 'Enter' || e.key === ' ')) {
-        finishPoly(); e.preventDefault();
-      } else if (e.key === 'Escape') {
-        activeRef.current = null; drawShape(); enableOrbit(true);
-      } else if (a.kind === 'lasso' && a.mode === 'poly' && (e.key === 'Backspace' || e.key === 'Delete')) {
-        if (a.pts.length > 2) { a.pts.splice(a.pts.length - 2, 1); drawShape(); }
-        e.preventDefault();
+      if (!a) return false;
+      const poly = a.kind === 'lasso' && a.mode === 'poly';
+      if (poly && (chord === 'Enter' || chord === 'Space')) {
+        finishPoly();
+        return true;
       }
+      if (chord === 'Escape') {
+        activeRef.current = null; drawShape(); enableOrbit(true);
+        return true;
+      }
+      if (poly && (chord === 'Backspace' || chord === 'Delete')) {
+        if (a.pts.length > 2) { a.pts.splice(a.pts.length - 2, 1); drawShape(); }
+        return true;
+      }
+      return false;
     };
     const onLeave = () => {
       const a = activeRef.current;
@@ -2314,13 +2327,13 @@ function OctreeSelectController({
     dom.addEventListener('pointerdown', onDown, true);
     dom.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-    window.addEventListener('keydown', onKey);
+    const popKeys = pushKeyLayer(onKey, KEY_LAYER.gesture);
     dom.addEventListener('pointerleave', onLeave);
     return () => {
       dom.removeEventListener('pointerdown', onDown, true);
       dom.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('keydown', onKey);
+      popKeys();
       dom.removeEventListener('pointerleave', onLeave);
       enableOrbit(true);
     };
@@ -2451,17 +2464,22 @@ function MeasureController({ active, editApiRef }: {
       ptsRef.current = pts.length >= 2 ? [v] : [...pts, v];
       refresh();
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { ptsRef.current = []; refresh(); if (labelRef.current) labelRef.current.style.display = 'none'; }
+    // Esc clears a measurement on screen, and only that: a gesture layer
+    // (state/keyLayers.ts), so the selection stays. With nothing measured
+    // Esc goes on to the editor (Clear selection).
+    const onKey = (chord: string): boolean => {
+      if (chord !== 'Escape' || ptsRef.current.length === 0) return false;
+      ptsRef.current = []; refresh(); if (labelRef.current) labelRef.current.style.display = 'none';
+      return true;
     };
     dom.addEventListener('pointerdown', onDown);
     window.addEventListener('pointerup', onUp);
-    window.addEventListener('keydown', onKey);
+    const popKeys = pushKeyLayer(onKey, KEY_LAYER.gesture);
     return () => {
       dom.style.cursor = '';
       dom.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('keydown', onKey);
+      popKeys();
     };
   }, [active, gl, editApiRef, refresh]);
 

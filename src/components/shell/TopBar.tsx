@@ -4,7 +4,8 @@
 // so the title always matches what's in the viewport.
 
 import { useOctreeShell } from './OctreeShellContext';
-import { formatChord } from '../../state/keybindings';
+import { formatChord, keySuffix, useKeybindings } from '../../state/keybindings';
+import { openHelp } from '../../help/helpStore';
 
 interface Props {
   projectName: string | null;
@@ -20,6 +21,8 @@ export default function TopBar({ projectName, onCloseOctree, busy }: Props) {
   const { octree, setPaletteOpen, dirty, editMode, setEditMode } = useOctreeShell();
   const dsName = octree?.meta.name ?? null;
   const pts = octree?.meta.pointCount;
+  // The keys shown here are the user's own; an unbound one shows none.
+  const keys = useKeybindings();
 
   return (
     <div
@@ -76,7 +79,7 @@ export default function TopBar({ projectName, onCloseOctree, busy }: Props) {
         <button
           onClick={() => setEditMode(!editMode)}
           className="flex items-center gap-1.5 rounded-md px-2 py-0.5 mono text-[10.5px]"
-          title={`${editMode ? 'Edit' : 'Camera'} mode (Space)`}
+          title={`${editMode ? 'Edit' : 'Camera'} mode${keySuffix(keys['mode.toggle'])}`}
           style={{
             border: '1px solid color-mix(in oklch, var(--accent) 45%, transparent)',
             background: editMode ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : 'var(--wash-1)',
@@ -87,20 +90,33 @@ export default function TopBar({ projectName, onCloseOctree, busy }: Props) {
         >
           <span style={{ width: 6, height: 6, borderRadius: 3, background: editMode ? 'var(--accent)' : 'var(--text-mute)' }} />
           {editMode ? 'Edit' : 'Camera'}
-          <span className="kbd" style={{ marginLeft: 4 }}>Space</span>
+          {keys['mode.toggle'] && <span className="kbd" style={{ marginLeft: 4 }}>{formatChord(keys['mode.toggle'])}</span>}
         </button>
       )}
 
       {/* Command palette trigger — visual hint that ⌘K opens it. */}
       <button
         onClick={() => setPaletteOpen(true)}
+        data-tour="palette"
         className="flex items-center gap-2 rounded-md px-2.5 py-1 hover:bg-white/5 transition-colors mono text-[11px]"
         style={{ border: '1px solid var(--line-strong)', color: 'var(--text-dim)' }}
-        title="Command palette"
+        title={`Command palette${keySuffix(keys['view.palette'])}`}
       >
         <SearchIcon />
         <span>Search…</span>
-        <span className="kbd" style={{ marginLeft: 6 }}>{formatChord('mod+k')}</span>
+        {keys['view.palette'] && <span className="kbd" style={{ marginLeft: 6 }}>{formatChord(keys['view.palette'])}</span>}
+      </button>
+
+      {/* The user guide */}
+      <button
+        onClick={() => openHelp()}
+        data-tour="help"
+        className="flex items-center gap-1.5 rounded-md px-2.5 py-1 hover:bg-white/5 transition-colors mono text-[11px]"
+        style={{ border: '1px solid var(--line-strong)', color: 'var(--text-dim)' }}
+        title={`User guide${keySuffix(keys['help.open'])}`}
+      >
+        <span className="font-semibold">?</span>
+        <span>Help</span>
       </button>
 
       {onCloseOctree && octree && (

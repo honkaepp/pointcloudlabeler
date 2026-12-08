@@ -6,6 +6,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
+import { useKeyLayer, KEY_LAYER } from '../../state/keyLayers';
+import { nameWithKey } from '../../state/keybindings';
 import { onOctreeProgress } from '../../persistence/octreeStore';
 import { confirmDialog } from '../../ui/dialogs';
 import { Drawer, Err, Num, Ok, RunButton, Warn } from './SegmentPanel';
@@ -38,7 +40,7 @@ export default function ForestSection({ canRun }: { canRun: boolean }) {
   const run = useCallback(async (overrides?: Partial<ForestParams>) => {
     if (!api) return;
     const p = { ...params, ...overrides };
-    const msg = `The forest pass writes fresh tree ids${p.writeSemantic ? ' and stem / branch / leaf labels' : ''} for the whole cloud, replacing what is there. This is saved immediately and can't be undone with Ctrl+Z.\n\nContinue?`;
+    const msg = `The forest pass writes fresh tree ids${p.writeSemantic ? ' and stem / branch / leaf labels' : ''} for the whole cloud, replacing what is there. This is saved immediately and can't be undone with ${nameWithKey('edit.undo')}.\n\nContinue?`;
     if (!await confirmDialog(msg)) return;
     setBusy(true); setPct(0); setError(null); setResult(null);
     try {
@@ -126,12 +128,13 @@ function SeedEditor({ busy, onRegrow }: { busy: boolean; onRegrow: () => void })
     setWorldPicker(() => (hit: [number, number, number]) => clickSeed(hit[0], hit[1], hit[2]));
     return () => setWorldPicker(null);
   }, [editing, setWorldPicker]);
-  useEffect(() => {
-    if (!editing) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setEditing(false); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [editing]);
+  // Esc ends the click mode, and only that (a gesture layer,
+  // state/keyLayers.ts): the selection stays.
+  useKeyLayer(editing, (chord) => {
+    if (chord !== 'Escape') return false;
+    setEditing(false);
+    return true;
+  }, KEY_LAYER.gesture);
   if (!f.seeds) {
     return (
       <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
@@ -173,7 +176,7 @@ function SeedEditor({ busy, onRegrow }: { busy: boolean; onRegrow: () => void })
           </button>
           {f.ties.length > 0 && (
             <button type="button" className="btn !h-7 justify-center mono text-[10.5px]" disabled={busy} onClick={startBranchReview}
-              title="Go through the branches the trees nearly gave to another tree, the largest first: move one to the other tree (Ctrl+Z undoes) or pass it as right">
+              title={`Go through the branches the trees nearly gave to another tree, the largest first: move one to the other tree (${nameWithKey('edit.undo')} undoes it) or pass it as right`}>
               Review near-tie branches ({f.ties.length.toLocaleString()}{Object.keys(f.tieMarks).length > 0 ? `, ${Object.keys(f.tieMarks).length.toLocaleString()} looked at` : ''})
             </button>
           )}

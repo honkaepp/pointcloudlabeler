@@ -8,11 +8,12 @@
 import { useEffect, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
 import { confirmDialog } from '../../ui/dialogs';
-import { formatChord } from '../../state/keybindings'; // this platform's shortcuts
+import { useKeybindings, keySuffix, nameWithKey, formatChord } from '../../state/keybindings'; // the user's own shortcuts
 
 export default function HistoryPanel() {
   const { octree, api, dirty, saveStatus, lastSavedAt, saveError, autosaveEnabled, setAutosaveEnabled, reloadActiveOctree } = useOctreeShell();
   const ready = !!api;
+  const keys = useKeybindings();
   // Tick once a second so "Saved · 12 s ago" stays accurate without
   // having to drive a render from a Date.now() ref each frame.
   const [, setNow] = useState(0);
@@ -53,7 +54,7 @@ export default function HistoryPanel() {
   const onClickBake = async () => {
     if (!api || !octree || !desktop?.octreeBakePatches) return;
     if (!await confirmDialog(
-      'Bake edits permanently folds the accumulated tree_id + semantic corrections into the dataset (octree.bin) and clears them out of the edit overlay (patches.bin). This resets the undo/redo history — deletions are left exactly as they are. The result is saved immediately and can\'t be undone with Ctrl+Z.\n\nContinue?',
+      'Bake edits permanently folds the accumulated tree_id + semantic corrections into the dataset (octree.bin) and clears them out of the edit overlay (patches.bin). This resets the undo/redo history — deletions are left exactly as they are. The result is saved immediately and can\'t be undone with ' + nameWithKey('edit.undo') + '.\n\nContinue?',
     )) return;
     setBaking(true); setBakeError(null); setBakeResult(null);
     try {
@@ -96,10 +97,10 @@ export default function HistoryPanel() {
   return (
     <div className="flex flex-col gap-2" style={{ width: 230 }}>
       <div className="grid grid-cols-2 gap-1.5">
-        <button className="btn !h-8 justify-center gap-1.5 mono text-[11px]" disabled={!ready} onClick={() => api?.undo()} title={`Undo (${formatChord('mod+z')})`}>
+        <button className="btn !h-8 justify-center gap-1.5 mono text-[11px]" disabled={!ready} onClick={() => api?.undo()} title={`Undo${keySuffix(keys['edit.undo'])}`}>
           <UndoIcon /> Undo
         </button>
-        <button className="btn !h-8 justify-center gap-1.5 mono text-[11px]" disabled={!ready} onClick={() => api?.redo()} title={`Redo (${formatChord('mod+shift+z')})`}>
+        <button className="btn !h-8 justify-center gap-1.5 mono text-[11px]" disabled={!ready} onClick={() => api?.redo()} title={`Redo${keySuffix(keys['edit.redo'])}`}>
           <RedoIcon /> Redo
         </button>
       </div>
@@ -112,7 +113,7 @@ export default function HistoryPanel() {
         title={
           saveStatus === 'error'  ? `Save failed: ${saveError ?? 'unknown error'}. Click to retry.` :
           saveStatus === 'saving' ? 'Writing patches.bin…' :
-          dirty                   ? `Save edits to patches.bin (${formatChord('mod+s')})` :
+          dirty                   ? `Save edits to patches.bin${keySuffix(keys['file.save'])}` :
           lastSavedAt             ? `Last saved at ${new Date(lastSavedAt).toLocaleTimeString()}` :
                                     'No unsaved edits'
         }
@@ -133,7 +134,7 @@ export default function HistoryPanel() {
       <label
         className="flex items-center gap-1.5 mono text-[10px] px-0.5"
         style={{ color: 'var(--text-dim)', cursor: 'pointer', userSelect: 'none' }}
-        title={`When on, unsaved edits are flushed to disk in the background after sitting dirty for 2 minutes — protection against a crash or power cut. When off, only manual saves (button / ${formatChord('mod+s')}) write, and closing without saving discards the session's edits.`}
+        title={`When on, unsaved edits are flushed to disk in the background after sitting dirty for 2 minutes — protection against a crash or power cut. When off, only manual saves (the button${keys['file.save'] ? ` or ${formatChord(keys['file.save'])}` : ''}) write, and closing without saving discards the session's edits.`}
       >
         <input
           type="checkbox"

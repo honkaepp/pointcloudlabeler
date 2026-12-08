@@ -70,8 +70,11 @@ export const MENU_TARGETS: Readonly<Record<string, MenuTarget>> = {
   'shortcuts': panel('keys'),
 };
 
-/** Ids App.tsx dispatches itself; the editor leaves them alone. */
-export const APP_MENU_IDS: readonly string[] = ['project-new', 'project-open', 'project-close', 'project-rename', 'open-data', 'compare-window'];
+/** Ids App.tsx dispatches itself; the editor leaves them alone. The two
+ *  resets are App's because they work on every screen, with or without a
+ *  project; they call what the command palette's entries call
+ *  (preferencesReset.ts). */
+export const APP_MENU_IDS: readonly string[] = ['project-new', 'project-open', 'project-close', 'project-rename', 'open-data', 'compare-window', 'help-guide', 'help-tour', 'reset-layout', 'reset-preferences'];
 
 /** The target of a bridge event, or null when the event is not a menu
  *  click the editor handles (an App id, a dropped file, project:changed,

@@ -145,7 +145,8 @@ describe('the figure exporter', () => {
 
   it('says that a frame comes from the dataset on disk', () => {
     expect(module_).toMatch(/Save the edit before taking/);
-    expect(module_).toMatch(/Save edits<\/b> \(⌘S \/ Ctrl\+S\)/);
+    // with the user's own save key, not a fixed one
+    expect(module_).toMatch(/Save edits<\/b>\{keySuffix\(saveKey\)\}/);
   });
 
   it('offers the general captures, not one fixed set of images', () => {

@@ -10,15 +10,18 @@ import { useOptionalProject } from '../../context/ProjectContext';
 import type { OctreeListEntry } from '../../persistence/octreeReader';
 import { safeOutputName } from '../../persistence/octreeStore';
 import { formatBytes } from '../../utils/format';
+import { onLayoutReset } from '../../persistence/resetPreferences';
 import { KIND_LABEL, LAYER_KINDS, classifyOutput, type OutputKind } from '../../layers/fileLayers';
 import { removeMesh, updateMesh, useSurveyStore } from './surveyStore';
 import {
   layerState, listProjectFiles, openFileLayer, removeFileLayer, setLayerVisible, type ProjectFile,
 } from './fileLayerActions';
 
-/** What the picker offers: the files that open as a layer, and clouds. */
+/** What the picker offers: the files that open as a layer, and clouds.
+ *  As layers/fileLayers.ts classes them: an ESRI ASCII grid (.asc) is
+ *  drawn as a raster, while a .json is a report, which is not shown. */
 export const LAYER_FILE_FILTERS = [
-  { name: 'Layer files', extensions: ['txt', 'csv', 'geojson', 'json', 'shp', 'ply', 'obj', 'stl', 'qsm', 'qsf'] },
+  { name: 'Layer files', extensions: ['txt', 'csv', 'geojson', 'shp', 'asc', 'ply', 'obj', 'stl', 'qsm', 'qsf'] },
   { name: 'Point clouds', extensions: ['las', 'laz', 'e57'] },
 ];
 
@@ -84,6 +87,8 @@ export default function ProjectFiles({ datasets, onOpenDataset }: { datasets: Oc
   // a run that ends writes new files: list again when the shown layers change too
   useEffect(() => { if (open && folder) void refresh(); }, [open, folder, refresh, s.trajectories.length, s.features.length, s.meshes.length]);
 
+  // "Reset panel layout" unfolds the list as at first
+  useEffect(() => onLayoutReset(() => setOpen(true)), []);
   const toggleOpen = () => setOpen((o) => {
     try { localStorage.setItem(OPEN_KEY, o ? '0' : '1'); } catch { /* storage unavailable */ }
     return !o;

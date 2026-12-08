@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { describeHits, scanSources } from '../testing/sourceScan';
 import type { TreeMetric } from '../persistence/octreeReader';
-import { generateReportHtml, localIsoDate, summarise, type ReportInputs } from './generate';
+import { generateReportHtml, localIsoDate, reportCrsLabel, summarise, taperClasses, type ReportInputs } from './generate';
 import { mergeStemFits } from '../metrics/plotStats';
 
 function tree(treeId: number, dbh: number, height: number, crownArea = 12): TreeMetric {
@@ -80,11 +80,17 @@ describe('report plot summary', () => {
     expect(s.loreyMeanHeight).not.toBeCloseTo(num / s.basalAreaTotalM2, 3);
   });
 
-  it('takes dominant height from the tallest tenth of the measured heights', () => {
-    const many = Array.from({ length: 20 }, (_, i) => tree(i, 0.3, 10 + i));
-    const s = summarise(inputs(many));
-    expect(s.topNCount).toBe(2);              // ceil(20 × 0.10)
-    expect(s.dominantHeight).toBeCloseTo((29 + 28) / 2, 12);
+  /** Dominant height is the 100 thickest trees per hectare — the one
+   *  definition the Inventory tab and the Density metrics panel use too.
+   *  It was the tallest tenth here and the tallest fifth there. */
+  it('takes dominant height from the 100 thickest trees per hectare', () => {
+    // Thicker trees shorter, so the thickest and the tallest differ.
+    const many = Array.from({ length: 20 }, (_, i) => tree(i, 0.10 + 0.01 * i, 30 - i));
+    const s = summarise(inputs(many, 0.03));  // 3 trees
+    expect(s.topNTarget).toBe(3);
+    expect(s.topNCount).toBe(3);
+    // Ids 19, 18, 17: heights 11, 12, 13 — not the tallest 30, 29, 28.
+    expect(s.dominantHeight).toBeCloseTo((11 + 12 + 13) / 3, 12);
   });
 
   it('reports NaN rather than a number when nothing can be measured', () => {
@@ -345,6 +351,109 @@ describe('report plot summary', () => {
     expect(html).toContain(localIsoDate());
   });
 
+  /** With a boundary, the report counted every segmented tree against
+   *  the boundary's area, so trees standing outside the plot inflated
+   *  stems and basal area per hectare while the Plot boundary panel, for
+   *  the same plot, left them out. The report now asks the panel's own
+   *  computePlotStats. */
+  describe('per-hectare figures with a plot boundary', () => {
+    // 20 × 20 m plot. Trees at x = 3, 6, 9, 12 (y = 0, on the south
+    // edge), plus one far outside.
+    const RECT = { kind: 'rectangular' as const, min: [0, 0] as [number, number], max: [20, 20] as [number, number] };
+    const outside = { ...tree(9, 0.50, 30), x: 100, y: 100 };
+    const trees = [...withGap, outside];
+    const qsm = { trees: [
+      { treeId: 1, stemVolume: 0.8, stemVolumeCi95: 0.04, branchVolume: 0.3 },
+      { treeId: 9, stemVolume: 2.5, stemVolumeCi95: 0.10, branchVolume: 0.9 },
+    ] };
+    const withBoundary = (edge: 'none' | 'halfcount' | 'crownArea') => ({
+      projectName: 'P', plotAreaHa: 0.04, plotAreaBasis: 'boundary',
+      boundary: { plot: RECT, edge, halfcountBuffer: 1.0 },
+      metrics: trees, qsm, density: null,
+    } as unknown as ReportInputs);
+
+    it('leaves the tree outside the plot out of stems, basal area and volume', () => {
+      const s = summarise(withBoundary('none'));
+      expect(s.stemsPerHa).toBeCloseTo(4 / 0.04, 10);
+      expect(s.basalAreaPerHa).toBeCloseTo((g(0.30) + g(0.28) + g(0.35) + g(0.32)) / 0.04, 10);
+      expect(s.stemVolumePerHa).toBeCloseTo(0.8 / 0.04, 10);
+      expect(s.perHaBasis).toMatchObject({ kind: 'boundary', nOut: 1 });
+      // The tree count on the page is still every segmented tree.
+      expect(s.treeCount).toBe(5);
+    });
+
+    it('weights a boundary tree as the panel does', () => {
+      // On the south edge, so every tree is in the 1 m halfcount band.
+      const s = summarise(withBoundary('halfcount'));
+      expect(s.stemsPerHa).toBeCloseTo(2 / 0.04, 10);
+    });
+
+    it('takes no boundary into account when the area is not the boundary\'s', () => {
+      const manual = summarise({ ...withBoundary('none'), plotAreaBasis: 'manual' });
+      expect(manual.stemsPerHa).toBeCloseTo(5 / 0.04, 10);
+      expect(manual.perHaBasis).toEqual({ kind: 'all' });
+    });
+
+    it('says which trees the per-hectare figures count', () => {
+      expect(generateReportHtml(withBoundary('crownArea'))).toContain('trees inside the plot boundary, crown area edge correction');
+      const none = generateReportHtml({ ...withBoundary('none'), boundary: undefined, plotAreaBasis: 'bbox' });
+      expect(none).toContain('every segmented tree ÷ the plot area');
+      expect(none).toContain('no edge correction');
+    });
+  });
+
+  /** A stumpage price is per cubic metre of stem wood. The revenue line
+   *  multiplied it by stem PLUS branch volume, pricing the crown as logs. */
+  it('prices the stem volume, not the branches', () => {
+    const html = generateReportHtml({
+      projectName: 'P', plotAreaHa: 0.5, plotAreaBasis: 'bbox',
+      metrics: withGap, density: null,
+      qsm: { trees: [{ treeId: 1, stemVolume: 2, stemVolumeCi95: 0, branchVolume: 1 }] },
+      bucking: { unitPrice: 10, currency: 'CHF' },
+    } as unknown as ReportInputs);
+    // 2 m³ ÷ 0.5 ha = 4 m³/ha, × 10 = 40 — not (2 + 1) ÷ 0.5 × 10 = 60.
+    expect(html).toMatch(/>40 <span class="unit">CHF\/ha/);
+    expect(html).toContain('4.0 m³/ha stem volume (branches not priced)');
+  });
+
+  /** The matching is the optimal one-to-one assignment (metrics/assignment.ts),
+   *  not the greedy nearest-neighbour the Methodology described. */
+  it('describes the stem matching it actually does', () => {
+    const html = generateReportHtml({
+      projectName: 'P', plotAreaHa: 0.5, plotAreaBasis: 'bbox',
+      metrics: withGap, qsm: null, density: null,
+      fieldValidation: { nMatched: 3, biasCm: 0.1, rmseCm: 1, r2: 0.9 },
+      growth: { years: 5, nMatched: 3, meanDbhGrowthCmPerYear: 0.3, meanHeightGrowthMPerYear: 0.2, volumeChangeM3: 0.1, harvested: 0, ingrowth: 0 },
+    } as unknown as ReportInputs);
+    expect(html).not.toMatch(/greedy/i);
+    expect(html.match(/Optimal one-to-one/g)).toHaveLength(2);
+  });
+
+  /** The cover printed the scanner type where the coordinate system goes. */
+  describe('coordinate system on the cover', () => {
+    it('prefers the dataset\'s own record', () => {
+      expect(reportCrsLabel({ epsg: 3067, label: 'ETRS89 / TM35FIN(E,N)' }, { epsg: 32635, name: 'UTM 35N' }))
+        .toBe('ETRS89 / TM35FIN(E,N) (EPSG:3067)');
+      expect(reportCrsLabel({ epsg: 3067, label: 'EPSG:3067' }, null)).toBe('EPSG:3067');
+      expect(reportCrsLabel({ proj: '+proj=tmerc', label: 'Local TM' }, null)).toBe('Local TM');
+    });
+
+    it('falls back to the project\'s, and says it is the project\'s', () => {
+      expect(reportCrsLabel(undefined, { epsg: 3067, name: 'ETRS89 / TM35FIN(E,N)', vertical: 'N2000' }))
+        .toBe('ETRS89 / TM35FIN(E,N) (EPSG:3067) + N2000 — project');
+    });
+
+    it('says "not set" rather than guessing', () => {
+      expect(reportCrsLabel(undefined, { epsg: null, name: 'unknown' })).toBe('not set');
+      expect(reportCrsLabel(null, null)).toBe('not set');
+      const html = generateReportHtml({
+        projectName: 'P', plotAreaHa: 0.04, plotAreaBasis: 'bbox',
+        metrics: withGap, qsm: null, density: null,
+      } as unknown as ReportInputs);
+      expect(html).toContain('coordinate system not set');
+    });
+  });
+
   /** The report and the Plot Boundary panel describe the same plot, and
    *  must agree about how many trees are standing in it. */
   it('agrees with the panel on stems and basal area', () => {
@@ -355,5 +464,38 @@ describe('report plot summary', () => {
     expect(s.basalAreaPerHa).toBeCloseTo(
       (g(0.30) + g(0.28) + g(0.35) + g(0.32)) / 0.04, 10,
     );
+  });
+});
+
+/** The stem-taper table had a Sawlog and a Pulpwood column filled from
+ *  the classes `saw` and `pulp`. Stem bucking and Stem taper share an
+ *  editable assortment table now, so a class the user added — or one
+ *  renamed or reordered — was counted nowhere in the report. */
+describe('the stem-taper table', () => {
+  const metrics = [tree(1, 0.30, 22)];
+  const taper = [{
+    label: 'Stem @ (1.0, 2.0)', dbhCm: 30, heightM: 22, stemVolumeM3: 0.71,
+    byClass: [
+      { id: 'saw', name: 'Tukki', volumeM3: 0.4 },
+      { id: 'pulp', name: 'Kuitu', volumeM3: 0.2 },
+      { id: 'energy', name: 'Energy', volumeM3: 0.05 },
+      { id: 'custom-1', name: 'Pole <A>', volumeM3: 0.06 },
+    ],
+  }];
+
+  it('has a column for every class of the table, under its own name', () => {
+    const html = generateReportHtml({
+      projectName: 'P', plotAreaHa: 0.04, plotAreaBasis: 'bbox', metrics, qsm: null, density: null, taper,
+    } as unknown as ReportInputs);
+    for (const h of ['Tukki (m³)', 'Kuitu (m³)', 'Energy (m³)', 'Pole &lt;A&gt; (m³)']) expect(html).toContain(`<th>${h}</th>`);
+    expect(html).not.toContain('Sawlog (m³)');
+    for (const v of ['0.400', '0.200', '0.050', '0.060']) expect(html).toContain(`<td>${v}</td>`);
+  });
+
+  it('takes the classes of every stem, in the order they first appear', () => {
+    expect(taperClasses([
+      { ...taper[0], byClass: [{ id: 'saw', name: 'Sawlog', volumeM3: 1 }] },
+      { ...taper[0], byClass: [{ id: 'pulp', name: 'Pulpwood', volumeM3: 1 }, { id: 'saw', name: 'Sawlog', volumeM3: 1 }] },
+    ])).toEqual([{ id: 'saw', name: 'Sawlog' }, { id: 'pulp', name: 'Pulpwood' }]);
   });
 });

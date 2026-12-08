@@ -6,7 +6,7 @@
 // closed, heights), and the input of the other tools — the area of a volume
 // or an ortho image, the section line of a profile. The tools run in the
 // backend (src-tauri/src/commands/octree/survey.rs) and write their files
-// into the dataset's survey/ and terrain/ folders.
+// into the dataset's survey/, terrain/ (contours) and mesh/ folders.
 
 import { useSyncExternalStore } from 'react';
 import type { FeatureKind } from '../../layers/fileLayers';
@@ -286,6 +286,50 @@ export function parseClasses(text: string): number[] {
   });
 }
 
+// ---------------------------------------------------------------------------
+// where each tool's files go
+
+/** The tools that write files under the typed name. */
+export type SurveyOutputTool = 'measure' | 'volume' | 'ortho' | 'profile' | 'mesh' | 'export';
+
+/** The name one tool writes under: the typed name with the tool's own
+ *  suffix. One File name is shared by every tab, and Volume and the
+ *  top-view Ortho both write a .tif, Measure, Profile and Export a .dxf,
+ *  Measure and Profile a .csv: under one name they replaced each
+ *  other's files. The backend also takes the next free name (`_2`,
+ *  `_3`, …) when a file of the name is already there. */
+export function outputName(s: SurveyState, tool: SurveyOutputTool): string {
+  const base = s.name.trim() || 'survey';
+  const suffix = tool === 'measure' ? (s.closed ? 'area' : 'line')
+    : tool === 'ortho' ? `ortho_${s.ortho.view}`
+    : tool === 'export' ? 'points'
+    : tool;
+  return `${base}_${suffix}`;
+}
+
+/** A name as the backend makes it safe for a file (survey.rs safe_name). */
+export function safeFileName(name: string, fallback = 'survey'): string {
+  const t = name.trim().replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+|\.+$/g, '');
+  return t || fallback;
+}
+
+/** Where a tool's files go, relative to the dataset's folder, in words. */
+export function outputHint(s: SurveyState, tool: SurveyOutputTool): string {
+  const n = safeFileName(outputName(s, tool));
+  switch (tool) {
+    case 'measure': return `survey/${n}.geojson, .dxf, .csv`;
+    case 'volume': return `survey/${n}.tif, .json`;
+    case 'ortho': return s.ortho.view === 'side' ? `survey/${n}.png, .json` : `survey/${n}.png, .pgw, .tif`;
+    case 'profile': return `survey/${n}.csv, .svg, .dxf`;
+    case 'mesh': {
+      const m = s.mesh;
+      const more = [m.obj && '.obj', m.stl && '.stl', m.dxf && '.dxf'].filter(Boolean);
+      return `mesh/${n}.ply${more.length ? `, ${more.join(', ')}` : ''}`;
+    }
+    case 'export': return `survey/${n}.dxf`;
+  }
+}
+
 /** The area the line encloses, as the backend takes it ([x, y] vertices). */
 export function areaPolygon(s: SurveyState): Array<[number, number]> {
   return s.closed && s.points.length >= 3 ? s.points.map((p) => [p[0], p[1]]) : [];
@@ -320,7 +364,7 @@ export function volumeParams(s: SurveyState, dir: string) {
     cellSize: num(v.cellSize, 'Cell', { positive: true }),
     classes: parseClasses(v.classes),
     fillGaps: v.fillGaps,
-    outName: s.name.trim() || 'volume',
+    outName: outputName(s, 'volume'),
   };
 }
 
@@ -352,8 +396,13 @@ export function orthoParams(s: SurveyState, dir: string) {
     polygon: o.useArea ? areaPolygon(s) : [],
     depth,
     shade: o.shade,
-    outName: s.name.trim() || 'ortho',
+    outName: outputName(s, 'ortho'),
   };
+}
+
+/** What Measure's Save sends: the line, under the measure's own name. */
+export function geometryParams(s: SurveyState, dir: string) {
+  return { octreeDir: dir, name: outputName(s, 'measure'), points: s.points, closed: s.closed };
 }
 
 export function profileParams(s: SurveyState, dir: string) {
@@ -363,7 +412,7 @@ export function profileParams(s: SurveyState, dir: string) {
     line: s.points.map((p) => [p[0], p[1]]),
     width: num(s.profile.width, 'Corridor width', { positive: true }),
     maxPreview: 200_000,
-    outName: s.name.trim() || 'profile',
+    outName: outputName(s, 'profile'),
   };
 }
 
@@ -388,7 +437,7 @@ export function meshParams(s: SurveyState, dir: string) {
     smooth: Math.round(num(m.smooth, 'Smoothing', { min: 0 })),
     decimate: num(m.decimate, 'Decimation', { min: 0 }),
     formats: ['ply', ...(m.obj ? ['obj'] : []), ...(m.stl ? ['stl'] : []), ...(m.dxf ? ['dxf'] : [])],
-    outName: s.name.trim() || 'mesh',
+    outName: outputName(s, 'mesh'),
   };
 }
 
@@ -401,7 +450,7 @@ export function dxfParams(s: SurveyState, dir: string) {
     zRange: zRange(d.zLow, d.zHigh),
     every: Math.round(num(d.every, 'Every n-th point', { min: 1 })),
     maxPoints: Math.round(num(d.maxPoints, 'Most points', { min: 1 })),
-    outName: s.name.trim() || 'points',
+    outName: outputName(s, 'export'),
   };
 }
 

@@ -122,7 +122,7 @@ describe('the Compare view', () => {
     expect(shell, 'a change of dataset leaves a stale pair open').toMatch(/useEffect\(\(\) => \{ setCompare\(null\); \}, \[octree\?\.dir\]\);/);
     expect(shell, 'the legend draws over the compare').toMatch(/\{octree && !compare && <ColorLegend \/>\}/);
     expect(panel, 'the panel has no step 4').toMatch(/title="4\. Compare"/);
-    expect(panel, 'the compare opens without saving the open cloud').toMatch(/await api\?\.save\(\);[\s\S]{0,300}?setCompare\(\{\s*sourceDir: baselineDir, targetDir, colorMode: 'tree_id', showSkeleton: false, skeletonColor: skelColor,/);
+    expect(panel, 'the compare opens without saving the open cloud').toMatch(/await api\?\.save\(\);[\s\S]{0,600}?setCompare\(\{\s*sourceDir: baselineDir, targetDir, colorMode: 'tree_id', showSkeleton: false, skeletonColor: skelColor,/);
     expect(panel, 'saved views are not beside the target').toMatch(/`\$\{compare\.targetDir\}\/\$\{COMPARE_VIEWS_FILE\}`/);
   });
 

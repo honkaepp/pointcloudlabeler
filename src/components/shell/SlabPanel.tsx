@@ -15,8 +15,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
+import { useKeybindings, keySuffix, formatChord } from '../../state/keybindings';
+import { useActionKeys, KEY_LAYER } from '../../state/keyLayers';
 import { viewer, type Vec3 } from './viewToolsStore'; // The section view
-import { toSceneXYZ } from '../../io/sceneAxes';
+import { sceneToWorld, toSceneXYZ } from '../../io/sceneAxes';
+import { parseTerrainGrid, type TerrainGrid } from '../../three/terrainGrid';
+import { describeSlabGround, slabGround, slabGroundSpot, type SlabGround } from './slabGround';
 
 /** The camera of a section view — parallel, looking along the
  *  slab's normal at `target` (world), far enough back that a `w` × `h`
@@ -42,7 +46,7 @@ export function sectionPose(
 type Orientation = 'horizontal' | 'northSouth' | 'eastWest' | 'custom';
 
 export default function SlabPanel() {
-  const { octree, filters, setFilters, api, setDisplay } = useOctreeShell();
+  const { octree, filters, setFilters, api, setDisplay, setWorldPicker } = useOctreeShell();
 
   const datasetBbox = octree?.meta.boundingBox;
   const xMin = datasetBbox?.min[0] ?? 0;
@@ -67,7 +71,12 @@ export default function SlabPanel() {
   const [pos, setPos] = useState((zMin + zMax) * 0.5);
   const [halfHeightCm, setHalfHeightCm] = useState(5);
   const [draping, setDraping] = useState<'absolute' | 'aboveGround'>('absolute');
-  const [groundOffset, setGroundOffset] = useState<number | null>(null);
+  /** What "above ground" counts from — the ground model under one spot,
+   *  or the lowest point when there is none (slabGround.ts). Null until
+   *  it has been read. */
+  const [ground, setGround] = useState<SlabGround | null>(null);
+  const groundOffset = ground ? ground.z : null;
+  const [pickingSpot, setPickingSpot] = useState(false);
   /** Compass bearing of the slab normal (deg, 0 = north, 90 = east).
    *  Only used when orientation === 'custom'. */
   const [customBearing, setCustomBearing] = useState(0);
@@ -79,7 +88,7 @@ export default function SlabPanel() {
   useEffect(() => {
     setOrientation('horizontal');
     setPos((zMin + zMax) * 0.5);
-    setGroundOffset(null);
+    setGround(null);
   }, [octree?.dir, zMin, zMax]);
 
   // The normal vector in WORLD coords + a sensible centre point. Both
@@ -117,15 +126,18 @@ export default function SlabPanel() {
   // World-coord anchor: the slab centre point translated along the
   // normal by `pos` (interpreted in the orientation-specific axis).
   const anchor = useMemo<[number, number, number]>(() => {
-    const offsetGround = draping === 'aboveGround' && groundOffset !== null ? groundOffset : 0;
+    // Only a horizontal slab is ever above ground: a vertical one's
+    // position is an easting or a northing, which the ground's elevation
+    // has nothing to add to.
     if (orientation === 'horizontal') {
+      const offsetGround = draping === 'aboveGround' && groundOffset !== null ? groundOffset : 0;
       return [centre[0], centre[1], pos + offsetGround];
     }
     if (orientation === 'northSouth') {
-      return [pos + offsetGround, centre[1], centre[2]];
+      return [pos, centre[1], centre[2]];
     }
     if (orientation === 'eastWest') {
-      return [centre[0], pos + offsetGround, centre[2]];
+      return [centre[0], pos, centre[2]];
     }
     // Custom: walk `pos` along the normal from the centre.
     return [
@@ -138,8 +150,12 @@ export default function SlabPanel() {
   // Roundtrip to the Filters state. Only the panel writes planeSlab;
   // closing the panel restores it to whatever it was before.
   const [savedSlab] = useState(filters.planeSlab);
+  // Above ground with the ground not read yet: no slab until it is —
+  // "1.30 m" counted from zero elevation would cut nothing, or the wrong
+  // thing.
+  const live = active && !(orientation === 'horizontal' && draping === 'aboveGround' && groundOffset === null);
   useEffect(() => {
-    if (!active) {
+    if (!live) {
       // Only clear our slab if it's still the one we wrote (so a
       // third-party panel that adopted planeSlab while we were inactive
       // won't be stomped).
@@ -155,7 +171,7 @@ export default function SlabPanel() {
         halfHeight: halfHeightCm * 0.01,
       },
     });
-  }, [active, anchor, normal, halfHeightCm, filters.planeSlab, setFilters]);
+  }, [live, anchor, normal, halfHeightCm, filters.planeSlab, setFilters]);
 
   // Cleanup on unmount — restore whatever planeSlab was there when
   // the panel was first opened.
@@ -164,11 +180,58 @@ export default function SlabPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const sampleGround = useCallback(() => {
-    if (!datasetBbox) return;
-    setGroundOffset(datasetBbox.min[2]);
+  // The ground model, read once per dataset: the class-2 surface the
+  // height display and the Stems panel read too (the Rust side caches
+  // it). null: the dataset has no ground classification — asked again
+  // next time, since the ground may have been classified since.
+  const terrainRef = useRef<{ dir: string; grid: TerrainGrid | null } | null>(null);
+  const dirRef = useRef(octree?.dir);
+  dirRef.current = octree?.dir;
+  const loadGround = useCallback(async (dir: string): Promise<TerrainGrid | null> => {
+    if (terrainRef.current?.dir === dir && terrainRef.current.grid) return terrainRef.current.grid;
+    const d = (window as unknown as { desktop?: { octreeDtmGrid?: (dir: string, cell?: number) => Promise<ArrayBuffer> } }).desktop;
+    let grid: TerrainGrid | null = null;
+    try {
+      grid = d?.octreeDtmGrid ? parseTerrainGrid(await d.octreeDtmGrid(dir, 0.5)) : null;
+    } catch {
+      grid = null; // no ground class in this cloud
+    }
+    terrainRef.current = { dir, grid };
+    return grid;
+  }, []);
+
+  /** Count heights from the ground under `spot` — by default the centre
+   *  of the view, where the stems being looked at usually are. */
+  const sampleGround = useCallback(async (spot?: [number, number]) => {
+    const dir = octree?.dir;
+    if (!datasetBbox || !dir) return;
+    let at = spot;
+    if (!at) {
+      const v = viewer();
+      const t = v && octree ? sceneToWorld(v.getPose().target, octree.meta.offset as [number, number, number]) : null;
+      at = slabGroundSpot(t ? [t[0], t[1]] : null, datasetBbox.min, datasetBbox.max);
+    }
+    const grid = await loadGround(dir);
+    if (dirRef.current !== dir) return; // another dataset opened meanwhile
+    setGround(slabGround(grid, at, datasetBbox.min[2]));
     setDraping('aboveGround');
-  }, [datasetBbox]);
+  }, [datasetBbox, octree, loadGround]);
+
+  // Pick the spot: the next click in the view. A stem cut by the slab is
+  // a good click — the ground is read under it, not at the click's height.
+  const pickingRef = useRef(false);
+  pickingRef.current = pickingSpot;
+  const pickSpot = useCallback(() => {
+    if (pickingSpot) { setWorldPicker(null); setPickingSpot(false); return; }
+    setPickingSpot(true);
+    setWorldPicker(() => (hit: [number, number, number]) => {
+      setWorldPicker(null);
+      setPickingSpot(false);
+      void sampleGround([hit[0], hit[1]]);
+    });
+  }, [pickingSpot, setWorldPicker, sampleGround]);
+  useEffect(() => () => { if (pickingRef.current) setWorldPicker(null); }, [setWorldPicker]);
+  const hagColumn = !!octree?.meta.extras?.some((e) => e.name.toLowerCase() === 'height_above_ground');
 
   const frameSlab = useCallback(() => {
     if (!api || !datasetBbox) return;
@@ -218,33 +281,29 @@ export default function SlabPanel() {
     setPos((p) => Math.min(sliderBoundsRef.current.max, Math.max(sliderBoundsRef.current.min, +(p + dir * thickness).toFixed(4))));
   }, [halfHeightCm]);
 
-  // [ and ] step the slab while it is on (not while typing).
-  useEffect(() => {
-    if (!active) return;
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      if (e.key === '[') { e.preventDefault(); step(-1); }
-      else if (e.key === ']') { e.preventDefault(); step(1); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [active, step]);
+  // [ and ] (rebindable panel keys, state/keyLayers.ts) step the slab
+  // while it is on (not while typing).
+  const keys = useKeybindings();
+  useActionKeys(active, {
+    'slab.back': () => step(-1),
+    'slab.forward': () => step(1),
+  }, KEY_LAYER.panel);
+  const stepKeys = [keys['slab.back'], keys['slab.forward']].filter(Boolean).map(formatChord).join(' and ');
 
   // Forestry presets (always horizontal — DBH-band is the workhorse).
   const presets = useMemo(() => [
     { label: 'DBH band (1.30 m ± 5 cm)', set: () => {
-      if (groundOffset === null) sampleGround();
+      if (groundOffset === null) void sampleGround();
       setOrientation('horizontal');
       setDraping('aboveGround'); setPos(1.30); setHalfHeightCm(5); setActive(true);
     } },
     { label: 'Stump (0 m ± 30 cm)', set: () => {
-      if (groundOffset === null) sampleGround();
+      if (groundOffset === null) void sampleGround();
       setOrientation('horizontal');
       setDraping('aboveGround'); setPos(0); setHalfHeightCm(30); setActive(true);
     } },
     { label: 'Mid-canopy (10 m ± 20 cm)', set: () => {
-      if (groundOffset === null) sampleGround();
+      if (groundOffset === null) void sampleGround();
       setOrientation('horizontal');
       setDraping('aboveGround'); setPos(10); setHalfHeightCm(20); setActive(true);
     } },
@@ -263,7 +322,9 @@ export default function SlabPanel() {
     if (orientation === 'horizontal') {
       const offsetGround = draping === 'aboveGround' && groundOffset !== null ? groundOffset : 0;
       if (draping === 'aboveGround' && groundOffset !== null) {
-        return { min: 0, max: zMax - groundOffset, unit: 'm', label: 'Height above gnd' };
+        // Below zero too: counted from one spot, the ground downhill of
+        // it is lower than the spot.
+        return { min: Math.min(0, zMin - groundOffset), max: zMax - groundOffset, unit: 'm', label: 'Height above gnd' };
       }
       return { min: zMin - offsetGround, max: zMax - offsetGround, unit: 'm', label: 'Z (world)' };
     }
@@ -302,11 +363,11 @@ export default function SlabPanel() {
       {/* The section view and stepping */}
       <div className="flex items-center gap-1.5">
         <button className="btn !h-8 mono text-[11px] flex-1 justify-center" onClick={lookAlong} disabled={!active}
-          title="A parallel (orthographic) view straight along the slab: the cross-section at true scale, as a profile window shows it. Step it through the plot with [ and ].">
+          title={`A parallel (orthographic) view straight along the slab: the cross-section at true scale, as a profile window shows it. Step it through the plot with ◀ ▶${stepKeys ? ` or ${stepKeys}` : ''}.`}>
           Section view
         </button>
-        <button className="btn !h-8 !px-2.5 mono text-[11px]" onClick={() => step(-1)} disabled={!active} title="Move the slab back one thickness ([)">◀</button>
-        <button className="btn !h-8 !px-2.5 mono text-[11px]" onClick={() => step(1)} disabled={!active} title="Move the slab on one thickness (])">▶</button>
+        <button className="btn !h-8 !px-2.5 mono text-[11px]" onClick={() => step(-1)} disabled={!active} title={`Move the slab back one thickness${keySuffix(keys['slab.back'])}`}>◀</button>
+        <button className="btn !h-8 !px-2.5 mono text-[11px]" onClick={() => step(1)} disabled={!active} title={`Move the slab on one thickness${keySuffix(keys['slab.forward'])}`}>▶</button>
       </div>
 
       {/* Orientation */}
@@ -332,16 +393,38 @@ export default function SlabPanel() {
           <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Anchor mode</div>
           <div className="flex items-center gap-1">
             <ChipBtn label="Absolute Z"  active={draping === 'absolute'}    onClick={() => setDraping('absolute')} />
-            <ChipBtn label="Above ground" active={draping === 'aboveGround'} onClick={() => { if (groundOffset === null) sampleGround(); setDraping('aboveGround'); }} />
+            <ChipBtn label="Above ground" active={draping === 'aboveGround'} onClick={() => { if (groundOffset === null) void sampleGround(); setDraping('aboveGround'); }} />
           </div>
-          <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
+          <div className="mono text-[9.5px]" style={{ color: ground?.from === 'lowest' && draping === 'aboveGround' ? '#e6c068' : 'var(--text-mute)', lineHeight: 1.4 }}>
             {draping === 'absolute'
               ? `Slab Z is read in absolute world elevation. Dataset Z range: ${zMin.toFixed(2)} – ${zMax.toFixed(2)} m.`
-              : groundOffset !== null
-                ? `Slab Z is height above ground (anchor ${groundOffset.toFixed(2)} m = dataset min). 1.30 m here = DBH band.`
-                : 'Sampling the dataset for a ground anchor…'
+              : ground !== null
+                ? describeSlabGround(ground)
+                : 'Reading the ground model…'
             }
           </div>
+          {draping === 'aboveGround' && ground !== null && (
+            <div className="flex items-center gap-1">
+              <button className="btn !h-6 mono text-[10px] flex-1 justify-center" onClick={() => void sampleGround()}
+                title={ground.from === 'lowest'
+                  ? 'Read the ground model again — after classifying the ground in Terrain'
+                  : 'Count the heights from the ground under the centre of the view'}>
+                Ground at view centre
+              </button>
+              {ground.from !== 'lowest' && (
+                <button className="btn !h-6 mono text-[10px] flex-1 justify-center" onClick={pickSpot}
+                  style={{ color: pickingSpot ? 'var(--accent)' : undefined, borderColor: pickingSpot ? 'var(--accent)' : undefined }}
+                  title="Click a point in the view — a stem cut by the slab, say — and count the heights from the ground under it">
+                  {pickingSpot ? 'Click a spot · (cancel)' : 'Pick a spot'}
+                </button>
+              )}
+            </div>
+          )}
+          {draping === 'aboveGround' && hagColumn && (
+            <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
+              For a band that follows the ground everywhere, filter this dataset's height_above_ground column in Filters (1.25–1.35 for breast height) instead of a level slab.
+            </div>
+          )}
         </div>
       )}
 

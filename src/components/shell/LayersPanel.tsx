@@ -19,6 +19,8 @@ import { confirmDialog } from '../../ui/dialogs';
 import { describePayload, type AnalysisLayer } from '../../layers/analysisLayers';
 import { removeTrajectory, updateTrajectory, useSurveyStore } from './surveyStore';
 import ProjectFiles, { FileLayerRows, pickFileLayer } from './ProjectFiles';
+import { useOptionalProject } from '../../context/ProjectContext';
+import { effectiveCrs } from '../../persistence/effectiveCrs';
 
 interface Desktop {
   browseForFolder?: (title?: string) => Promise<string | null>;
@@ -129,6 +131,8 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
   } = useOctreeShell();
   const desktop = (window as unknown as { desktop?: Desktop }).desktop;
   const { trajectories, meshes, features } = useSurveyStore();
+  const project = useOptionalProject()?.project ?? null;
+  const projectEpsg = project?.meta.coordinateSystem?.epsg ?? null;
 
   // What a layer action could not do, said where the row is.
   const [layerError, setLayerError] = useState<string | null>(null);
@@ -193,11 +197,13 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
       setCrsOtherProj(crs.proj);
       setCrsOtherLabel(crs.label);
     } else {
-      setCrsSelection('');
+      // None recorded: the picker starts on the project's, which is
+      // what the exports use until one is recorded.
+      setCrsSelection(projectEpsg ? String(projectEpsg) : '');
       setCrsOtherProj('');
       setCrsOtherLabel('');
     }
-  }, [octree]);
+  }, [octree, projectEpsg]);
 
   // A dataset the importer scaled to metres shows a proj4 string rather
   // than the EPSG code its file declared, which is confusing on its own
@@ -472,6 +478,10 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
               />
               <CrsRow
                 currentLabel={octree.meta.crs?.label ?? null}
+                projectLabel={(() => {
+                  const e = effectiveCrs(octree.meta.crs, project?.meta.coordinateSystem);
+                  return e?.fromProject ? e.crs.label : null;
+                })()}
                 converted={crsConversion}
                 options={crsOptions}
                 selection={crsSelection}
@@ -885,11 +895,14 @@ function Row({ swatch, title, sub, visible, accent, onToggle, onRemove }: {
  *  so picking a CRS here doesn't get mistaken for reprojecting the
  *  cloud — it emphatically does not. */
 function CrsRow({
-  currentLabel, converted, options, selection, onSelectionChange,
+  currentLabel, projectLabel, converted, options, selection, onSelectionChange,
   otherProj, onOtherProjChange, otherLabel, onOtherLabelChange,
   applying, error, canApply, onApply,
 }: {
   currentLabel: string | null;
+  /** The dataset records none and the project does: the project's,
+   *  which the exports and rasters then state. */
+  projectLabel: string | null;
   /** Set only when the importer scaled this dataset to metres — see
    *  LayersPanel's `crsConversion`. */
   converted: string | null;
@@ -916,12 +929,17 @@ function CrsRow({
         <span className="mono text-[9.5px]" style={{ color: 'var(--text-dim)' }}>Coordinate system</span>
         <span
           className="mono text-[9.5px] truncate"
-          style={{ color: currentLabel ? 'var(--accent)' : 'var(--text-mute)', maxWidth: 140 }}
-          title={currentLabel ?? 'not set'}
+          style={{ color: currentLabel ? 'var(--accent)' : projectLabel ? 'var(--text-dim)' : 'var(--text-mute)', maxWidth: 160 }}
+          title={currentLabel ?? (projectLabel ? `${projectLabel}, the project's: this dataset records none` : 'not set')}
         >
-          {currentLabel ?? 'not set'}
+          {currentLabel ?? (projectLabel ? `${projectLabel} · project's` : 'not set')}
         </span>
       </div>
+      {!currentLabel && projectLabel && (
+        <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
+          This dataset records none, so the project&rsquo;s is used: exports, GeoTIFFs and survey files state it. Apply records it on the dataset.
+        </div>
+      )}
       <div className="flex items-center gap-1">
         <select
           className="bg-transparent mono text-[10px] px-1 py-0.5 flex-1 min-w-0"

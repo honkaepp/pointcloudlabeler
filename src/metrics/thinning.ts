@@ -32,10 +32,15 @@ export interface Tree {
    *  allometric estimate. `volumeSource` says which. */
   volume: number;
   volumeSource: ResolvedVolume['source'];
-  /** QSM angular coverage (0..1). NaN when the tree has no QSM — NOT 1.
-   *  A tree that was never assessed is not a tree that scored perfectly,
-   *  and the quality term has to be able to tell the difference. */
+  /** QSM angular coverage (0..1), NaN without a QSM. How well the scans
+   *  SAW the stem — exported with the plan, but not a stem defect, and
+   *  not what the quality term scores. */
   confidence: number;
+  /** Measured stem defect, 0 (none) … 1 — see `stemDefect`. NaN when
+   *  nothing about the stem's form was measured: a tree never assessed
+   *  is not a tree that scored perfectly, and the quality term has to be
+   *  able to tell the difference. */
+  defect: number;
   bbox?: { min: [number, number, number]; max: [number, number, number] };
 }
 
@@ -52,9 +57,45 @@ export interface Plan {
   plotAreaHa: number;
   cannotReachTarget: boolean;
   /** Whether the quality term had any input. False when no tree carries
-   *  a QSM confidence, in which case the quality weight is redistributed
-   *  — see `strategyWeights`. */
+   *  a measured defect score, in which case the quality weight is
+   *  redistributed — see `strategyWeights`. */
   qualityAvailable: boolean;
+}
+
+/** Lean from vertical at which a stem starts to count as defective, and
+ *  the lean at which it counts fully — the 5° and 10° the stem panels
+ *  colour a lean amber and red. */
+export const LEAN_DEFECT_FROM_DEG = 5;
+export const LEAN_DEFECT_FULL_DEG = 10;
+
+/** The QSM note for a stem that thickens upward (a whorl, a burl, a fork
+ *  or a neighbour in the fit) — the one stem-form warning the QSM gives. */
+export const TAPER_REVERSAL_NOTE = 'taper-reversal';
+
+/** How defective a stem is, from what the program measures of its form,
+ *  0 … 1, NaN when nothing was measured.
+ *
+ *  "Quality thinning — defective stems first" used to score the QSM's
+ *  angular coverage, so a sound stem the scanner saw from one side only
+ *  was cut as "defective", and a crooked one seen all round was kept.
+ *  How well a tree was scanned says nothing about its wood. Two things
+ *  the program does measure are stem defects a thinning removes first:
+ *
+ *  - lean, from the metrics pass: nothing up to 5°, rising to a full
+ *    defect at 10° — reaction wood and a tree that will fall;
+ *  - a QSM taper reversal: the stem thickens upward somewhere, the mark
+ *    of a fork, a burl or a heavy whorl (or of a neighbour in the fit,
+ *    which QC flags for review).
+ *
+ *  The larger of the two counts. */
+export function stemDefect(leanDeg: number, qsmNoteCodes: readonly string[] | null): number {
+  const lean = Number.isFinite(leanDeg)
+    ? Math.max(0, Math.min(1, (Math.abs(leanDeg) - LEAN_DEFECT_FROM_DEG) / (LEAN_DEFECT_FULL_DEG - LEAN_DEFECT_FROM_DEG)))
+    : NaN;
+  const taper = qsmNoteCodes ? (qsmNoteCodes.includes(TAPER_REVERSAL_NOTE) ? 1 : 0) : NaN;
+  if (Number.isNaN(lean)) return taper;
+  if (Number.isNaN(taper)) return lean;
+  return Math.max(lean, taper);
 }
 
 /** Trees for the simulator, plus what had to be left out of it.
@@ -93,8 +134,12 @@ export function buildTrees(
   /** Species for trees with no assignment. */
   defaultSpecies?: string | null,
 ): TreeSet {
-  const qsmMap = new Map<number, { v: number; conf: number }>();
-  if (qsm) for (const t of qsm.trees) qsmMap.set(t.treeId, { v: t.stemVolume, conf: t.confidence });
+  const qsmMap = new Map<number, { v: number; conf: number; notes: string[] }>();
+  if (qsm) {
+    for (const t of qsm.trees) {
+      qsmMap.set(t.treeId, { v: t.stemVolume, conf: t.confidence, notes: (t.notes ?? []).map(n => n.code) });
+    }
+  }
 
   const trees: Tree[] = [];
   let nNoDbh = 0, nAllometric = 0, nNoHeight = 0;
@@ -123,6 +168,7 @@ export function buildTrees(
       treeId: t.treeId, x: t.x, y: t.y, dbh: t.dbh, height: t.height,
       ba, volume, volumeSource,
       confidence: q ? q.conf : NaN,
+      defect: stemDefect(t.leanDeg, q ? q.notes : null),
       bbox: bboxes?.get(t.treeId),
     });
   }
@@ -133,7 +179,7 @@ export interface Weights { qual: number; small: number; large: number }
 
 /** Weights for a strategy.
  *
- *  `hasQuality` is false when no tree carries a QSM confidence. The
+ *  `hasQuality` is false when no tree carries a defect score. The
  *  quality term is then the same constant for every tree, and leaving
  *  its weight in place does not make the score neutral — it shrinks the
  *  spread of everything that IS informative while the tie-break jitter
@@ -175,10 +221,9 @@ export function treeJitter(treeId: number): number {
 export const JITTER_WEIGHT = 0.05;
 
 export function scoreTree(t: Tree, w: Weights, jitter: number, dbhMax: number): number {
-  // Low confidence → high score → removed first. An unassessed tree
-  // (NaN) scores 0 on this term rather than counting as a perfect stem.
-  const conf = Number.isFinite(t.confidence) ? Math.max(0, Math.min(1, t.confidence)) : 1;
-  const sQual = 1 - conf;
+  // More defective → higher score → removed first. An unassessed tree
+  // (NaN) scores 0 on this term: unremarkable, not pushed to the front.
+  const sQual = Number.isFinite(t.defect) ? Math.max(0, Math.min(1, t.defect)) : 0;
   const sSmall = dbhMax > 0 ? 1 - t.dbh / dbhMax : 0;
   const sLarge = dbhMax > 0 ? t.dbh / dbhMax : 0;
   return w.qual * sQual + w.small * sSmall + w.large * sLarge + jitter * JITTER_WEIGHT;
@@ -247,10 +292,19 @@ export interface SimulateOptions {
   roadWidth: number;
   boomReach: number;
   strategy: Strategy;
+  /** Each tree's inclusion weight when a plot boundary sets the area —
+   *  the Plot boundary panel's edge correction (plotStats
+   *  inclusionWeights); a tree missing from the map counts 0. Without
+   *  it every tree counts whole, which is right only when the area is
+   *  the trees' own. Basal area per hectare is a sum of weighted basal
+   *  areas over the area, here as in the panel. */
+  weights?: ReadonlyMap<number, number> | null;
 }
 
 export function simulate(trees: Tree[], o: SimulateOptions): Plan {
   const area = o.plotAreaHa > 0 ? o.plotAreaHa : 1e-6;
+  const weights = o.weights ?? null;
+  const wBa = (t: Tree) => (weights ? (weights.get(t.treeId) ?? 0) : 1) * t.ba;
 
   // A tree with no position needs no guard here: NaN fails both
   // comparisons, so it never moves the bbox. It then measures NaN to
@@ -279,12 +333,12 @@ export function simulate(trees: Tree[], o: SimulateOptions): Plan {
     else unreachable.push(t);
   }
 
-  const baTotal = trees.reduce((a, b) => a + b.ba, 0);
+  const baTotal = trees.reduce((a, b) => a + wBa(b), 0);
   const baBefore = baTotal / area;
-  const baForced = forced.reduce((a, b) => a + b.ba, 0) / area;
+  const baForced = forced.reduce((a, b) => a + wBa(b), 0) / area;
   const baToRemove = Math.max(0, baBefore - baForced - o.targetBaPerHa);
 
-  const qualityAvailable = trees.some(t => Number.isFinite(t.confidence));
+  const qualityAvailable = trees.some(t => Number.isFinite(t.defect));
   const w = strategyWeights(o.strategy, qualityAvailable);
   const dbhMax = trees.reduce((m, t) => (t.dbh > m ? t.dbh : m), 0);
   const scored = candidates
@@ -301,10 +355,10 @@ export function simulate(trees: Tree[], o: SimulateOptions): Plan {
   for (const { t } of scored) {
     if (baOut / area >= baToRemove) break;
     removedCands.push(t);
-    baOut += t.ba;
+    baOut += wBa(t);
   }
   const removed = [...forced, ...removedCands];
-  const baAfter = (baTotal - removed.reduce((a, b) => a + b.ba, 0)) / area;
+  const baAfter = (baTotal - removed.reduce((a, b) => a + wBa(b), 0)) / area;
   const cannotReachTarget =
     baAfter > o.targetBaPerHa + 0.05 && removedCands.length === candidates.length;
 

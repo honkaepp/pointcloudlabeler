@@ -4,7 +4,7 @@
 // was close to a tie; compared with the hand-segmented MLS plots, that is
 // where the branches that went to the wrong tree are (a tree reaches a
 // neighbour's branch from its tip). Each can be looked at, moved to the
-// other tree — an edit like any other, undone with Ctrl+Z — or passed as
+// other tree — an edit like any other, undone with Undo — or passed as
 // right. On MLS plots the learned owner model has already moved the
 // branches it was sure of; those are listed the other way round (the tree
 // that has them now first) and say so, and Move gives one back.
@@ -14,6 +14,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
+import { useKeybindings, keySuffix, formatChord, getBindings } from '../../state/keybindings';
+import { useActionKeys, KEY_LAYER } from '../../state/keyLayers';
 import { firstUnmarked, forestState, markTie, setForestState, useForestStore, type NearTie } from './forestStore';
 
 interface Desktop {
@@ -97,7 +99,8 @@ export default function BranchReview() {
       const n = api.applyToRecords(groups, { treeId: t.other });
       if (n === 0) { setNote({ text: 'none of its points are tree ' + t.tree + ' any more', warn: true }); return; }
       markTie(t.id, 'moved');
-      setNote({ text: `${n.toLocaleString()} points moved to tree ${t.other} — Ctrl+Z puts them back` });
+      const undo = getBindings()['edit.undo'];
+      setNote({ text: `${n.toLocaleString()} points moved to tree ${t.other} — ${undo ? formatChord(undo) : 'Undo'} puts them back` });
     } catch (e) {
       setNote({ text: e instanceof Error ? e.message : String(e), warn: true });
     } finally {
@@ -107,27 +110,20 @@ export default function BranchReview() {
 
   const exit = useCallback(() => setForestState({ tieReview: null }), []);
 
-  // keys: ← → step, Enter passes the branch as right, M moves it, L looks
-  // again, Esc ends the review. Taken before the editor's own bindings.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const k = e.key;
-      let done = true;
-      if (k === 'ArrowRight' || k === 'PageDown') go(1);
-      else if (k === 'ArrowLeft' || k === 'PageUp') go(-1);
-      else if (k === 'Enter') accept();
-      else if (k === 'm' || k === 'M') void move();
-      else if (k === 'l' || k === 'L') look();
-      else if (k === 'Escape') exit();
-      else done = false;
-      if (done) { e.preventDefault(); e.stopPropagation(); }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [go, accept, move, look, exit]);
+  // The review's keys — ← → step, Enter passes the branch as right, M
+  // moves it, L looks again, Esc ends the review — are rebindable panel
+  // keys (state/keybindings.ts), taken before the editor's own, so one
+  // press does one thing (state/keyLayers.ts).
+  const keys = useKeybindings();
+  useActionKeys(r !== null, {
+    'forestReview.next': () => go(1),
+    'forestReview.prev': () => go(-1),
+    'forestReview.ok': () => accept(),
+    'branchReview.move': () => { void move(); },
+    'branchReview.look': () => look(),
+    'forestReview.end': () => exit(),
+  }, KEY_LAYER.review);
+  const undoKey = keys['edit.undo'] ? formatChord(keys['edit.undo']) : 'Undo';
 
   if (!r) return null;
   const total = f.ties.length;
@@ -149,20 +145,20 @@ export default function BranchReview() {
         </div>
       )}
       <div className="flex gap-1">
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={() => go(-1)} disabled={r.index === 0} title="Previous branch (←)">◀</button>
-        <button type="button" className="btn btn-primary !h-6 flex-[2] justify-center mono text-[10px]" onClick={accept} title="The branch is right where it is: mark it and go on (Enter)">Right ▶</button>
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={() => go(1)} disabled={r.index >= total - 1} title="Next branch without marking (→)">▶</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={() => go(-1)} disabled={r.index === 0} title={`Previous branch${keySuffix(keys['forestReview.prev'])}`}>◀</button>
+        <button type="button" className="btn btn-primary !h-6 flex-[2] justify-center mono text-[10px]" onClick={accept} title={`The branch is right where it is: mark it and go on${keySuffix(keys['forestReview.ok'])}`}>Right ▶</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={() => go(1)} disabled={r.index >= total - 1} title={`Next branch without marking${keySuffix(keys['forestReview.next'])}`}>▶</button>
       </div>
       <div className="flex gap-1">
         <button type="button" className="btn !h-6 flex-[2] justify-center mono text-[10px]" disabled={busy || !cur || mark === 'moved'} onClick={() => void move()}
-          title="Give the branch's points to the other tree — an edit like any other, Ctrl+Z undoes it (M)">
+          title={`Give the branch's points to the other tree — an edit like any other, ${undoKey} undoes it${keySuffix(keys['branchReview.move'])}`}>
           {cur ? `Move to tree ${cur.other}` : 'Move'}
         </button>
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" disabled={!cur} onClick={look} title="Back to the branch (L)">Look</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" disabled={!cur} onClick={look} title={`Back to the branch${keySuffix(keys['branchReview.look'])}`}>Look</button>
       </div>
       {note && <div className="mono text-[9.5px]" style={{ color: note.warn ? 'var(--danger, #f87171)' : 'var(--text-dim)', lineHeight: 1.4 }}>{note.text}</div>}
       <div className="flex gap-1">
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={exit} title="End the review (Esc)">End review</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={exit} title={`End the review${keySuffix(keys['forestReview.end'])}`}>End review</button>
       </div>
     </div>
   );

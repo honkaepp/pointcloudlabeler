@@ -36,9 +36,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::forestry::{
-    biomass_params_for_species, compute_biomass_totals, compute_species_aware_biomass, fallback_density_label,
-    species_density, tree_stats, validate_biomass_params, AreaBasis, BiomassParams, CUSTOM_SPECIES_KEY,
-    DEFAULT_BIOMASS_PARAMS, SPECIES_DENSITIES,
+    biomass_params_for_species, compute_biomass_totals, compute_plot_stats, compute_species_aware_biomass,
+    edge_correction_label, fallback_density_label, parse_plot_boundary, species_density, tree_stats,
+    validate_biomass_params, weight_tree_biomass, AreaBasis, BiomassParams, EdgeCorrection, PlotBoundary,
+    CUSTOM_SPECIES_KEY, DEFAULT_BIOMASS_PARAMS, SPECIES_DENSITIES,
 };
 use super::qc::{median, merge_stem_fits, DbhSource, MergedMetric};
 use super::thinning::{normalise_currency, resolve_plot_area, DEFAULT_CURRENCY};
@@ -153,6 +154,15 @@ pub struct M3c2Block {
     pub median_change_cm: f64,
 }
 
+/// The plot boundary the area came from, with the edge correction the
+/// per-hectare figures count its trees by (`ReportInputs.boundary`).
+#[derive(Clone, Debug)]
+pub struct ReportBoundary {
+    pub plot: PlotBoundary,
+    pub edge: EdgeCorrection,
+    pub halfcount_buffer: f64,
+}
+
 pub struct ReportInputs<'a> {
     pub m3c2: Option<&'a M3c2Block>,
     pub field_validation: Option<ValidationSummary>,
@@ -161,6 +171,9 @@ pub struct ReportInputs<'a> {
     pub description: Option<&'a str>,
     pub plot_area_ha: f64,
     pub plot_area_basis: AreaBasis,
+    /// Used only when `plot_area_basis` is Boundary: every per-hectare
+    /// figure then counts the trees inside it by their inclusion weights.
+    pub boundary: Option<&'a ReportBoundary>,
     pub crs_label: Option<&'a str>,
     pub metrics: &'a [MergedMetric],
     pub qsm: Option<&'a QsmResult>,
@@ -169,6 +182,21 @@ pub struct ReportInputs<'a> {
     pub biomass: Option<&'a BiomassBlock>,
     /// The date printed on the cover, YYYY-MM-DD.
     pub date: &'a str,
+}
+
+/// What the per-hectare figures count: with a boundary, the trees in the
+/// plot by their edge-corrected weights; otherwise every tree.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PerHaBasis {
+    Boundary {
+        #[serde(rename = "nWeighted")]
+        n_weighted: f64,
+        #[serde(rename = "nOut")]
+        n_out: usize,
+        edge: String,
+    },
+    All,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -198,9 +226,15 @@ pub struct ReportSummary {
     pub lorey_mean_height: f64,
     pub dominant_height: f64,
     pub top_n_count: usize,
+    pub top_n_target: usize,
     pub basal_area_total_m2: f64,
     pub basal_area_per_ha: f64,
     pub stems_per_ha: f64,
+    pub per_ha_basis: PerHaBasis,
+    /// Stem volume per hectare and its 95 % half-width, over the same
+    /// trees as `stems_per_ha`; None without a QSM.
+    pub stem_volume_per_ha: Option<f64>,
+    pub stem_volume_ci95_per_ha: Option<f64>,
     pub total_stem_volume_m3: Option<f64>,
     pub stem_volume_ci95: Option<f64>,
     pub total_branch_volume_m3: Option<f64>,
@@ -239,7 +273,8 @@ const HA_FLOOR: f64 = 0.0001;
 
 pub fn summarise(inp: &ReportInputs) -> ReportSummary {
     let rows: Vec<TreeMetric> = inp.metrics.iter().map(|m| m.metric.clone()).collect();
-    let ts = tree_stats(&rows);
+    let boundary = if inp.plot_area_basis == AreaBasis::Boundary { inp.boundary } else { None };
+    let ts = tree_stats(&rows, inp.plot_area_ha, boundary.map(|b| &b.plot));
     let with_dbh: Vec<&TreeMetric> = rows.iter().filter(|t| t.dbh.is_finite() && t.dbh > 0.0).collect();
     let dbhs: Vec<f64> = with_dbh.iter().map(|t| t.dbh).collect();
     let heights: Vec<f64> = rows.iter().filter(|t| t.height.is_finite() && t.height > 0.0).map(|t| t.height).collect();
@@ -257,6 +292,19 @@ pub fn summarise(inp: &ReportInputs) -> ReportSummary {
     }
 
     let ha = inp.plot_area_ha.max(HA_FLOOR);
+    // With a boundary, the per-hectare figures are the Plot boundary
+    // panel's: in-plot trees only, each by its inclusion weight. Without
+    // one there is no plot edge to correct for, and every tree is divided
+    // by the area — which the report then says.
+    let plot = boundary.map(|b| compute_plot_stats(&rows, &b.plot, b.edge, b.halfcount_buffer, inp.qsm));
+    let per_ha_basis = match (&plot, boundary) {
+        (Some(p), Some(b)) => PerHaBasis::Boundary {
+            n_weighted: p.n_weighted,
+            n_out: p.n_out,
+            edge: edge_correction_label(b.edge, b.halfcount_buffer),
+        },
+        _ => PerHaBasis::All,
+    };
     ReportSummary {
         tree_count: ts.tree_count,
         n_with_dbh: ts.n_with_dbh,
@@ -271,9 +319,13 @@ pub fn summarise(inp: &ReportInputs) -> ReportSummary {
         lorey_mean_height: ts.lorey_mean_height,
         dominant_height: ts.dominant_height,
         top_n_count: ts.top_n_count,
+        top_n_target: ts.top_n_target,
         basal_area_total_m2: ts.basal_area_total,
-        basal_area_per_ha: ts.basal_area_total / ha,
-        stems_per_ha: ts.tree_count as f64 / ha,
+        basal_area_per_ha: plot.as_ref().map(|p| p.basal_area_per_ha).unwrap_or(ts.basal_area_total / ha),
+        stems_per_ha: plot.as_ref().map(|p| p.stems_per_ha).unwrap_or(ts.tree_count as f64 / ha),
+        per_ha_basis,
+        stem_volume_per_ha: total_vol.map(|v| plot.as_ref().map(|p| p.stem_volume_per_ha).unwrap_or(v / ha)),
+        stem_volume_ci95_per_ha: vol_ci.map(|c| plot.as_ref().map(|p| p.stem_volume_ci95_per_ha).unwrap_or(c / ha)),
         total_stem_volume_m3: total_vol,
         stem_volume_ci95: vol_ci,
         total_branch_volume_m3: total_branch,
@@ -606,6 +658,75 @@ pub fn today_utc() -> String {
     iso_date(secs)
 }
 
+/// How every screen names the dominant height's basis (`plotStats.ts`).
+pub const DOMINANT_HEIGHT_BASIS: &str = "100 thickest/ha";
+
+/// "mean of 4 trees · 100 thickest/ha", or "… 3 of 4 …" when the plot
+/// has fewer measured trees than the definition asks for (`topHeightNote`).
+pub fn top_height_note(count: usize, target: usize) -> String {
+    if count == 0 {
+        return format!("no tree with a diameter and a height · {DOMINANT_HEIGHT_BASIS}");
+    }
+    let n = if count < target { format!("{count} of {target}") } else { format!("{count}") };
+    format!("mean of {n} trees · {DOMINANT_HEIGHT_BASIS}")
+}
+
+/// Which trees the per-hectare figures count, said once beside the plot
+/// area (`perHaBasisText`).
+fn per_ha_basis_text(s: &ReportSummary) -> String {
+    match &s.per_ha_basis {
+        PerHaBasis::Boundary { n_weighted, n_out, edge } => format!(
+            "trees inside the plot boundary, {} edge correction (Σ weight {}; {} outside, not counted)",
+            escape_xml(edge),
+            fixed(*n_weighted, 1),
+            n_out
+        ),
+        PerHaBasis::All => "every segmented tree ÷ the plot area, with no edge correction (the area is not a plot boundary); a cloud reaching beyond the plot inflates these figures".to_string(),
+    }
+}
+
+/// The coordinate system for the report's cover (`reportCrsLabel`): the
+/// one recorded for the dataset (metadata.json `crs`), else the
+/// project's (project.json `coordinateSystem`), else "not set". The
+/// cover used to print the scanner type here.
+pub fn report_crs_label(dataset: Option<&serde_json::Value>, project: Option<&serde_json::Value>) -> String {
+    if let Some(d) = dataset.filter(|d| d.is_object()) {
+        let label = d.get("label").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+        if let Some(epsg) = d.get("epsg").and_then(|v| v.as_f64()).filter(|e| e.is_finite()) {
+            let code = format!("EPSG:{}", js_num(epsg));
+            return if !label.is_empty() && !label.contains(&code) {
+                format!("{label} ({code})")
+            } else if !label.is_empty() {
+                label.to_string()
+            } else {
+                code
+            };
+        }
+        if !label.is_empty() {
+            return label.to_string();
+        }
+    }
+    if let Some(p) = project {
+        if let Some(epsg) = p.get("epsg").and_then(|v| v.as_f64()).filter(|e| e.is_finite()) {
+            let code = format!("EPSG:{}", js_num(epsg));
+            let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let name = if !name.is_empty() && name != code && name != "unknown" { format!("{name} ({code})") } else { code };
+            let vertical = p.get("vertical").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(|v| format!(" + {v}")).unwrap_or_default();
+            return format!("{name}{vertical} — project");
+        }
+    }
+    "not set".to_string()
+}
+
+/// project.json's `coordinateSystem` for the project a dataset is in
+/// (`<project>/octrees/<name>`).
+fn project_coordinate_system(dataset_dir: &Path) -> Option<serde_json::Value> {
+    let project = dataset_dir.parent()?.parent()?;
+    let bytes = std::fs::read(project.join(crate::state::PROJECT_FILE)).ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    v.get("coordinateSystem").cloned()
+}
+
 pub fn generate_report_html(inp: &ReportInputs) -> String {
     let s = summarise(inp);
     let today = inp.date;
@@ -618,15 +739,15 @@ pub fn generate_report_html(inp: &ReportInputs) -> String {
     let headline = [
         head_card("Stems / ha", &fmt_n(s.stems_per_ha, 0, ""), None),
         head_card("Mean DBH", &format!(r##"{} <span class="unit">cm</span>"##, fmt_n(s.mean_dbh * 100.0, 1, "")), Some(&format!("± {} cm SD", fmt_n(s.sd.dbh * 100.0, 1, "")))),
-        head_card("Lorey's mean H", &format!(r##"{} <span class="unit">m</span>"##, fmt_n(s.lorey_mean_height, 1, "")), Some(&format!("dominant {} m", fmt_n(s.dominant_height, 1, "")))),
+        head_card("Lorey's mean H", &format!(r##"{} <span class="unit">m</span>"##, fmt_n(s.lorey_mean_height, 1, "")), Some(&format!("dominant {} m · {DOMINANT_HEIGHT_BASIS}", fmt_n(s.dominant_height, 1, "")))),
         head_card("Basal area", &format!(r##"{} <span class="unit">m²/ha</span>"##, fmt_n(s.basal_area_per_ha, 1, "")), Some(&format!("{} m² total", fmt_n(s.basal_area_total_m2, 2, "")))),
     ]
     .concat();
 
     let mut volume_block = String::new();
-    if let Some(total_vol) = s.total_stem_volume_m3 {
-        let stem_per_ha = total_vol / ha;
-        let ci95_per_ha = s.stem_volume_ci95.unwrap_or(0.0) / ha;
+    if s.total_stem_volume_m3.is_some() {
+        let stem_per_ha = s.stem_volume_per_ha.unwrap_or(f64::NAN);
+        let ci95_per_ha = s.stem_volume_ci95_per_ha.unwrap_or(0.0);
         let mut cards = vec![
             head_card("Stem volume", &format!(r##"{} <span class="unit">m³/ha</span>"##, fmt_n(stem_per_ha, 1, "")), Some(&format!("± {} m³/ha · 95 % CI", fmt_n(ci95_per_ha, 2, "")))),
             head_card(
@@ -679,20 +800,22 @@ pub fn generate_report_html(inp: &ReportInputs) -> String {
         );
     }
 
+    // Stem volume only. A stumpage price is a price per cubic metre of
+    // STEM wood; the branches are not sold at it, and multiplying it by
+    // stem + branch volume priced the crown as if it were logs.
     let mut revenue_block = String::new();
-    if let (Some(total_vol), Some(bk)) = (s.total_stem_volume_m3, inp.bucking) {
-        let total = total_vol + s.total_branch_volume_m3.unwrap_or(0.0);
-        let rev_per_ha = (total * bk.unit_price) / ha;
+    if let (Some(stem_per_ha), Some(bk)) = (s.stem_volume_per_ha, inp.bucking) {
+        let rev_per_ha = stem_per_ha * bk.unit_price;
         let cur = escape_xml(&bk.currency);
         revenue_block = format!(
             r##"<div class="headline"><div class="head-card">
       <div class="label">Revenue estimate</div>
       <div class="value">{} <span class="unit">{cur}/ha</span></div>
-      <div class="ci">uniform-grade {} {cur}/m³ × {} m³ total · use the Bucking panel for sawlog / pulp / energy breakdown</div>
+      <div class="ci">uniform-grade {} {cur}/m³ × {} m³/ha stem volume (branches not priced) · use the Bucking panel for sawlog / pulp / energy breakdown</div>
     </div></div>"##,
             fmt_n(rev_per_ha, 0, ""),
             js_num(bk.unit_price),
-            fmt_n(total, 1, "")
+            fmt_n(stem_per_ha, 1, "")
         );
     }
 
@@ -850,6 +973,11 @@ pub fn generate_report_html(inp: &ReportInputs) -> String {
 
     let mut refs: Vec<String> = vec![
         "<b>QSM (volume + uncertainty)</b>: Raumonen, P. et al. (2013), <i>Fast Automatic Precision Tree Models from Terrestrial Laser Scanner Data</i>, Remote Sensing 5(2):491–520.".into(),
+        format!(
+            "<b>Dominant height</b>: top height, the mean height of the 100 thickest trees per hectare of plot area (here {}), over the trees with both a diameter and a height{}.",
+            escape_xml(&top_height_note(s.top_n_count, s.top_n_target)),
+            if matches!(s.per_ha_basis, PerHaBasis::Boundary { .. }) { " standing inside the plot boundary" } else { "" }
+        ),
     ];
     if s.biomass_kg.is_some() {
         refs.push(match inp.biomass.and_then(|b| b.fallback_source.as_deref()) {
@@ -862,10 +990,10 @@ pub fn generate_report_html(inp: &ReportInputs) -> String {
         refs.push("<b>Forestry density metrics</b>: Pixel-level statistics matching lidR's <code>pixel_metrics</code> output; type-7 percentile interpolation matches R's default.".into());
     }
     if inp.field_validation.is_some() {
-        refs.push("<b>Field validation</b>: Greedy bipartite nearest-neighbour matching within the configured search radius; linear regression for the R² figure.".into());
+        refs.push("<b>Field validation</b>: Optimal one-to-one matching of field and detected stems by position — the pairing with the smallest total squared distance among pairs within the search radius (Hungarian assignment); linear regression for the R² figure.".into());
     }
     if inp.growth.is_some() {
-        refs.push("<b>Tree growth</b>: Greedy bipartite nearest-neighbour stem matching between the reference and active epoch by planimetric position; unmatched reference stems are harvested/fallen, unmatched active stems are ingrowth.".into());
+        refs.push("<b>Tree growth</b>: Optimal one-to-one stem matching between the reference and active epoch by planimetric position — the pairing with the smallest total squared distance within the search radius (Hungarian assignment); unmatched reference stems are harvested/fallen, unmatched active stems are ingrowth.".into());
     }
     if inp.m3c2.is_some() {
         refs.push("<b>M3C2 (surface change)</b>: Lague, D., Brodu, N. &amp; Leroux, J. (2013), <i>Accurate 3D comparison of complex topography with terrestrial laser scanner: application to the Rangitikei canyon (N-Z)</i>, ISPRS Journal of Photogrammetry and Remote Sensing 82:10–26.".into());
@@ -888,6 +1016,7 @@ pub fn generate_report_html(inp: &ReportInputs) -> String {
     );
     let glance = kv_section(&[
         ("Plot area".into(), format!("{} ha ({} m²) — {}", fixed(inp.plot_area_ha, 3), fixed(inp.plot_area_ha * 10_000.0, 0), inp.plot_area_basis.label())),
+        ("Per-hectare figures".into(), per_ha_basis_text(&s)),
         ("Trees".into(), trees_line),
         ("Median DBH".into(), median_dbh_line),
         ("Mean height".into(), format!("{} m (median {})", dash(s.mean_height, 1), dash(s.median.height, 1))),
@@ -896,7 +1025,7 @@ pub fn generate_report_html(inp: &ReportInputs) -> String {
 
     let scatter: Vec<(f64, f64)> = valid.iter().map(|t| (t.dbh * 100.0, t.height)).collect();
     let project = escape_xml(inp.project_name);
-    let crs = inp.crs_label.map(|c| format!(" · {}", escape_xml(c))).unwrap_or_default();
+    let crs = escape_xml(inp.crs_label.unwrap_or("not set"));
     let description = inp.description.map(|d| format!(r##"<p style="margin-top:12px;color:var(--dim);">{}</p>"##, escape_xml(d))).unwrap_or_default();
     let rows_owned: Vec<TreeMetric> = rows.iter().map(|t| (*t).clone()).collect();
 
@@ -913,7 +1042,7 @@ pub fn generate_report_html(inp: &ReportInputs) -> String {
 <div class="report">
   <div class="cover">
     <h1>{project}</h1>
-    <div class="sub">{PRODUCT_NAME} forestry inventory report · {today}{crs}</div>
+    <div class="sub">{PRODUCT_NAME} forestry inventory report · {today} · coordinate system {crs}</div>
     {description}
   </div>
 
@@ -993,6 +1122,7 @@ fn f_3() -> f64 { 3.0 }
 fn f_0_1() -> f64 { 0.1 }
 fn yes() -> bool { true }
 fn pine_key() -> String { "pine".into() }
+fn crown_area() -> EdgeCorrection { EdgeCorrection::CrownArea }
 fn euro() -> String { DEFAULT_CURRENCY.into() }
 fn f_400() -> f64 { DEFAULT_BIOMASS_PARAMS.density }
 fn f_25() -> f64 { DEFAULT_BIOMASS_PARAMS.density_std }
@@ -1015,6 +1145,12 @@ pub struct ReportParams {
     /// Plot area in hectares; null takes the recorded plot boundary's area, or the stems' bounding box when there is none.
     #[serde(default)]
     pub plot_area_ha: Option<f64>,
+    /// How trees on the recorded plot boundary are counted when the area is the boundary's: "none", "halfcount" or "crownArea" (default "crownArea", as the Plot boundary panel).
+    #[serde(default = "crown_area")]
+    pub edge: EdgeCorrection,
+    /// Width of the half-count band inside the boundary, metres (default 1.0).
+    #[serde(default = "f_1")]
+    pub halfcount_buffer: f64,
     /// Crown raster cell, metres (default 0.25).
     #[serde(default = "f_0_25")]
     pub crown_cell: f64,
@@ -1201,7 +1337,11 @@ fn export_report(ctx: &OpContext, p: ReportParams) -> Result<ReportOutcome, Stri
         .or_else(|| Path::new(&p.octree_dir).file_name().map(|n| n.to_string_lossy().to_string()))
         .unwrap_or_else(|| "PointCloudLabeler plot".to_string());
     let project_name = p.project_name.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or(dataset_name);
-    let crs_label = meta["scannerType"].as_str().map(str::to_string);
+    // The coordinate system: the dataset's, else the project's.
+    let crs_label = report_crs_label(meta.get("crs").filter(|c| !c.is_null()), project_coordinate_system(Path::new(&p.octree_dir)).as_ref());
+    if !(p.halfcount_buffer.is_finite() && p.halfcount_buffer >= 0.0) {
+        return Err("halfcountBuffer must be zero or positive".into());
+    }
 
     let sink = ctx.progress.under("metrics");
     let metrics = run_tree_metrics(&sink, &p.octree_dir, p.crown_cell, p.bh_low, p.bh_high, p.dtm_cell)?;
@@ -1211,12 +1351,33 @@ fn export_report(ctx: &OpContext, p: ReportParams) -> Result<ReportOutcome, Stri
     let species = species_map(&p.octree_dir)?;
 
     let xy: Vec<[f64; 2]> = merged.iter().filter(|m| m.metric.x.is_finite() && m.metric.y.is_finite()).map(|m| [m.metric.x, m.metric.y]).collect();
-    let (plot_area, basis) = resolve_plot_area(p.plot_area_ha, &octree_read_plot(p.octree_dir.clone())?, &xy)?;
+    let plot_json = octree_read_plot(p.octree_dir.clone())?;
+    let (plot_area, basis) = resolve_plot_area(p.plot_area_ha, &plot_json, &xy)?;
+    // With the area taken from the boundary, the per-hectare figures
+    // count the trees in the plot the way the Plot boundary panel does.
+    let boundary = match (basis, parse_plot_boundary(&plot_json)) {
+        (AreaBasis::Boundary, Some(plot)) => Some(ReportBoundary { plot, edge: p.edge, halfcount_buffer: p.halfcount_buffer }),
+        _ => None,
+    };
+    let weights: Option<HashMap<i32, f64>> = boundary.as_ref().map(|b| {
+        let rows: Vec<TreeMetric> = merged.iter().map(|m| m.metric.clone()).collect();
+        compute_plot_stats(&rows, &b.plot, b.edge, b.halfcount_buffer, None)
+            .inside_rows
+            .into_iter()
+            .map(|r| (r.tree_id, r.weight))
+            .collect()
+    });
 
     let mut fallback_count = 0;
     let biomass = qsm.as_ref().filter(|q| !q.trees.is_empty()).map(|q| {
         let (per_tree, n_fallback) = compute_species_aware_biomass(&q.trees, &species, &key, base);
         fallback_count = n_fallback;
+        // With a boundary each tree counts at its inclusion weight, like
+        // the stems and basal area beside it; a tree outside counts 0.
+        let per_tree = match &weights {
+            Some(w) => per_tree.iter().map(|b| weight_tree_biomass(b, w.get(&b.tree_id).copied().unwrap_or(0.0))).collect(),
+            None => per_tree,
+        };
         let totals = compute_biomass_totals(&per_tree);
         let params = biomass_params_for_species(&key, base);
         let label = fallback_density_label(&key, &params);
@@ -1327,7 +1488,8 @@ fn export_report(ctx: &OpContext, p: ReportParams) -> Result<ReportOutcome, Stri
         description: p.description.as_deref().map(str::trim).filter(|s| !s.is_empty()),
         plot_area_ha: plot_area,
         plot_area_basis: basis,
-        crs_label: crs_label.as_deref(),
+        boundary: boundary.as_ref(),
+        crs_label: Some(&crs_label),
         metrics: &merged,
         qsm: qsm.as_ref(),
         density: density.as_ref(),
@@ -1416,6 +1578,7 @@ mod tests {
             description: None,
             plot_area_ha,
             plot_area_basis: AreaBasis::Boundary,
+            boundary: None,
             crs_label: None,
             metrics,
             qsm: None,
@@ -1453,8 +1616,10 @@ mod tests {
         let num = g(0.30) * 22.0 + g(0.28) * 21.0 + g(0.35) * 24.0;
         let den = g(0.30) + g(0.28) + g(0.35);
         assert!(close(s.lorey_mean_height, num / den, 10));
-        assert_eq!(s.top_n_count, 1);
-        assert!(close(s.dominant_height, 24.0, 12));
+        // 0.04 ha asks for the 4 thickest; 3 have a height.
+        assert_eq!((s.top_n_count, s.top_n_target), (3, 4));
+        assert!(close(s.dominant_height, (22.0 + 21.0 + 24.0) / 3.0, 12));
+        assert_eq!(s.per_ha_basis, PerHaBasis::All, "no boundary given: every tree");
         assert!(close(s.stems_per_ha, 4.0 / 0.04, 10));
         assert!(close(s.basal_area_per_ha, (g(0.30) + g(0.28) + g(0.35) + g(0.32)) / 0.04, 10));
         assert!(close(s.mean_crown_area, 12.0, 12));
@@ -1648,9 +1813,11 @@ mod tests {
         let m = plain(&with_gap());
         let mut inp = inputs(&m, 0.04);
         inp.description = Some("Evo, plot 1001 <test>");
-        inp.crs_label = Some("tls");
         let html = generate_report_html(&inp);
-        assert!(html.contains("forestry inventory report · 2026-01-06 · tls"));
+        assert!(html.contains("forestry inventory report · 2026-01-06 · coordinate system not set"));
+        inp.crs_label = Some("ETRS89 / TM35FIN (EPSG:3067)");
+        let html = generate_report_html(&inp);
+        assert!(html.contains("forestry inventory report · 2026-01-06 · coordinate system ETRS89 / TM35FIN (EPSG:3067)"));
         assert!(html.contains("Evo, plot 1001 &lt;test&gt;"));
         assert!(html.contains("0.040 ha (400 m²) — defined plot boundary"));
         assert!(html.contains(&format!("Generated by {PRODUCT_NAME} {APP_VERSION}.")));
@@ -1665,13 +1832,14 @@ mod tests {
         let mut inp = inputs(&m, 0.04);
         let html = generate_report_html(&inp);
         assert!(!html.contains("Field-data validation") && !html.contains("Tree growth"));
-        assert!(!html.contains("Greedy bipartite"));
+        assert!(!html.contains("Greedy bipartite") && !html.contains("Hungarian"));
         inp.field_validation = Some(ValidationSummary { n_matched: 42, bias_cm: 0.37, rmse_cm: 1.25, r2: 0.912 });
         inp.growth = Some(GrowthBlock { years: 5.0, n_matched: 40, mean_dbh_growth_cm_per_year: 0.42, mean_height_growth_m_per_year: 0.31, volume_change_m3: 1.5, harvested: 2, ingrowth: 3 });
         let html = generate_report_html(&inp);
         assert!(html.contains("<h2>Field-data validation</h2>") && html.contains("+0.37") && html.contains("1.25") && html.contains("0.912"));
         assert!(html.contains("<h2>Tree growth — 5.0-year interval</h2>") && html.contains("+1.50") && html.contains("2 harvested / fallen · 3 ingrowth"));
         assert!(html.contains("<b>Field validation</b>") && html.contains("<b>Tree growth</b>"));
+        assert!(html.contains("(Hungarian assignment)") && !html.contains("Greedy"));
         assert!(!html.contains("NaN"));
         inp.growth = Some(GrowthBlock { volume_change_m3: -0.25, ..inp.growth.unwrap() });
         assert!(generate_report_html(&inp).contains("-0.25"));
@@ -1683,6 +1851,76 @@ mod tests {
         assert!(html.contains("12345") && html.contains("37.3") && html.contains("-1.2") && html.contains("+0.5"));
         assert!(html.contains("Lague, D., Brodu, N."));
         assert!(!html.contains("NaN"));
+    }
+
+    /// The revenue prices stem wood only: a stumpage price per m³ is not
+    /// a price for the crown.
+    #[test]
+    fn revenue_prices_the_stem_volume_and_not_the_branches() {
+        let m = plain(&with_gap());
+        let q = qsm(vec![qsm_tree(1, 2.0, 0.0, 0.9, 3.0)]);
+        let mut inp = inputs(&m, 0.5);
+        inp.qsm = Some(&q);
+        let b = Bucking { unit_price: 10.0, currency: "€".into() };
+        inp.bucking = Some(&b);
+        let html = generate_report_html(&inp);
+        // 2 m³ ÷ 0.5 ha × 10 = 40 per ha; with the 3 m³ of branches it would be 100.
+        assert!(html.contains(r##"<div class="value">40 <span class="unit">€/ha</span></div>"##), "{html}");
+        assert!(html.contains("× 4.0 m³/ha stem volume (branches not priced)"));
+    }
+
+    /// With the area from the boundary, the per-hectare figures count the
+    /// trees in the plot at their edge-corrected weights, and say so.
+    #[test]
+    fn a_boundary_counts_the_trees_inside_it_with_the_edge_correction() {
+        // Trees at x = 3, 6, 9, 12 (tree(id) puts them at 3·id).
+        let m = plain(&with_gap());
+        let rect = PlotBoundary::Rectangular { min: [0.0, -5.0], max: [7.0, 5.0] };
+        let b = ReportBoundary { plot: rect, edge: EdgeCorrection::None, halfcount_buffer: 1.0 };
+        let mut inp = inputs(&m, 0.007);
+        inp.boundary = Some(&b);
+        let s = summarise(&inp);
+        assert!(close(s.stems_per_ha, 2.0 / 0.007, 8), "two trees inside");
+        assert!(close(s.basal_area_per_ha, (g(0.30) + g(0.28)) / 0.007, 8));
+        assert_eq!(s.per_ha_basis, PerHaBasis::Boundary { n_weighted: 2.0, n_out: 2, edge: "none (stem centre in or out)".into() });
+        // The dominant height is chosen among the trees inside.
+        assert!(close(s.dominant_height, 22.0, 12), "the thickest inside is tree 1");
+        let html = generate_report_html(&inp);
+        assert!(html.contains("trees inside the plot boundary, none (stem centre in or out) edge correction (Σ weight 2.0; 2 outside, not counted)"));
+        assert!(html.contains("standing inside the plot boundary"));
+        // A bbox area ignores the boundary even when one is handed in.
+        inp.plot_area_basis = AreaBasis::Bbox;
+        let s = summarise(&inp);
+        assert_eq!(s.per_ha_basis, PerHaBasis::All);
+        assert!(close(s.stems_per_ha, 4.0 / 0.007, 6));
+        assert!(generate_report_html(&inp).contains("every segmented tree ÷ the plot area, with no edge correction"));
+    }
+
+    #[test]
+    fn the_dominant_height_is_the_100_thickest_per_hectare_and_says_so() {
+        let m = plain(&with_gap());
+        let html = generate_report_html(&inputs(&m, 0.04));
+        assert!(html.contains("· 100 thickest/ha"));
+        assert!(html.contains("the mean height of the 100 thickest trees per hectare of plot area (here mean of 3 of 4 trees · 100 thickest/ha)"));
+        assert_eq!(top_height_note(0, 4), "no tree with a diameter and a height · 100 thickest/ha");
+        assert_eq!(top_height_note(4, 4), "mean of 4 trees · 100 thickest/ha");
+    }
+
+    /// The cover names the coordinate system: the dataset's, else the
+    /// project's, else "not set" (`reportCrsLabel`).
+    #[test]
+    fn the_cover_crs_is_the_datasets_else_the_projects() {
+        let j = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+        assert_eq!(report_crs_label(Some(&j(r#"{"epsg":3067,"label":"ETRS89 / TM35FIN"}"#)), None), "ETRS89 / TM35FIN (EPSG:3067)");
+        assert_eq!(report_crs_label(Some(&j(r#"{"epsg":3067,"label":"ETRS-TM35FIN (EPSG:3067)"}"#)), None), "ETRS-TM35FIN (EPSG:3067)");
+        assert_eq!(report_crs_label(Some(&j(r#"{"epsg":3067}"#)), None), "EPSG:3067");
+        assert_eq!(report_crs_label(Some(&j(r#"{"proj":"+proj=utm","label":"local grid"}"#)), None), "local grid");
+        let project = j(r#"{"epsg":3067,"name":"ETRS89 / TM35FIN","vertical":"N2000"}"#);
+        assert_eq!(report_crs_label(None, Some(&project)), "ETRS89 / TM35FIN (EPSG:3067) + N2000 — project");
+        assert_eq!(report_crs_label(Some(&j(r#"{"epsg":32635}"#)), Some(&project)), "EPSG:32635", "the dataset's own first");
+        assert_eq!(report_crs_label(None, Some(&j(r#"{"epsg":null,"name":"unknown"}"#))), "not set");
+        assert_eq!(report_crs_label(None, Some(&j(r#"{"epsg":3067,"name":"unknown"}"#))), "EPSG:3067 — project");
+        assert_eq!(report_crs_label(None, None), "not set");
     }
 
     #[test]

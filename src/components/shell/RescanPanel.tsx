@@ -138,6 +138,15 @@ function shadowFromSlices(slices: QsmSlice[]): { az: number; width: number } {
  *  inside the plot, not at infinity) and v is the unit shadow
  *  direction. Points are then merged within a fixed radius; each
  *  cluster's centroid becomes a candidate scan position. */
+/** A tree is shadowed when its coverage is strictly BELOW the threshold.
+ *  One test for the list, the arrows and the suggested positions, and the
+ *  slider says "<" to match: it said "≤" while every comparison here was
+ *  "<", so a tree sitting exactly on the threshold (9 of 12 sectors is
+ *  75 %, a slider stop) was left out against what the label promised. */
+export function isShadowed(confidence: number, threshold: number): boolean {
+  return confidence < threshold;
+}
+
 function clusterRescanSpots(
   trees: TreeViz[],
   plotDiagonal: number,
@@ -307,7 +316,7 @@ export default function RescanPanel() {
 
   // Shadowed trees + cluster rescan candidates.
   const shadowed = useMemo(
-    () => trees.filter(t => t.confidence < confThreshold),
+    () => trees.filter(t => isShadowed(t.confidence, confThreshold)),
     [trees, confThreshold],
   );
   const spots = useMemo(
@@ -391,7 +400,7 @@ export default function RescanPanel() {
     if (showArrows) {
       for (const t of trees) {
         if (!Number.isFinite(t.shadowAzimuth)) continue;
-        if (t.confidence >= confThreshold) continue;
+        if (!isShadowed(t.confidence, confThreshold)) continue;
         const [px, py] = toPx(t.x, t.y);
         // Length scales with how wide the shadow is — wider gap, longer
         // arrow. Clamped so very wide gaps don't overdraw the plot.
@@ -655,7 +664,8 @@ export default function RescanPanel() {
           {/* Threshold + cluster controls */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}>Shadow ≤</label>
+              <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}
+                title="Trees whose stem coverage is below this count as shadowed">Shadow &lt;</label>
               <input
                 type="range" min={0.30} max={0.95} step={0.05}
                 value={confThreshold}

@@ -122,7 +122,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let (tiles, bytes) = phase23_build_write_with(
-                source(), bbox, scale, offset, 1.0, 10, stride, &dir, &|_, _| {}, budget,
+                source(), bbox, scale, offset, 1.0, 10, stride, &dir, &|_, _| {}, budget, None,
             ).unwrap();
             let out = (
                 std::fs::read(dir.join("octree.bin")).unwrap(),

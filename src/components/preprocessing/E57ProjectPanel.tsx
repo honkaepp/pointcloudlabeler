@@ -58,7 +58,7 @@ export default function E57ProjectPanel({ projects, onChange, onStatus }: Props)
           <div className="flex-1 min-w-0">
             <div className="text-[12.5px]" style={{ color: 'var(--text)' }}>E57 files</div>
             <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>
-              ASTM E2807 — FARO Focus / Orbis, Leica BLK360 / RTC360 / Cyclone, Trimble X7 / X9, NavVis VLX, Emesent Hovermap, XGRIDS Lixel, GreenValley LiDAR360.
+              ASTM E2807, the open exchange format: an E57 written by any terrestrial or mobile scanner, or by the software that registers its scans.
             </div>
           </div>
           <button

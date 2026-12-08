@@ -16,6 +16,8 @@ import { plotAreaHa, parsePlotBoundary } from '../utils/plotBoundary';
 import type { PlotBoundary } from '../components/shell/OctreeShellContext';
 import { loadTreeMetrics } from '../metrics/loadMetrics';
 import { DEFAULT_METRIC_PARAMS } from '../metrics/params';
+import { computePlotStats, topHeight, DOMINANT_HEIGHT_BASIS } from '../metrics/plotStats';
+import { useEdgeSetting, edgeCorrectionLabel } from '../metrics/edgeCorrection';
 
 interface Desktop {
   octreeTreeMetrics?: (dir: string, params: { crownCell: number; bhLow: number; bhHigh: number; dtmCell: number }) => Promise<TreeMetric[]>;
@@ -24,6 +26,23 @@ interface Desktop {
   // has no OctreeShellContext to read the boundary from and goes straight
   // to the same on-disk file the Editor's panels now agree on.
   octreeReadPlot?: (dir: string) => Promise<string>;
+  // Per-tree species (species.json), as Tree review writes it — read
+  // only, for the tree map's species colouring.
+  octreeReadSpecies?: (dir: string) => Promise<string>;
+}
+
+/** species.json → tree id → species key. A missing or corrupt file is
+ *  "no species assigned", the state a new dataset starts in. */
+export function parseSpeciesJson(raw: string): Map<number, string> {
+  const m = new Map<number, string>();
+  let obj: unknown;
+  try { obj = JSON.parse(raw); } catch { return m; }
+  if (!obj || typeof obj !== 'object') return m;
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    const id = parseInt(k, 10);
+    if (Number.isFinite(id) && typeof v === 'string' && v) m.set(id, v);
+  }
+  return m;
 }
 
 export default function InventoryModule() {
@@ -36,6 +55,9 @@ export default function InventoryModule() {
   const [dir, setDir] = useState<string | null>(null);
   const [rows, setRows] = useState<TreeMetric[] | null>(null);
   const [plotBoundary, setPlotBoundary] = useState<PlotBoundary | null>(null);
+  const [speciesByTree, setSpeciesByTree] = useState<Map<number, string>>(new Map());
+  // How boundary trees are counted — the Plot boundary panel's setting.
+  const edgeSetting = useEdgeSetting();
   const [running, setRunning] = useState(false);
   const [pct, setPct] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +108,20 @@ export default function InventoryModule() {
     return () => { cancelled = true; };
   }, [dir, desktop]);
 
+  // The species each tree was given in Tree review, for the tree map. Read
+  // again with every Analyze too, since Tree review may have changed them
+  // while this tab stayed mounted behind its tab.
+  const loadSpecies = useCallback(async (d: string | null): Promise<Map<number, string>> => {
+    if (!d || !desktop?.octreeReadSpecies) return new Map();
+    try { return parseSpeciesJson(await desktop.octreeReadSpecies(d)); } catch { return new Map(); }
+  }, [desktop]);
+  useEffect(() => {
+    setSpeciesByTree(new Map());
+    let cancelled = false;
+    void loadSpecies(dir).then(m => { if (!cancelled) setSpeciesByTree(m); });
+    return () => { cancelled = true; };
+  }, [dir, loadSpecies]);
+
   const analyze = useCallback(async () => {
     if (!desktop?.octreeTreeMetrics || !dir) return;
     setRunning(true); setPct(0); setError(null);
@@ -95,6 +131,7 @@ export default function InventoryModule() {
       // force — the Analyse button is the user asking for a fresh pass.
       const res = await loadTreeMetrics(desktop, dir, DEFAULT_METRIC_PARAMS, { force: true });
       setRows(res);
+      setSpeciesByTree(await loadSpecies(dir));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setRows(null);
@@ -102,18 +139,17 @@ export default function InventoryModule() {
       unlisten?.();
       setRunning(false); setPct(0);
     }
-  }, [desktop, dir]);
+  }, [desktop, dir, loadSpecies]);
 
   // Derived inventory statistics.
   const inv = useMemo(() => {
     if (!rows || rows.length === 0) return null;
     const n = rows.length;
-    const heights = rows.map(t => t.height).filter(Number.isFinite).sort((a, b) => b - a);
+    // A height of 0 is a tree with no ground beneath it — unmeasured,
+    // not short — and is left out like everywhere else.
+    const heights = rows.map(t => t.height).filter(h => Number.isFinite(h) && h > 0);
     const dbhsCm = rows.filter(t => Number.isFinite(t.dbh)).map(t => t.dbh * 100);
     const meanHeight = heights.length ? heights.reduce((a, b) => a + b, 0) / heights.length : NaN;
-    // Dominant height = mean of the tallest 20 %.
-    const topN = Math.max(1, Math.round(heights.length * 0.2));
-    const domHeight = heights.length ? heights.slice(0, topN).reduce((a, b) => a + b, 0) / topN : NaN;
     const meanDbh = dbhsCm.length ? dbhsCm.reduce((a, b) => a + b, 0) / dbhsCm.length : NaN;
     const totalBasal = rows.reduce((a, t) => a + (Number.isFinite(t.basalArea) ? t.basalArea : 0), 0);
     // Stand area: the defined plot boundary (a real measurement — same
@@ -126,18 +162,30 @@ export default function InventoryModule() {
     const areaM2 = entry ? Math.max(1e-6, (entry.bboxMax[0] - entry.bboxMin[0]) * (entry.bboxMax[1] - entry.bboxMin[1])) : NaN;
     const bboxHa = areaM2 / 10000;
     const ha = boundaryHa ?? bboxHa;
+    // With a boundary, stems and basal area per hectare are the Plot
+    // boundary panel's: the trees inside it, each at its edge-corrected
+    // weight. Every tree in the dataset used to be divided by the
+    // boundary's area, so a cloud reaching past the plot inflated both.
+    const plot = plotBoundary
+      ? computePlotStats(rows, plotBoundary, edgeSetting.method, edgeSetting.halfcountBuffer, null)
+      : null;
+    // Dominant height: the 100 thickest trees per hectare, over the
+    // same area (plotStats topHeight — the one definition).
+    const dominant = topHeight(rows, ha, plotBoundary);
     return {
       n,
-      meanHeight, domHeight, meanDbh,
+      meanHeight, meanDbh,
+      domHeight: dominant.value, domCount: dominant.count,
       totalBasal,
-      stemsPerHa: Number.isFinite(ha) ? n / ha : NaN,
-      basalPerHa: Number.isFinite(ha) ? totalBasal / ha : NaN,
+      stemsPerHa: plot ? plot.stemsPerHa : Number.isFinite(ha) ? n / ha : NaN,
+      basalPerHa: plot ? plot.basalAreaPerHa : Number.isFinite(ha) ? totalBasal / ha : NaN,
       ha,
       areaBasis: (boundaryHa != null ? 'boundary' : 'bbox') as 'boundary' | 'bbox',
+      nOutside: plot ? plot.nOut : 0,
       heights, dbhsCm,
       withDbh: dbhsCm.length,
     };
-  }, [rows, entry, plotBoundary]);
+  }, [rows, entry, plotBoundary, edgeSetting]);
 
   // Paired DBH (cm) × height (m) for the allometry scatter.
   const pairs = useMemo(() => {
@@ -153,10 +201,10 @@ export default function InventoryModule() {
       treeId: t.treeId,
       baseX: t.x, baseY: t.y,
       dbh: Number.isFinite(t.dbh) ? t.dbh * 100 : null,
-      species: null,
+      species: speciesByTree.get(t.treeId) ?? null,
       height: Number.isFinite(t.height) ? t.height : null,
     }));
-  }, [rows]);
+  }, [rows, speciesByTree]);
 
   if (!project) {
     return (
@@ -234,8 +282,8 @@ export default function InventoryModule() {
           )}
           <div className="mono text-[8.5px] mt-auto pt-2" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
             {inv?.areaBasis === 'boundary'
-              ? "Per-hectare figures use the defined plot boundary (set in the Editor's Plot Boundary panel) as stand area."
-              : "Per-hectare figures use the dataset's horizontal bounding box as stand area — a rough estimate for irregular plots. Define a plot boundary in the Editor for a measured figure."}
+              ? `Per-hectare figures use the defined plot boundary (set in the Editor's Plot Boundary panel) as stand area, and count the trees inside it with the ${edgeCorrectionLabel(edgeSetting)} edge correction${inv.nOutside > 0 ? ` — ${inv.nOutside} outside it not counted` : ''}.`
+              : "Per-hectare figures use the dataset's horizontal bounding box as stand area and count every tree — a rough estimate for irregular plots. Define a plot boundary in the Editor for a measured figure."}
           </div>
         </aside>
 
@@ -252,7 +300,7 @@ export default function InventoryModule() {
                 <Stat label="Trees" value={inv.n.toLocaleString()} />
                 <Stat label="Stems/ha" value={fmt(inv.stemsPerHa, 0)} sub={inv.areaBasis === 'boundary' ? 'plot boundary' : 'bbox est.'} />
                 <Stat label="Mean height" value={fmt(inv.meanHeight, 1)} unit="m" />
-                <Stat label="Dominant H" value={fmt(inv.domHeight, 1)} unit="m" sub="top 20%" />
+                <Stat label="Dominant height" value={fmt(inv.domHeight, 1)} unit="m" sub={`${DOMINANT_HEIGHT_BASIS} · ${inv.domCount} trees`} />
                 <Stat label="Mean DBH" value={fmt(inv.meanDbh, 1)} unit="cm" sub={`${inv.withDbh}/${inv.n} fit`} />
                 <Stat label="Basal/ha" value={fmt(inv.basalPerHa, 1)} unit="m²" sub={`Σ ${fmt(inv.totalBasal, 1)} m² · ${inv.areaBasis === 'boundary' ? 'boundary' : 'bbox'}`} />
               </div>

@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
+import { useKeyLayer, KEY_LAYER } from '../../state/keyLayers';
 import { Btn, Check, Labeled, LinkBtn, Note, Section } from './panelUi';
 import { saveCsvFile } from '../../io/saveDownload';
 import {
@@ -30,12 +31,13 @@ export default function HeightPanel() {
     setWorldPicker(s.picking ? () => pick : null);
     return () => setWorldPicker(null);
   }, [s.picking, pick, setWorldPicker]);
-  useEffect(() => {
-    if (!s.picking) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setHeightState({ picking: null }); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [s.picking]);
+  // Esc stops picking, and only that: a gesture layer (state/keyLayers.ts)
+  // so the editor's Esc does not also clear the selection.
+  useKeyLayer(!!s.picking, (chord) => {
+    if (chord !== 'Escape') return false;
+    setHeightState({ picking: null });
+    return true;
+  }, KEY_LAYER.gesture);
 
   const r = s.a && s.b ? heightReading(s.a, s.b) : null;
   const [note, setNote] = useState('');

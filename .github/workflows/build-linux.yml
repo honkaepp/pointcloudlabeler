@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: System packages (WebKitGTK, GTK and the bundlers' tools)
         run: |
@@ -44,9 +44,9 @@ jobs:
             librsvg2-dev libssl-dev libxdo-dev
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Set up Rust
@@ -64,7 +64,7 @@ jobs:
         run: npm run tauri:build:linux
 
       - name: Upload packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: PointCloudLabeler-linux-packages
           path: |

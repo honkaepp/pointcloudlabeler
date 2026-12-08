@@ -25,8 +25,8 @@ use serde_json::Value;
 use super::{non_empty, OpContext, OpDef};
 use crate::commands::octree::{
     octree_dataset_fingerprint, octree_list, octree_realign_to_source, octree_remove_dataset, octree_set_crs,
-    run_convert, run_filter_outliers, run_import_pointfile, run_voxel_downsample_with, CleanResult, OctreeImportResult,
-    OctreeListEntry, RealignResult, HARD_MAX_DEPTH,
+    import_target, run_convert_stoppable, run_filter_outliers, run_import_pointfile_stoppable, run_voxel_downsample_with,
+    CleanResult, IfExists, OctreeImportResult, OctreeListEntry, RealignResult, HARD_MAX_DEPTH, IMPORT_STAGE,
 };
 use crate::commands::pointfile::{probe, PointFileKind, PointFileMapping, PointFileProbe};
 use crate::commands::project::{
@@ -317,6 +317,9 @@ pub struct ImportParams {
     /// Add the two deadwood columns even when no source dimension fills them.
     #[serde(default)]
     pub include_deadwood: bool,
+    /// When the dataset directory is already taken: "refuse" (the default — nothing is written, and the error says so), "keep" (keep both: the new dataset goes to `<dir>_2`, `<dir>_3`, …) or "replace" (the dataset there is rebuilt, and its edits, review marks, species and branches are lost).
+    #[serde(default)]
+    pub if_exists: Option<String>,
     /// A text (.txt/.xyz/.csv/.asc/.pts), PLY or E57 file: which of its columns fills which field — x, y, z, intensity, red, green, blue, classification, gpsTime, treeId, semantic, returnNumber, numberOfReturns, pointSourceId, scanAngle, userData, nir, standingDeadwood, layingDeadwood, and `extras`, the columns carried under their own names. Column names as `dataset.probe` lists them; omitted, the probe's guess by name. Ignored for LAS/LAZ.
     #[serde(default)]
     pub mapping: Option<PointFileMapping>,
@@ -368,9 +371,13 @@ fn dataset_import(ctx: &OpContext, p: ImportParams) -> Result<ImportOutcome, Str
             Path::new(&folder).join("octrees").join(safe).to_string_lossy().into_owned()
         }
     };
+    // Never over a dataset that is there unless told: see import_target.
+    let (out_dir, name) = import_target(&out_dir, &name, IfExists::parse(p.if_exists.as_deref())?)?;
+    // `run cancel --stage import` stops it, the partial dataset removed.
+    let cancel = crate::commands::cancel::token(IMPORT_STAGE);
     let staged = ctx.progress.staged();
     if PointFileKind::of_path(&p.src_path).is_some() {
-        let result = run_import_pointfile(
+        let result = run_import_pointfile_stoppable(
             &staged,
             &p.src_path,
             &out_dir,
@@ -380,10 +387,11 @@ fn dataset_import(ctx: &OpContext, p: ImportParams) -> Result<ImportOutcome, Str
             p.max_depth.min(HARD_MAX_DEPTH),
             p.mapping.as_ref(),
             p.include_deadwood,
+            &cancel,
         )?;
         return Ok(ImportOutcome { name, result });
     }
-    let result = run_convert(
+    let result = run_convert_stoppable(
         &staged,
         &p.src_path,
         &out_dir,
@@ -397,6 +405,7 @@ fn dataset_import(ctx: &OpContext, p: ImportParams) -> Result<ImportOutcome, Str
         p.laying_deadwood_extra_name.as_deref().unwrap_or(""),
         &p.extra_names,
         p.include_deadwood,
+        &cancel,
     )?;
     Ok(ImportOutcome { name, result })
 }

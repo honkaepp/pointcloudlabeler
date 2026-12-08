@@ -10,14 +10,15 @@
 // edits either cloud.
 //
 // The two epochs must be tree-segmented (tree_id), have the Terrain / DTM
-// computed, and be co-registered — align them with the Co-registration
-// tool first, or the stems won't match across years.
+// computed, and be co-registered — align them with the Cloud registration
+// and Fine registration panels first, or the stems won't match across years.
 //
 // Volume is a form-factor estimate (basal area × height × f), NOT a QSM
 // volume — honest and stand-consistent, but coarser than a cylinder model.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useOctreeShell } from './OctreeShellContext';
+import { useOctreeShell, type GrowthSummary } from './OctreeShellContext';
+import { panelScope, usePanelRef, usePanelState } from './panelSession';
 import type { TreeMetric } from '../../persistence/octreeReader';
 import { DEFAULT_METRIC_PARAMS } from '../../metrics/params';
 import { loadTreeMetrics } from '../../metrics/loadMetrics';
@@ -40,6 +41,19 @@ const METRICS_PARAMS = DEFAULT_METRIC_PARAMS;
 // The growth arithmetic lives in metrics/growth.ts so it can be tested
 // on trees whose increment is known; this file is the UI around it.
 
+/** The growth summary the Report panel prints, from the panel's own. */
+function reportSummary(summary: ReturnType<typeof summarise>, years: number): GrowthSummary {
+  return {
+    years,
+    nMatched: summary.n,
+    meanDbhGrowthCmPerYear: years > 0 ? (summary.meanDdbh * 100) / years : 0,
+    meanHeightGrowthMPerYear: years > 0 ? summary.meanDh / years : 0,
+    volumeChangeM3: summary.sumDv,
+    harvested: summary.harvestedCount,
+    ingrowth: summary.ingrowthCount,
+  };
+}
+
 // --- Panel --------------------------------------------------------------
 
 export default function TreeGrowthPanel() {
@@ -48,20 +62,27 @@ export default function TreeGrowthPanel() {
   const canRun = !!api && !!octree && !!desktop?.octreeTreeMetrics;
   const candidates = octreeList.filter(e => e.dir !== octree?.dir);
 
-  const [referenceDir, setReferenceDir] = useState('');
-  const [years, setYears] = useState(5);
-  const [searchRadius, setSearchRadius] = useState(1.5);
-  const [formFactor, setFormFactor] = useState(0.50);
+  // The comparison — and the settings its figures are read with — outlive
+  // the panel: closing it and opening it again on the same dataset shows
+  // it as it was, and a measurement that ends while the panel is closed
+  // lands here all the same (see panelSession.ts). The interval and the
+  // form factor are kept with it because the summary handed to the
+  // Report is recomputed from them.
+  const kept = panelScope('growth', octree?.dir);
+  const [referenceDir, setReferenceDir] = usePanelState(kept, 'referenceDir', '');
+  const [years, setYears] = usePanelState(kept, 'years', 5);
+  const [searchRadius, setSearchRadius] = usePanelState(kept, 'searchRadius', 1.5);
+  const [formFactor, setFormFactor] = usePanelState(kept, 'formFactor', 0.50);
 
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<GrowthResult | null>(null);
+  const [busy, setBusy] = usePanelState(kept, 'busy', false);
+  const [error, setError] = usePanelState<string | null>(kept, 'error', null);
+  const [result, setResult] = usePanelState<GrowthResult | null>(kept, 'result', null);
   // Each epoch's measurement is a pass over its whole cloud, reported
   // on the "metrics" channel; the two are taken one after the other so
   // the bar means one thing at a time, and a Stop reaches the one that
   // is running.
   const [pct, setPct] = useState(0);
-  const [stage, setStage] = useState<string | null>(null);
+  const [stage, setStage] = usePanelState<string | null>(kept, 'stage', null);
   const [stopping, setStopping] = useState(false);
 
   useEffect(() => {
@@ -79,7 +100,7 @@ export default function TreeGrowthPanel() {
 
   // Raw per-epoch metrics kept so the match radius re-pairs instantly
   // without recomputing metrics (only the pairing depends on the radius).
-  const metricsRef = useRef<{ ref: TreeMetric[]; now: TreeMetric[] } | null>(null);
+  const metricsRef = usePanelRef<{ ref: TreeMetric[]; now: TreeMetric[] } | null>(kept, 'metrics', null);
 
   const compute = useCallback(async () => {
     if (!desktop?.octreeTreeMetrics || !octree?.dir || !referenceDir) return;
@@ -93,13 +114,19 @@ export default function TreeGrowthPanel() {
       setStage(`Measuring ${refName}`);
       const refMetrics = await loadTreeMetrics(desktop, referenceDir, METRICS_PARAMS);
       metricsRef.current = { ref: refMetrics, now: nowMetrics };
+      // The Report hears of it from the effect below, which runs only
+      // while the panel shows this dataset: a run that ends after the
+      // panel closed is handed over when the panel is opened on this
+      // dataset again — never while another dataset is open, whose
+      // Report it is not.
       setResult(matchTrees(refMetrics, nowMetrics, searchRadius));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false); setStage(null); setStopping(false); setPct(0);
     }
-  }, [desktop, octree?.dir, octree?.meta.name, octreeList, referenceDir, searchRadius, api]);
+  }, [desktop, octree?.dir, octree?.meta.name, octreeList, referenceDir, searchRadius, api,
+    metricsRef, setBusy, setError, setResult, setStage]);
 
   const cancel = useCallback(async () => {
     if (!desktop?.octreeCancel) return;
@@ -113,13 +140,13 @@ export default function TreeGrowthPanel() {
     setResult(null); setError(null);
     metricsRef.current = null;
     setGrowthSummary(null);
-  }, [setGrowthSummary]);
+  }, [setResult, setError, metricsRef, setGrowthSummary]);
 
   const onRadius = useCallback((r: number) => {
     setSearchRadius(r);
     const src = metricsRef.current;
     if (src) setResult(matchTrees(src.ref, src.now, r));
-  }, []);
+  }, [metricsRef, setSearchRadius, setResult]);
 
   const summary = useMemo(() => result ? summarise(result, formFactor) : null, [result, formFactor]);
 
@@ -135,15 +162,7 @@ export default function TreeGrowthPanel() {
   // panel is currently showing rather than freezing it at compute time.
   useEffect(() => {
     if (!summary) return;
-    setGrowthSummary({
-      years,
-      nMatched: summary.n,
-      meanDbhGrowthCmPerYear: years > 0 ? (summary.meanDdbh * 100) / years : 0,
-      meanHeightGrowthMPerYear: years > 0 ? summary.meanDh / years : 0,
-      volumeChangeM3: summary.sumDv,
-      harvested: summary.harvestedCount,
-      ingrowth: summary.ingrowthCount,
-    });
+    setGrowthSummary(reportSummary(summary, years));
   }, [summary, years, setGrowthSummary]);
 
   const sortedMatches = useMemo(() => {

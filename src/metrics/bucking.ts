@@ -186,12 +186,42 @@ export function sanitizeLengths(lengths: number[]): number[] {
   return lengths.filter(l => Number.isFinite(l) && l > 0).sort((a, b) => a - b);
 }
 
+/** A Stem taper panel profile as taper points: each fitted section's
+ *  diameter at its height above the ground, ascending. The panel's
+ *  sections are reported at their MID height already (TaperSection.hag),
+ *  so — unlike a QSM slice, whose `hag` is its lower edge — nothing is
+ *  added. Sections without a usable diameter are left out. */
+export function sectionTaperPoints(sections: ReadonlyArray<{ hag: number; diameter: number }>): TaperPoint[] {
+  return sections
+    .filter(s => Number.isFinite(s.hag) && Number.isFinite(s.diameter) && s.diameter > 0)
+    .map(s => ({ h: s.hag, d: s.diameter }))
+    .sort((a, b) => a.h - b.h);
+}
+
+/** What bucking one measured taper gives, before it is tied to a tree. */
+export type TaperBucking = Omit<BuckingResult, 'treeId' | 'height' | 'qsmStemVolume'>;
+
 export function buckTree(
   t: TreeQsm,
   stumpHeight: number,
   assortments: Assortment[],
 ): BuckingResult {
-  const pts = taperPoints(t);
+  return {
+    treeId: t.treeId,
+    height: t.height,
+    ...buckTaper(taperPoints(t), stumpHeight, assortments),
+    qsmStemVolume: t.stemVolume,
+  };
+}
+
+/** Buck one measured taper — a QSM's slices (buckTree) or a stem clicked
+ *  in the Stem taper panel (sectionTaperPoints) — with the same rules,
+ *  so the two panels cut the same stem into the same logs. */
+export function buckTaper(
+  pts: TaperPoint[],
+  stumpHeight: number,
+  assortments: Assortment[],
+): TaperBucking {
   const measuredTop = pts.length > 0 ? pts[pts.length - 1].h : 0;
   const stump = Math.max(0, Number.isFinite(stumpHeight) ? stumpHeight : 0);
   const logs: Log[] = [];
@@ -256,14 +286,11 @@ export function buckTree(
   const totalRevenue = logs.reduce((a, l) => a + l.revenue, 0);
 
   return {
-    treeId: t.treeId,
-    height: t.height,
     measuredTop,
     logs, perClass, revenuePerClass,
     loggedVolume, stumpVolume, residueVolume,
     wasteVolume: stumpVolume + residueVolume,
     taperVolume: stumpVolume + loggedVolume + residueVolume,
-    qsmStemVolume: t.stemVolume,
     totalRevenue,
   };
 }

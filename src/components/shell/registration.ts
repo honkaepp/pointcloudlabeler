@@ -70,3 +70,21 @@ export function alignStageLabel(pct: number): string {
   if (pct < 0.9) return 'Voting for the shift';
   return 'Refining tree by tree';
 }
+
+/** The stored measurement as the transfer and the Compare take it: the
+ *  transform from the reference's skeletons onto the target's trees.
+ *  Only when it was measured from `baselineDir`, the reference whose
+ *  skeletons the transfer uses: a measurement from another reference is
+ *  in that reference's skeleton frame and would move these skeletons by
+ *  somebody else's offset. After Apply its dx / dy are what remains
+ *  (about zero) and its rotation is still in it. */
+export function storedAlignmentFor(
+  a: { baselineDir: string; dx: number; dy: number; theta: number; cx: number; cy: number } | null | undefined,
+  baselineDir: string,
+  same: (x: string, y: string) => boolean,
+): { dx: number; dy: number; theta: number; cx: number; cy: number } | null {
+  if (!a || !baselineDir || !same(a.baselineDir, baselineDir)) return null;
+  const vals = [a.dx, a.dy, a.theta, a.cx, a.cy];
+  if (!vals.every(Number.isFinite)) return null;
+  return { dx: a.dx, dy: a.dy, theta: a.theta, cx: a.cx, cy: a.cy };
+}

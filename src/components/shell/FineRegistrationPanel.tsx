@@ -21,6 +21,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
+import { panelScope, usePanelState } from './panelSession';
 import { onOctreeProgress } from '../../persistence/octreeStore';
 import { cancelStage, canCancel } from '../../ui/cancelStage';
 import { sameDir, findDir } from '../../persistence/datasetDirs';
@@ -53,8 +54,13 @@ export default function FineRegistrationPanel() {
   const { octree, octreeList, api, dirty, refreshDatasets, setRegistrationError } = useOctreeShell();
   const desktop = (window as unknown as { desktop?: Desktop }).desktop;
 
-  const [referenceDir, setReferenceDir] = useState('');
-  const [movingDir, setMovingDir] = useState('');
+  // The measurement outlives the panel, with the two clouds it is of and
+  // the copy's name: closing the panel and opening it again on the same
+  // dataset shows it, ready to apply, and a run that ends while the panel
+  // is closed lands here all the same (see panelSession.ts).
+  const kept = panelScope('finereg', octree?.dir);
+  const [referenceDir, setReferenceDir] = usePanelState(kept, 'referenceDir', '');
+  const [movingDir, setMovingDir] = usePanelState(kept, 'movingDir', '');
   const [init, setInit] = useState<RegisterInitMode>(FINE_REG_DEFAULTS.init);
   const [dx, setDx] = useState('0');
   const [dy, setDy] = useState('0');
@@ -75,15 +81,15 @@ export default function FineRegistrationPanel() {
   const [floorMm, setFloorMm] = useState(String(FINE_REG_DEFAULTS.kernelFloorMm));
   const [maxPoints, setMaxPoints] = useState(String(FINE_REG_DEFAULTS.maxPoints));
   const [advanced, setAdvanced] = useState(false);
-  const [copyName, setCopyName] = useState('');
+  const [copyName, setCopyName] = usePanelState(kept, 'copyName', '');
 
-  const [busy, setBusy] = useState<Busy>(null);
+  const [busy, setBusy] = usePanelState<Busy>(kept, 'busy', null);
   const [pct, setPct] = useState(0);
   const [stopping, setStopping] = useState(false);
   const [orphanRun, setOrphanRun] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const [result, setResult] = useState<FineRegistrationReport | null>(null);
+  const [error, setError] = usePanelState<string | null>(kept, 'error', null);
+  const [note, setNote] = usePanelState<string | null>(kept, 'note', null);
+  const [result, setResult] = usePanelState<FineRegistrationReport | null>(kept, 'result', null);
 
   // The moving cloud defaults to the open one — it is the one being
   // worked on — and the reference to the first other dataset.
@@ -176,7 +182,8 @@ export default function FineRegistrationPanel() {
       setBusy(null); setStopping(false); setPct(0);
     }
   }, [desktop, referenceDir, movingDir, init, dx, dy, dz, yaw, searchRadius, yawRange, featureVoxel, method, kernel, dof, voxelCm, levels,
-    maxCorr, maxIters, normalK, maxAngle, floorMm, maxPoints, saveOpenIfNeeded, copyName, movingName, setRegistrationError]);
+    maxCorr, maxIters, normalK, maxAngle, floorMm, maxPoints, saveOpenIfNeeded, copyName, movingName, setRegistrationError,
+    setBusy, setError, setNote, setResult, setCopyName]);
 
   // ---- Apply -------------------------------------------------------
   const apply = useCallback(async () => {
@@ -207,7 +214,7 @@ export default function FineRegistrationPanel() {
     } finally {
       setBusy(null); setStopping(false); setPct(0);
     }
-  }, [desktop, result, movingDir, copyName, movingIsOpen, saveOpenIfNeeded, refreshDatasets]);
+  }, [desktop, result, movingDir, copyName, movingIsOpen, saveOpenIfNeeded, refreshDatasets, setBusy, setError, setNote]);
 
   /** Everything this panel produced, gone: the measurement and its
    *  note. It never wrote into a cloud; a copy it wrote is a dataset in
@@ -215,7 +222,7 @@ export default function FineRegistrationPanel() {
   const clearAll = useCallback(() => {
     setResult(null); setError(null); setNote(null);
     setRegistrationError(null);
-  }, [setRegistrationError]);
+  }, [setRegistrationError, setResult, setError, setNote]);
 
   // ---- Derived display ---------------------------------------------
   const edge = useMemo(() => {
@@ -225,7 +232,11 @@ export default function FineRegistrationPanel() {
   const verdict = result ? constraintVerdict(result.report.condition, result.report.weakest) : null;
   const worth = !!result && !!movingEntry && isWorthApplying(result, movingEntry.bboxMin, movingEntry.bboxMax);
   const canMeasure = !!desktop?.octreeRegister && !!referenceDir && !!movingDir && !sameDir(referenceDir, movingDir) && !busy && !orphanRun;
-  const canApply = !!desktop?.octreeTransformDataset && !!result && !busy && worth;
+  // A kept measurement is of the two clouds it was taken on. With either
+  // pick changed since, its matrix belongs to another pair: shown, but
+  // never written through.
+  const resultFitsPicks = !!result && sameDir(result.referenceDir, referenceDir) && sameDir(result.movingDir, movingDir);
+  const canApply = !!desktop?.octreeTransformDataset && !!result && !busy && worth && resultFitsPicks;
   const bars = result ? histogramBars(result.report.histBins) : [];
 
   const select = (value: string, onChange: (v: string) => void, entries: typeof octreeList, empty: string) => (
@@ -449,7 +460,7 @@ export default function FineRegistrationPanel() {
         <div className="flex gap-1.5">
           <button className="btn !h-7 mono text-[11px] justify-center flex-1" disabled={!canApply} onClick={() => void apply()}
             title="Every point through the transform onto a fresh millimetre grid; deleted points gone, tree ids, labels and deadwood overrides baked in, every extra column kept, the CRS carried, species and review copied; the transform and the fit's figures recorded under `registration` in the copy's metadata.">
-            {busy === 'apply' ? `Writing… ${Math.round(pct * 100)} %` : result ? (worth ? `Write ${movingName} moved onto ${result.referenceName}` : 'Nothing to move — under half a millimetre') : 'Write the moved copy — measure first'}
+            {busy === 'apply' ? `Writing… ${Math.round(pct * 100)} %` : result ? (!resultFitsPicks ? `Measured ${result.movingName} onto ${result.referenceName} — measure this pair first` : worth ? `Write ${movingName} moved onto ${result.referenceName}` : 'Nothing to move — under half a millimetre') : 'Write the moved copy — measure first'}
           </button>
           <button className="btn !h-7 mono text-[11px] justify-center" disabled={!result || !!busy} onClick={clearAll} title="Drop the measurement.">Clear</button>
         </div>

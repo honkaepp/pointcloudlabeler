@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
+import { panelScope, usePanelState } from './panelSession';
 import { csvNum, csvBlob } from '../../io/csv';
 import { saveCsvFile } from '../../io/saveDownload';
 
@@ -61,8 +62,11 @@ export default function CaliperPanel() {
   const [slabHalfCm, setSlabHalfCm] = useState(5);   // slab half-height (cm)
   const [searchCm, setSearchCm] = useState(50);      // horizontal radius (cm)
   const [picking, setPicking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [measurements, setMeasurements] = useState<Measurement[]>([]);
+  // The readings outlive the panel: closing it and opening it again on
+  // the same dataset shows them again (see panelSession.ts).
+  const kept = panelScope('caliper', octree?.dir);
+  const [error, setError] = usePanelState<string | null>(kept, 'error', null);
+  const [measurements, setMeasurements] = usePanelState<Measurement[]>(kept, 'measurements', []);
   const [busy, setBusy] = useState(false);
 
   // Take a measurement at the given world XYZ — wired both to the
@@ -230,6 +234,16 @@ function MeasurementRow({ m, onRemove, onReFit }: { m: Measurement; onRemove: ()
         coverage <span style={{ color: coverageColor }}>{(m.coverage * 100).toFixed(0)} %</span>
         <span style={{ color: 'var(--text-dim)' }}> · </span>
         n = {m.pointCount.toLocaleString()}
+        <span style={{ color: 'var(--text-dim)' }}> · </span>
+        {/* The strays dropped before the fit — the CSV's n_rejected. A
+            count near or above n means the click caught more than the
+            stem (a twig, a neighbour): narrow the radius and re-fit. */}
+        <span
+          style={{ color: m.rejectedCount > 0 && m.rejectedCount >= m.pointCount * 0.5 ? '#e6c068' : undefined }}
+          title="Points dropped as strays before the fit (n_rejected in the CSV): a twig, a leaf or a neighbouring stem inside the search radius"
+        >
+          rejected {m.rejectedCount.toLocaleString()}
+        </span>
       </div>
     </div>
   );

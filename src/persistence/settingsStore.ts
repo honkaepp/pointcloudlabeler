@@ -50,6 +50,16 @@ const PERSISTED_KEYS = new Set<string>([
   // Metrics module and the Report panel both read it, and a mismatch
   // here puts them back to quoting different carbon for one plot.
   'pointcloudlabeler-biomass-params',
+  // The log-assortment table (lengths, top diameters, prices) and the
+  // stump height the Stem bucking and Stem taper panels cut with. Must
+  // match metrics/assortmentSettings.ts's BUCKING_SETTINGS_KEY, or a
+  // market's table typed in once is back at the Nordic defaults after a
+  // restart.
+  'pointcloudlabeler-bucking-assortments',
+  // How boundary trees are counted in every per-hectare figure (Plot
+  // boundary panel, report, thinning, Inventory). Must match
+  // metrics/edgeCorrection.ts's EDGE_CORRECTION_KEY.
+  'pointcloudlabeler-edge-correction',
   // Geodetic data folder (NTv2 .gsb grids) — the one PERSISTED_KEYS
   // entry a Rust command also reads (nadgrid::apply_persisted_dir, at
   // startup only). The renderer stays the only writer; must match
@@ -63,6 +73,9 @@ const FLUSH_DEBOUNCE_MS = 300;
 let cache: Record<string, string> = {};
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let writeInFlight = false;
+/** The write on its way to disk, so a reset can wait for it to land
+ *  before writing the empty file over it. */
+let pendingWrite: Promise<unknown> = Promise.resolve();
 let dirty = false;
 let installed = false;
 
@@ -76,7 +89,9 @@ async function flush(): Promise<void> {
   writeInFlight = true;
   dirty = false;
   try {
-    await invoke('settings_save', { value: { ...cache } });
+    const write = invoke('settings_save', { value: { ...cache } });
+    pendingWrite = write.catch(() => undefined);
+    await write;
   } catch (e) {
     console.warn('settings_save failed', e);
   } finally {
@@ -113,29 +128,55 @@ function installLocalStorageMirror(): void {
       scheduleFlush();
     }
   };
+  // The other window (the second, compare window) shares this storage and
+  // settings.json but keeps its own copy of the values. Follow its writes,
+  // so its next flush does not put back what this one changed — a
+  // "Reset all preferences" above all. The window that wrote has flushed.
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (e: StorageEvent) => {
+      if (e.storageArea && e.storageArea !== localStorage) return;
+      if (e.key === null) { cache = {}; return; }
+      if (!PERSISTED_KEYS.has(e.key)) return;
+      if (e.newValue === null) delete cache[e.key];
+      else cache[e.key] = e.newValue;
+    });
+  }
+}
+
+/** The keys clearAllSettings removes when not told otherwise: every key
+ *  mirrored to settings.json, and the older tree-seg-* ones. */
+function isSettingKey(key: string): boolean {
+  return PERSISTED_KEYS.has(key) || key.startsWith('tree-seg-');
 }
 
 /**
- * Wipe every tree-seg-* key from localStorage AND the on-disk
- * settings.json so a follow-up reload starts from defaults. Use this from
- * the Settings → Reset all preferences button (the localStorage-only clear
- * isn't enough on its own because hydrateSettings() would copy the old
- * settings.json values right back into localStorage on next launch).
+ * Wipe the settings from localStorage AND empty the on-disk settings.json
+ * so a follow-up reload starts from defaults. Emptying the file is what
+ * makes it hold: hydrateSettings() would otherwise copy the old
+ * settings.json values right back into localStorage at the next start.
+ * `remove` picks the localStorage keys to drop (by default the settings
+ * themselves); "Reset all preferences" (persistence/resetPreferences.ts)
+ * passes a wider one. settings.json is emptied whatever it picks.
  */
-export async function clearAllSettings(): Promise<void> {
-  // Drop persisted keys from localStorage. We bypass the mirror's removeItem
+export async function clearAllSettings(remove: (key: string) => boolean = isSettingKey): Promise<void> {
+  // A pending debounced write would put the old values back after the
+  // empty file: cancel it, and let one already on its way land first.
+  if (flushTimer !== null) { clearTimeout(flushTimer); flushTimer = null; }
+  dirty = false;
+  await pendingWrite;
+  // Drop the keys from localStorage. We bypass the mirror's removeItem
   // shim (which would schedule a flush per key) and call settings_save({})
   // once below to clear the file in a single atomic write.
   try {
-    const remove = origRemoveItem ?? ((k: string) => localStorage.removeItem(k));
+    const removeItem = origRemoveItem ?? ((k: string) => localStorage.removeItem(k));
     const toDelete: string[] = [];
     if (typeof localStorage !== 'undefined') {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.startsWith('tree-seg-')) toDelete.push(k);
+        if (k && remove(k)) toDelete.push(k);
       }
     }
-    for (const k of toDelete) remove(k);
+    for (const k of toDelete) removeItem(k);
   } catch { /* ignore */ }
   cache = {};
   try {

@@ -6,12 +6,14 @@
 // every tool's name beside its icon (« narrows it again), remembered
 // between sessions.
 
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { useOctreeShell, countActiveFilters, type PanelId } from './OctreeShellContext';
 import { PRODUCT_NAME, brandMonogram } from '../PointCloudLabelerLogo';
 import { SurveyIcon } from './SurveyPanel';
 import { ViewToolsIcon } from './ViewToolsPanel';
 import { shortName } from './activityNames';
+import { useKeybindings, formatChord } from '../../state/keybindings';
+import { onLayoutReset } from '../../persistence/resetPreferences';
 
 interface Props {
   onOpenFile: () => void;
@@ -33,8 +35,11 @@ const Wide = createContext(false);
 export default function ActivityBar({ onOpenFile, disabled }: Props) {
   const { visiblePanels, togglePanel, filters } = useOctreeShell();
   const nFilters = countActiveFilters(filters);
+  const keys = useKeybindings();
+  // Wide — the names beside the icons — unless the user narrowed it:
+  // a first-time user reads what the tools are instead of hovering each.
   const [wide, setWide] = useState(() => {
-    try { return localStorage.getItem(WIDE_KEY) === '1'; } catch { return false; }
+    try { return localStorage.getItem(WIDE_KEY) !== '0'; } catch { return true; }
   });
   const toggleWide = () => setWide((w) => {
     try { localStorage.setItem(WIDE_KEY, w ? '0' : '1'); } catch { /* storage unavailable */ }
@@ -44,6 +49,8 @@ export default function ActivityBar({ onOpenFile, disabled }: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
     try { return { ...GROUPS_OPEN, ...(JSON.parse(localStorage.getItem(GROUPS_KEY) ?? '{}') as Record<string, boolean>) }; } catch { return { ...GROUPS_OPEN }; }
   });
+  // "Reset panel layout": wide, with the groups folded as at first.
+  useEffect(() => onLayoutReset(() => { setWide(true); setOpen({ ...GROUPS_OPEN }); }), []);
   const groupOpen = (id: string) => open[id] !== false;
   const toggleGroup = (id: string) => setOpen((o) => {
     const next = { ...o, [id]: !(o[id] !== false) };
@@ -54,6 +61,7 @@ export default function ActivityBar({ onOpenFile, disabled }: Props) {
   return (
     <Wide.Provider value={wide}>
     <div
+      data-tour="activity-bar"
       className={`flex flex-col ${wide ? 'items-stretch px-2' : 'items-center'} py-2 gap-1 hairline-r shrink-0 overflow-y-auto overflow-x-hidden scroll-thin`}
       style={{
         width: wide ? WIDE_WIDTH : BAR_WIDTH,
@@ -77,6 +85,7 @@ export default function ActivityBar({ onOpenFile, disabled }: Props) {
       <button
         type="button"
         onClick={toggleWide}
+        data-tour="activity-wide"
         data-activity-wide={wide ? 'on' : 'off'}
         aria-expanded={wide}
         title={wide ? 'Icons only (narrow the bar)' : 'Show the tool names (widen the bar)'}
@@ -88,7 +97,7 @@ export default function ActivityBar({ onOpenFile, disabled }: Props) {
         {wide ? '«' : '»'}
       </button>
 
-      <ActivityBtn label="Open file" onClick={onOpenFile} shortcut="O">
+      <ActivityBtn label="Open file" onClick={onOpenFile} shortcut={keys['file.import'] ? formatChord(keys['file.import']) : undefined}>
         <IconFolder />
       </ActivityBtn>
       {/* The panels in groups by what they are for, each folding

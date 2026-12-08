@@ -76,6 +76,8 @@ A session that follows the manuscript's workflow:
 pointcloudlabeler project new --folder ./evo --name "Evo 2023"
 pointcloudlabeler dataset import --src-path ./laz/plot1001.laz --project-folder ./evo --scanner-type tls
 # → {"name":"plot1001","outDir":"./evo/octrees/plot1001", ...}
+# Again, with plot1001 already there: refused (DATASET_EXISTS), unless
+# --if-exists keep (→ plot1001_2) or --if-exists replace (its edits go).
 
 D=./evo/octrees/plot1001
 pointcloudlabeler ground classify --octree-dir $D

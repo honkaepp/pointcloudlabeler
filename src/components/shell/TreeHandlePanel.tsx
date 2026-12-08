@@ -14,6 +14,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
+import { panelScope, usePanelState } from './panelSession';
 import { csvNum, csvBlob } from '../../io/csv';
 import { saveCsvFile } from '../../io/saveDownload';
 
@@ -63,8 +64,14 @@ export default function TreeHandlePanel() {
   const [cylRadiusCm, setCylRadiusCm] = useState(150);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [handles, setHandles] = useState<SavedHandle[]>([]);
+  // The handles outlive the panel: closing it and opening it again on
+  // the same dataset shows them again (see panelSession.ts). The layer
+  // is not redrawn from them on reopening — it changes only when a
+  // handle is added or removed here, so a layer removed in Layers stays
+  // removed.
+  const kept = panelScope('treehandle', octree?.dir);
+  const [error, setError] = usePanelState<string | null>(kept, 'error', null);
+  const [handles, setHandles] = usePanelState<SavedHandle[]>(kept, 'handles', []);
 
   /** The layer follows the handle list: every handle with a fitted
    *  centreline is a polyline; none left, and the layer goes. */

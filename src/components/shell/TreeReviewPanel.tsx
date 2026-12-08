@@ -2,8 +2,9 @@
 // runs a global, patch-aware pass in Rust (octree_tree_summary) so the
 // per-tree point counts + footprints are exact, not just whatever LOD
 // nodes happen to be loaded. Picking a tree makes it the active id,
-// isolates it (filter), and flies the camera to its bbox; ←/→ step
-// through the list. This is the foundation merge + analytics build on.
+// isolates it (filter), and flies the camera to its bbox; the arrow keys
+// (rebindable) step through the list. This is the foundation merge +
+// analytics build on.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
@@ -22,6 +23,8 @@ import { editReach, relinkReach, DIRECTION_LABELS, DIRECTION_TITLES } from './ma
 import { confirmDialog } from '../../ui/dialogs';
 import { forestNotes, useForestStore } from './forestStore';
 import TreeShiftSection from './TreeShiftSection'; // Pull apart, view only
+import { useKeybindings, keySuffix, formatChord } from '../../state/keybindings';
+import { useActionKeys, KEY_LAYER } from '../../state/keyLayers';
 
 type SortMode = 'id' | 'count';
 /** Per-tree QA status: absent = unreviewed. Persisted to review.json. */
@@ -725,22 +728,22 @@ export default function TreeReviewPanel() {
     }
   }, [api, filters.isolateTreeId, scan, focusTree, trees]);
 
-  // ←/→ step through the list while the panel is open (ignored while a
-  // text field is focused so it never fights numeric inputs elsewhere).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (mergeMode) return; // arrows are for review navigation, not multi-select
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-      if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
-      // Sweep keys: mark reviewed / flag the current tree + advance.
-      else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); markCurrent('ok'); }
-      else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); markCurrent('flag'); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [step, markCurrent, mergeMode]);
+  // The panel's keys while it is open (not in merge mode, where a click
+  // picks trees): step through the list, and the sweep keys that mark the
+  // current tree and advance. They are panel keys (state/keyLayers.ts):
+  // one that acts is taken here and never also runs the editor's action
+  // on the same key — R marks the tree reviewed and leaves the selected
+  // points alone, though R is Reset selection to 0 elsewhere. With no tree
+  // selected, R and F have nothing to mark and the key goes on to the editor.
+  const keys = useKeybindings();
+  const hasTree = selectedId != null && selectedId > 0;
+  const canStep = (sorted?.length ?? 0) > 0;
+  useActionKeys(!mergeMode, {
+    'review.prev': () => { if (!canStep) return false; step(-1); },
+    'review.next': () => { if (!canStep) return false; step(1); },
+    'review.ok': () => { if (!hasTree) return false; markCurrent('ok'); },
+    'review.flag': () => { if (!hasTree) return false; markCurrent('flag'); },
+  }, KEY_LAYER.panel);
 
   // Keep the active row scrolled into view as ←/→ moves through.
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -1181,13 +1184,13 @@ export default function TreeReviewPanel() {
           {/* Prev / next stepper — review mode only */}
           {!mergeMode && (
             <div className="flex items-center gap-1.5">
-              <button className="btn !h-7 !px-2 mono text-[12px]" disabled={sorted.length === 0} onClick={() => step(-1)} title="Previous tree (←)">‹</button>
+              <button className="btn !h-7 !px-2 mono text-[12px]" disabled={sorted.length === 0} onClick={() => step(-1)} title={`Previous tree${keySuffix(keys['review.prev'])}`}>‹</button>
               <div className="flex-1 text-center mono text-[11px] flex items-center justify-center gap-1" style={{ color: selectedId != null ? 'var(--accent)' : 'var(--text-mute)' }}>
                 {selectedId != null && selectedId > 0 && reviewStatus.get(selectedId) === 'ok' && <span style={{ color: '#67d391' }}>✓</span>}
                 {selectedId != null && selectedId > 0 && reviewStatus.get(selectedId) === 'flag' && <span style={{ color: '#e6c068' }}>⚑</span>}
                 {selectedId != null ? `tree ${selectedId}` : 'none selected'}
               </div>
-              <button className="btn !h-7 !px-2 mono text-[12px]" disabled={sorted.length === 0} onClick={() => step(1)} title="Next tree (→)">›</button>
+              <button className="btn !h-7 !px-2 mono text-[12px]" disabled={sorted.length === 0} onClick={() => step(1)} title={`Next tree${keySuffix(keys['review.next'])}`}>›</button>
             </div>
           )}
 
@@ -1217,7 +1220,7 @@ export default function TreeReviewPanel() {
                 className="btn !h-7 flex-1 justify-center gap-1 mono text-[11px]"
                 disabled={selectedId == null || selectedId <= 0}
                 onClick={() => markCurrent('ok')}
-                title="Mark this tree reviewed-OK and jump to the next (R). Click again to un-mark."
+                title={`Mark this tree reviewed-OK and jump to the next${keySuffix(keys['review.ok'])}. Click again to un-mark.`}
                 style={reviewStatus.get(selectedId ?? -1) === 'ok'
                   ? { background: 'rgba(103,211,145,0.14)', borderColor: 'color-mix(in oklch, #67d391 55%, transparent)', color: '#8fe3af' } : undefined}
               >
@@ -1227,7 +1230,7 @@ export default function TreeReviewPanel() {
                 className="btn !h-7 flex-1 justify-center gap-1 mono text-[11px]"
                 disabled={selectedId == null || selectedId <= 0}
                 onClick={() => markCurrent('flag')}
-                title="Flag this tree to come back to and jump to the next (F). Click again to un-flag."
+                title={`Flag this tree to come back to and jump to the next${keySuffix(keys['review.flag'])}. Click again to un-flag.`}
                 style={reviewStatus.get(selectedId ?? -1) === 'flag'
                   ? { background: 'rgba(230,192,104,0.14)', borderColor: 'color-mix(in oklch, #e6c068 55%, transparent)', color: '#eccd85' } : undefined}
               >
@@ -1359,7 +1362,7 @@ export default function TreeReviewPanel() {
                 </>
               ) : (
                 <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: 'var(--text-mute)', background: 'var(--wash-1)', lineHeight: 1.5 }}>
-                  Metrics ready — pick a tree (click a row or use ←/→) to see its forestry attributes.
+                  Metrics ready — pick a tree (click a row{keys['review.prev'] || keys['review.next'] ? ` or press ${[keys['review.prev'], keys['review.next']].filter(Boolean).map(formatChord).join(' / ')}` : ''}) to see its forestry attributes.
                   <button className="mono text-[10px] ml-1" style={{ color: 'var(--accent)' }} onClick={computeMetrics} disabled={computingMetrics}>{computingMetrics ? `recomputing… ${Math.round(metricsPct * 100)}%` : 'recompute'}</button>
                 </div>
               )}

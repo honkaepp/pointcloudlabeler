@@ -25,9 +25,11 @@ import { useProject } from '../../context/ProjectContext';
 import { plotAreaHa as boundaryAreaHa } from '../../utils/plotBoundary';
 import { loadTreeMetrics } from '../../metrics/loadMetrics';
 import {
-  buildTrees, simulate, distToNearestRoad,
+  buildTrees, simulate, distToNearestRoad, LEAN_DEFECT_FROM_DEG, LEAN_DEFECT_FULL_DEG,
   type Strategy, type Tree, type Plan,
 } from '../../metrics/thinning';
+import { computePlotStats, estimatedPlotAreaHa, inclusionWeights } from '../../metrics/plotStats';
+import { useEdgeSetting, edgeCorrectionLabel } from '../../metrics/edgeCorrection';
 import { describeVolumeSources } from '../../metrics/volumeFunctions';
 import { SPECIES_DENSITIES } from '../../metrics/biomass';
 import { csvNum, csvBlob } from '../../io/csv';
@@ -151,7 +153,6 @@ export default function ThinningPanel() {
     () => buildTrees(metrics ?? [], qsm, bboxes, speciesByTree, defaultSpecies),
     [metrics, qsm, bboxes, speciesByTree, defaultSpecies],
   );
-  const trees = treeSet.trees;
 
   // Auto plot area: the defined plot boundary (a real measurement) wins
   // over the tree-bbox estimate whenever one exists — same priority the
@@ -165,16 +166,11 @@ export default function ThinningPanel() {
   );
   // Auto-compute plot area from the tree bbox the first time we have
   // data, so the user has a sensible BA/ha figure on first load even
-  // without a defined boundary.
-  const autoPlotArea = useMemo(() => {
-    if (trees.length === 0) return null;
-    let xMin = Infinity, yMin = Infinity, xMax = -Infinity, yMax = -Infinity;
-    for (const t of trees) {
-      if (t.x < xMin) xMin = t.x; if (t.x > xMax) xMax = t.x;
-      if (t.y < yMin) yMin = t.y; if (t.y > yMax) yMax = t.y;
-    }
-    return Math.max(0.0025, ((xMax - xMin) * (yMax - yMin)) / 10000);
-  }, [trees]);
+  // without a defined boundary. The same estimate the report uses.
+  const autoPlotArea = useMemo(
+    () => (treeSet.trees.length === 0 ? null : estimatedPlotAreaHa(treeSet.trees)),
+    [treeSet],
+  );
   useEffect(() => {
     if (!autoArea) return;
     if (boundaryPlotArea != null) setPlotArea(boundaryPlotArea);
@@ -184,19 +180,38 @@ export default function ThinningPanel() {
   // row + the Basal area stat line below) — plainly states whether the
   // area came from a measured boundary, a bbox guess, or a manual entry
   // instead of letting all three look equally precise.
+  const edgeSetting = useEdgeSetting();
   const areaBasisLabel = useMemo(() => {
     if (!autoArea) return 'manual override';
-    return boundaryPlotArea != null ? 'defined plot boundary' : 'estimated area (tree bbox)';
-  }, [autoArea, boundaryPlotArea]);
+    return boundaryPlotArea != null
+      ? `defined plot boundary · ${edgeCorrectionLabel(edgeSetting)} edge correction`
+      : 'estimated area (tree bbox)';
+  }, [autoArea, boundaryPlotArea, edgeSetting]);
+
+  // With the boundary's area, the plan is the plot's: trees outside the
+  // boundary are left out of it, and a boundary tree counts toward the
+  // basal area at the weight the Plot boundary panel's edge correction
+  // gives it — its own computePlotStats, not a second copy of the maths.
+  // It used to divide every segmented tree by the boundary's area, so a
+  // cloud reaching past the plot read as a denser stand than it is.
+  const plotWeights = useMemo(() => {
+    if (!autoArea || !plotBoundary || !metrics) return null;
+    return inclusionWeights(computePlotStats(metrics, plotBoundary, edgeSetting.method, edgeSetting.halfcountBuffer, null));
+  }, [autoArea, plotBoundary, metrics, edgeSetting]);
+  const trees = useMemo(
+    () => (plotWeights ? treeSet.trees.filter(t => (plotWeights.get(t.treeId) ?? 0) > 0) : treeSet.trees),
+    [treeSet, plotWeights],
+  );
+  const nOutsidePlot = treeSet.trees.length - trees.length;
 
   // --- Run the simulation ---
   const plan = useMemo<Plan | null>(() => {
     if (trees.length === 0 || !plotArea) return null;
     return simulate(trees, {
       targetBaPerHa: targetBa, plotAreaHa: plotArea, headingDeg: heading,
-      roadSpacing, roadWidth, boomReach, strategy,
+      roadSpacing, roadWidth, boomReach, strategy, weights: plotWeights,
     });
-  }, [trees, targetBa, plotArea, heading, roadSpacing, roadWidth, boomReach, strategy]);
+  }, [trees, targetBa, plotArea, heading, roadSpacing, roadWidth, boomReach, strategy, plotWeights]);
 
   // --- Plan-view canvas ---
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -323,7 +338,8 @@ export default function ThinningPanel() {
   // --- Aggregate removal stats ---
   const stats = useMemo(() => {
     if (!plan) return null;
-    const baRemoved = plan.removed.reduce((a, b) => a + b.ba, 0) / plan.plotAreaHa;
+    // Before − after, both from the plan: weighted the same way.
+    const baRemoved = plan.baBefore - plan.baAfter;
     const volRemoved = plan.removed.reduce((a, b) => a + b.volume, 0);
     const baKept = plan.baAfter;
     return {
@@ -391,7 +407,7 @@ export default function ThinningPanel() {
         <button className="btn !h-7 mono text-[11px]" onClick={() => void computeMetrics(true)}>Compute per-tree metrics</button>
       )}
 
-      {trees.length > 0 && (
+      {treeSet.trees.length > 0 && (
         <>
           {/* Targets */}
           <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
@@ -429,7 +445,7 @@ export default function ThinningPanel() {
                 onChange={(e) => setStrategy(e.target.value as Strategy)}
               >
                 <option value="low">Low thinning — small + suppressed out</option>
-                <option value="quality">Quality — defective stems first</option>
+                <option value="quality">Quality — defective stems first (lean, taper)</option>
                 <option value="mixed">Mixed — quality + small (50/50)</option>
                 <option value="high">High thinning — large overstorey out</option>
               </select>
@@ -454,6 +470,23 @@ export default function ThinningPanel() {
                 title="Symbol or code this price and the revenue estimate are in. Shared with the Bucking panel and the report."
               />
               <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>(mixed grade — bucking panel gives the breakdown)</span>
+            </div>
+            {/* The species decides the volume function, so it sits with
+                the price the volume is multiplied by — not with the
+                strip roads, which it has nothing to do with. */}
+            <div className="flex items-center gap-1.5">
+              <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Species (default)</label>
+              <select
+                className="bg-transparent mono text-[10.5px] px-1 py-0.5 flex-1"
+                style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
+                value={defaultSpecies}
+                onChange={(e) => setDefaultSpecies(e.target.value)}
+                title="For trees with no assignment in Tree Review. Pine, spruce and birch get the Laasasenaho 1982 national volume function; anything else falls back to the constant form factor."
+              >
+                {SPECIES_DENSITIES.map(sp => (
+                  <option key={sp.key} value={sp.key}>{sp.label}</option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -480,20 +513,6 @@ export default function ThinningPanel() {
                 value={roadWidth} onChange={(e) => setRoadWidth(parseFloat(e.target.value))}
                 className="flex-1" />
               <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{roadWidth.toFixed(2)}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Species (default)</label>
-              <select
-                className="bg-transparent mono text-[10.5px] px-1 py-0.5 flex-1"
-                style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-                value={defaultSpecies}
-                onChange={(e) => setDefaultSpecies(e.target.value)}
-                title="For trees with no assignment in Tree Review. Pine, spruce and birch get the Laasasenaho 1982 national volume function; anything else falls back to the constant form factor."
-              >
-                {SPECIES_DENSITIES.map(sp => (
-                  <option key={sp.key} value={sp.key}>{sp.label}</option>
-                ))}
-              </select>
             </div>
             <div className="flex items-center gap-1.5">
               <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Boom reach (m)</label>
@@ -525,10 +544,21 @@ export default function ThinningPanel() {
                   {treeSet.nNoDbh} segmented stem{treeSet.nNoDbh === 1 ? '' : 's'} could not be measured at breast height and {treeSet.nNoDbh === 1 ? 'is' : 'are'} in none of these figures — not the basal area, not the target, not the removal list. Run the stem fit, or expect {treeSet.nNoDbh === 1 ? 'it' : 'them'} standing when the harvester arrives.
                 </div>
               )}
-              {/* The quality term's only input is QSM coverage. */}
+              {/* What "stem quality" is, so a reader does not take it for
+                  a grading of the wood or for how well the tree was seen. */}
+              {plan && plan.qualityAvailable && (
+                <div className="mono text-[10px] px-1.5 py-1 rounded-sm" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
+                  Stem quality is the defects the program measures: a lean beyond {LEAN_DEFECT_FROM_DEG}° (a full defect from {LEAN_DEFECT_FULL_DEG}°) and, with a QSM, a stem that thickens upward (fork, burl or whorl). How well the scans saw a stem is not a defect and is not scored.
+                </div>
+              )}
               {plan && !plan.qualityAvailable && (
                 <div className="mono text-[10px] px-1.5 py-1 rounded-sm" style={{ color: 'var(--text-mute)' }}>
-                  No QSM on this dataset, so the stem-quality term has nothing to score. Its weight is given to the size term — this run is a pure {strategy === 'high' ? 'large' : 'small'}-stem selection.
+                  No tree has a measured lean or a QSM, so the stem-quality term has nothing to score. Its weight is given to the size term — this run is a pure {strategy === 'high' ? 'large' : 'small'}-stem selection.
+                </div>
+              )}
+              {nOutsidePlot > 0 && (
+                <div className="mono text-[10px] px-1.5 py-1 rounded-sm" style={{ color: 'var(--text-mute)' }}>
+                  {nOutsidePlot} tree{nOutsidePlot === 1 ? '' : 's'} outside the plot boundary {nOutsidePlot === 1 ? 'is' : 'are'} left out of the plan.
                 </div>
               )}
               {stats.cannotReachTarget && (

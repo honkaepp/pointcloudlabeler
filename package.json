@@ -1,7 +1,7 @@
 {
   "name": "pointcloudlabeler-editor",
   "productName": "PointCloudLabeler",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "license": "GPL-3.0-or-later",
   "repository": {
     "type": "git",
@@ -18,6 +18,7 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "tauri:build:linux": "tauri build --bundles deb,rpm",
+    "docs:guide": "vitest run -u src/help/guide.test.ts",
     "pack": "powershell -ExecutionPolicy Bypass -File scripts/package-release.ps1",
     "test": "vitest run",
     "test:watch": "vitest"
@@ -35,7 +36,7 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.1",
-    "@types/node": "^20.19.41",
+    "@types/node": "^24.19.2",
     "@types/react": "^18.3.1",
     "@types/react-dom": "^18.3.1",
     "@types/three": "^0.160.0",

@@ -5,8 +5,9 @@
 // surfaces the result as a dashboard card and pushes the rasters into
 // the scene's RasterLayer list so the user can colour the ground by
 // any of them. Also computes Lorey's mean height + dominant height
-// from the cached per-tree metrics when those exist, so the user
-// gets the full classical forestry inventory headline.
+// from the per-tree metrics, so the user gets the full classical
+// forestry inventory headline. The plot summary is handed to the
+// Report panel through the shell (densityResult).
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { cancelStage, canCancel } from '../../ui/cancelStage';
@@ -15,7 +16,9 @@ import type { DensityMetricsResult, RasterLayer, RasterGrid, TreeMetric } from '
 import { parseAsciiGrid } from '../../io/asciiGrid';
 import { useProject } from '../../context/ProjectContext';
 import { loadTreeMetrics } from '../../metrics/loadMetrics';
-import { treeStats } from '../../metrics/plotStats';
+import { treeStats, estimatedPlotAreaHa, topHeightNote } from '../../metrics/plotStats';
+import { plotAreaHa } from '../../utils/plotBoundary';
+import type { PlotBoundary } from './OctreeShellContext';
 import { csvBlob } from '../../io/csv';
 import { saveCsvFile } from '../../io/saveDownload';
 
@@ -34,18 +37,23 @@ interface Desktop {
 
 interface PerTreeStats {
   loreyMeanHeight: number; // basal-area weighted mean height
-  dominantHeight: number;  // mean height of the N tallest trees
-  topNCount: number;       // how many trees went into the dominant calc
+  dominantHeight: number;  // mean height of the 100 thickest per ha
+  topNCount: number;       // how many trees went into it
+  topNTarget: number;      // how many the plot area asks for
   basalArea: number;       // Σ basal area (m²)
   treeCount: number;
+  /** Where the area behind the dominant height's tree count came from. */
+  areaBasis: 'boundary' | 'bbox';
 }
 
 /** Compute Lorey's mean height + dominant height from per-tree
- *  metrics. Dominant uses the top 100 stems/ha by height — but the
- *  plot area is unknown here, so we default to the top 10 % of stems
- *  (a reasonable proxy for plot-scale work). Returns null when the
- *  metric inputs aren't usable (no DBH / no height). */
-function summarisePerTree(trees: TreeMetric[]): PerTreeStats | null {
+ *  metrics. Dominant height is the 100 thickest trees per hectare
+ *  (metrics/plotStats topHeight), the one definition the Inventory tab
+ *  and the report use; its tree count comes from the plot boundary's
+ *  area when one is set, else from the rectangle around the stems — the
+ *  same fallback the report's per-hectare figures use. Returns null when
+ *  the metric inputs aren't usable (no DBH / no height). */
+function summarisePerTree(trees: TreeMetric[], boundary: PlotBoundary | null): PerTreeStats | null {
   if (trees.length === 0) return null;
   // Shared with the report and the Plot Boundary panel — this used to be
   // a third independent copy, and it filtered to trees having BOTH a
@@ -53,19 +61,22 @@ function summarisePerTree(trees: TreeMetric[]): PerTreeStats | null {
   // from the diameter alone, so a tree with no ground beneath it
   // (height 0 = unmeasured, not short) disappeared from a plot total
   // labelled "Σ from DBH".
-  const ts = treeStats(trees);
+  const areaHa = boundary ? plotAreaHa(boundary) : (estimatedPlotAreaHa(trees) ?? NaN);
+  const ts = treeStats(trees, areaHa, boundary);
   if (ts.nWithDbh === 0 && ts.nWithHeight === 0) return null;
   return {
     loreyMeanHeight: ts.loreyMeanHeight,
     dominantHeight: ts.dominantHeight,
     topNCount: ts.topNCount,
+    topNTarget: ts.topNTarget,
     basalArea: ts.basalAreaTotal,
     treeCount: ts.treeCount,
+    areaBasis: boundary ? 'boundary' : 'bbox',
   };
 }
 
 export default function DensityMetricsPanel() {
-  const { octree, setRasterLayers } = useOctreeShell();
+  const { octree, setRasterLayers, plotBoundary, densityResult, setDensityResult } = useOctreeShell();
   const { project } = useProject();
   const desktop = (window as unknown as { desktop?: Desktop }).desktop;
 
@@ -74,33 +85,42 @@ export default function DensityMetricsPanel() {
   const [minHeight, setMinHeight] = useState(0.2);
   const [canopyThreshold, setCanopyThreshold] = useState(2.0);
 
-  // State.
-  const [result, setResult] = useState<DensityMetricsResult | null>(null);
+  // State. The result lives in the shell, not here: the Report panel
+  // reads it from there, and it survives this panel closing until the
+  // dataset changes.
+  const result = densityResult;
+  const setResult = setDensityResult;
   const [computing, setComputing] = useState(false);
   const [pct, setPct] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
-  // Pull existing per-tree metrics for Lorey + dominant height. We
-  // never trigger the heavy per-tree pass from here — only read what
-  // the Metrics module / other panels already computed.
-  const [perTree, setPerTree] = useState<PerTreeStats | null>(null);
+  // Per-tree metrics for Lorey + dominant height. Taken from the shared
+  // cache when another panel has measured this cloud already; otherwise
+  // this measures the trees itself, once, when the panel opens — the
+  // pass the user would otherwise have to start in another panel first.
+  const [trees, setTrees] = useState<TreeMetric[] | null>(null);
+  const perTree = useMemo(
+    () => (trees ? summarisePerTree(trees, plotBoundary) : null),
+    [trees, plotBoundary],
+  );
   const [perTreeLoading, setPerTreeLoading] = useState(false);
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (!octree?.dir || !desktop?.octreeTreeMetrics) { setPerTree(null); return; }
-      // This streams the whole cloud and rebuilds the DTM — seconds on a
-      // real dataset — and it fires on every open of the panel, since the
-      // floating-panel host unmounts children when closed. Without a
-      // visible loading state the panel just sits there looking blank or
-      // stale, which reads as broken rather than busy.
+      if (!octree?.dir || !desktop?.octreeTreeMetrics) { setTrees(null); return; }
+      // When nothing is cached this streams the whole cloud and rebuilds
+      // the DTM — seconds on a real dataset — and the panel opens again
+      // every time it is shown, since the floating-panel host unmounts
+      // children when closed. Without a visible loading state the panel
+      // just sits there looking blank or stale, which reads as broken
+      // rather than busy.
       setPerTreeLoading(true);
       try {
-        const trees = await loadTreeMetrics(desktop, octree.dir);
+        const rows = await loadTreeMetrics(desktop, octree.dir);
         if (cancelled) return;
-        setPerTree(summarisePerTree(trees));
+        setTrees(rows);
       } catch {
-        if (!cancelled) setPerTree(null);
+        if (!cancelled) setTrees(null);
       } finally {
         if (!cancelled) setPerTreeLoading(false);
       }
@@ -189,8 +209,9 @@ export default function DensityMetricsPanel() {
         `tree_count,${perTree.treeCount},`,
         `tree_basal_area_total,${perTree.basalArea.toFixed(3)},m²`,
         `lorey_mean_height,${perTree.loreyMeanHeight.toFixed(3)},m`,
-        `dominant_height_top10pct,${perTree.dominantHeight.toFixed(3)},m`,
+        `dominant_height_100_thickest_per_ha,${perTree.dominantHeight.toFixed(3)},m`,
         `dominant_top_n,${perTree.topNCount},stems`,
+        `dominant_area_basis,${perTree.areaBasis === 'boundary' ? 'plot boundary' : 'tree bbox'},`,
       );
     }
     void saveCsvFile(rows, 'density_metrics.csv');
@@ -286,7 +307,8 @@ export default function DensityMetricsPanel() {
             <div className="pt-1.5 mt-0.5 flex flex-col gap-1" style={{ borderTop: '1px solid var(--line)' }}>
               <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>From per-tree metrics ({perTree.treeCount} trees)</span>
               <Row label="Lorey's mean height"   value={`${perTree.loreyMeanHeight.toFixed(2)} m`}  hint="basal-area weighted" />
-              <Row label="Dominant height"       value={`${perTree.dominantHeight.toFixed(2)} m`}  hint={`top ${perTree.topNCount} stems`} />
+              <Row label="Dominant height"       value={Number.isFinite(perTree.dominantHeight) ? `${perTree.dominantHeight.toFixed(2)} m` : '—'}
+                hint={`${topHeightNote({ value: perTree.dominantHeight, count: perTree.topNCount, target: perTree.topNTarget })} · ${perTree.areaBasis === 'boundary' ? 'plot boundary area' : 'tree-bbox area (no boundary)'}`} />
               <Row label="Plot basal area"        value={`${perTree.basalArea.toFixed(2)} m²`}      hint="Σ from DBH" />
             </div>
           )}

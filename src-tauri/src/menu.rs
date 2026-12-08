@@ -149,6 +149,9 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> AppResult<Menu<R>> {
         .item(&item(app, "Filters Panel", "panel-filters")?)
         .item(&item(app, "Layers Panel", "panel-layers")?)
         .item(&item(app, "History Panel", "panel-history")?)
+        // Every panel back where it first opens (App answers it, as the
+        // command palette's "Reset panel layout" does).
+        .item(&item(app, "Reset Panel Layout", "reset-layout")?)
         .separator()
         .item(&item(app, "Command Palette…", "palette")?)
         .separator()
@@ -221,7 +224,16 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> AppResult<Menu<R>> {
         )))
         .build();
     let help_menu = SubmenuBuilder::new(app, "Help")
+        // The user guide inside the application, and the tours
+        // (src/help, src/onboarding); App answers these, with or
+        // without a project open.
+        .item(&item(app, "User Guide", "help-guide")?)
+        .item(&item(app, "Take the Tour", "help-tour")?)
+        .separator()
         .item(&item(app, "Keyboard Shortcuts", "shortcuts")?)
+        // Every preference back to its default, after asking (App
+        // answers it, with or without a project open).
+        .item(&item(app, "Reset All Preferences…", "reset-preferences")?)
         .separator()
         .item(&PredefinedMenuItem::about(app, Some("About"), Some(about_meta))?)
         .build()?;

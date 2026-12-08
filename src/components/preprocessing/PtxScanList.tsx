@@ -97,7 +97,7 @@ export default function PtxScanList({ project, onChange, onStatus }: Props) {
         },
         outPath: out,
       });
-      onStatus({ kind: 'ok', msg: `Exported ${res.pointCount.toLocaleString()} points → ${res.outPath}. Open it from the Editor's Layers panel.` });
+      onStatus({ kind: 'ok', msg: `Exported ${res.pointCount.toLocaleString()} points → ${res.outPath}. Open it in the Editor with Open data… (the Layers panel's button, or File → Open Data…).` });
     } catch (e) {
       onStatus({ kind: 'err', msg: `PTX export failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {

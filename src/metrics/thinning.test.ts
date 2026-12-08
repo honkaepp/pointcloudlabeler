@@ -2,23 +2,23 @@ import { describe, it, expect } from 'vitest';
 import type { TreeMetric, QsmResult } from '../persistence/octreeReader';
 import {
   buildTrees, strategyWeights, scoreTree, treeJitter, generateRoads,
-  distToNearestRoad, simulate, JITTER_WEIGHT, FORM_FACTOR,
+  distToNearestRoad, simulate, stemDefect, JITTER_WEIGHT, FORM_FACTOR,
   type Tree, type Strategy, type SimulateOptions,
 } from './thinning';
 
-function metric(treeId: number, x: number, y: number, dbh: number, height = 20): TreeMetric {
+function metric(treeId: number, x: number, y: number, dbh: number, height = 20, leanDeg = 0): TreeMetric {
   return {
     treeId, count: 4000, height, dbh,
     basalArea: Number.isFinite(dbh) && dbh > 0 ? Math.PI * (dbh / 2) ** 2 : NaN,
-    crownArea: 12, crownDiameter: 3.9, x, y, baseZ: 0, leanDeg: 0,
+    crownArea: 12, crownDiameter: 3.9, x, y, baseZ: 0, leanDeg,
   };
 }
 
-function tree(treeId: number, x: number, y: number, dbh: number, confidence = NaN): Tree {
+function tree(treeId: number, x: number, y: number, dbh: number, defect = NaN, confidence = NaN): Tree {
   return {
     treeId, x, y, dbh, height: 20,
     ba: Math.PI * (dbh / 2) ** 2, volume: 0.5, volumeSource: 'formFactor',
-    confidence,
+    confidence, defect,
   };
 }
 
@@ -70,11 +70,25 @@ describe('buildTrees', () => {
     expect(s.nNoHeight).toBe(1);
   });
 
-  /** Confidence is the quality term's only input. A tree with no QSM was
-   *  given 1.0 — indistinguishable from a perfectly assessed stem. */
+  /** A tree with no QSM was given a coverage of 1.0 — indistinguishable
+   *  from a perfectly assessed stem. */
   it('leaves confidence unset rather than perfect when there is no QSM', () => {
     const s = buildTrees([metric(1, 0, 0, 0.30)], null, null);
     expect(Number.isNaN(s.trees[0].confidence)).toBe(true);
+  });
+
+  /** The quality term scores measured stem defects — lean and a QSM taper
+   *  reversal — not how well the scanner saw the stem. */
+  it('scores the stem from its lean and its QSM log, not its scan coverage', () => {
+    const qsm = { trees: [
+      { treeId: 1, stemVolume: 0.5, confidence: 0.2, notes: [] },
+      { treeId: 2, stemVolume: 0.5, confidence: 1.0, notes: [{ code: 'taper-reversal', severity: 'warning', text: '', hint: '' }] },
+    ] } as unknown as QsmResult;
+    const s = buildTrees([metric(1, 0, 0, 0.30), metric(2, 1, 0, 0.30), metric(3, 2, 0, 0.30, 20, 12)], qsm, null);
+    const by = new Map(s.trees.map(t => [t.treeId, t.defect]));
+    expect(by.get(1)).toBe(0);      // seen from one side only, and sound
+    expect(by.get(2)).toBe(1);      // seen all round, thickens upward
+    expect(by.get(3)).toBe(1);      // no QSM, leaning 12°
   });
 
   it('is empty, not NaN-valued, for no metrics', () => {
@@ -132,7 +146,7 @@ describe('strategyWeights', () => {
     }
   });
 
-  it('drops the quality term and redistributes it when no QSM exists', () => {
+  it('drops the quality term and redistributes it when no defect was measured', () => {
     const w = strategyWeights('quality', false);
     expect(w.qual).toBe(0);
     expect(w.small).toBeCloseTo(1, 12);
@@ -146,7 +160,7 @@ describe('strategyWeights', () => {
     expect(w.small).toBe(0);
   });
 
-  it('leaves the weights alone when a QSM is present', () => {
+  it('leaves the weights alone when defects were measured', () => {
     expect(strategyWeights('quality', true)).toEqual({ qual: 0.80, small: 0.20, large: 0.0 });
     expect(strategyWeights('low', true)).toEqual({ qual: 0.30, small: 0.70, large: 0.0 });
   });
@@ -177,22 +191,30 @@ describe('scoreTree', () => {
       .toBeGreaterThan(scoreTree(tree(1, 0, 0, 0.10), wh, 0, 0.40));
   });
 
-  it('ranks a poorly covered stem above a well covered one', () => {
+  it('ranks a defective stem above a sound one', () => {
     const wq = strategyWeights('quality', true);
-    const bad = scoreTree(tree(1, 0, 0, 0.30, 0.20), wq, 0, 0.40);
-    const good = scoreTree(tree(2, 0, 0, 0.30, 0.95), wq, 0, 0.40);
+    const bad = scoreTree(tree(1, 0, 0, 0.30, 0.8), wq, 0, 0.40);
+    const good = scoreTree(tree(2, 0, 0, 0.30, 0), wq, 0, 0.40);
     expect(bad).toBeGreaterThan(good);
   });
 
-  it('treats an unassessed tree as unremarkable, not as perfect', () => {
+  /** It used to score QSM coverage, so a sound stem the scanner saw from
+   *  one side only went first as "defective". */
+  it('does not count a poorly scanned stem as defective', () => {
     const wq = strategyWeights('quality', true);
-    // NaN confidence scores the same as a fully covered stem on the
-    // quality term — it must not be pushed to the front of the queue.
-    expect(scoreTree(tree(1, 0, 0, 0.30, NaN), wq, 0, 0.40))
-      .toBeCloseTo(scoreTree(tree(2, 0, 0, 0.30, 1.0), wq, 0, 0.40), 12);
+    expect(scoreTree(tree(1, 0, 0, 0.30, 0, 0.10), wq, 0, 0.40))
+      .toBeCloseTo(scoreTree(tree(2, 0, 0, 0.30, 0, 1.0), wq, 0, 0.40), 12);
   });
 
-  it('clamps a confidence outside 0..1 instead of letting it dominate', () => {
+  it('treats an unassessed tree as unremarkable, not as defective', () => {
+    const wq = strategyWeights('quality', true);
+    // NaN scores the same as a sound stem on the quality term — it must
+    // not be pushed to the front of the queue.
+    expect(scoreTree(tree(1, 0, 0, 0.30, NaN), wq, 0, 0.40))
+      .toBeCloseTo(scoreTree(tree(2, 0, 0, 0.30, 0), wq, 0, 0.40), 12);
+  });
+
+  it('clamps a defect outside 0..1 instead of letting it dominate', () => {
     const wq = strategyWeights('quality', true);
     expect(scoreTree(tree(1, 0, 0, 0.30, 5), wq, 0, 0.40))
       .toBeCloseTo(scoreTree(tree(2, 0, 0, 0.30, 1), wq, 0, 0.40), 12);
@@ -405,13 +427,17 @@ describe('simulate', () => {
 
   it('reports that the quality term had nothing to work with', () => {
     expect(simulate(stand(), OPT).qualityAvailable).toBe(false);
-    const withQsm = stand().map((t, i) => ({ ...t, confidence: i % 2 ? 0.4 : 0.9 }));
-    expect(simulate(withQsm, OPT).qualityAvailable).toBe(true);
+    // Scan coverage alone is not a defect score.
+    const covered = stand().map((t, i) => ({ ...t, confidence: i % 2 ? 0.4 : 0.9 }));
+    expect(simulate(covered, OPT).qualityAvailable).toBe(false);
+    const measured = stand().map((t, i) => ({ ...t, defect: i % 2 ? 0.4 : 0 }));
+    expect(simulate(measured, OPT).qualityAvailable).toBe(true);
   });
 
-  /** With the quality weight redistributed, 'quality' thinning without a
-   *  QSM behaves as the size thinning it has actually become — rather
-   *  than as a mostly-random selection that looks like quality work. */
+  /** With the quality weight redistributed, 'quality' thinning with no
+   *  measured defect behaves as the size thinning it has actually become
+   *  — rather than as a mostly-random selection that looks like quality
+   *  work. */
   it('quality thinning without a QSM sorts by size, not by chance', () => {
     const p = simulate(stand(), { ...OPT, strategy: 'quality' });
     const sel = p.removed.filter(t => !p.forced.includes(t));
@@ -469,5 +495,54 @@ describe('simulate', () => {
     expect(new Set(p.removed.map(t => t.treeId)).size).toBe(p.removed.length);
     const baSum = p.removed.reduce((a, t) => a + t.ba, 0);
     expect(p.baBefore - baSum / p.plotAreaHa).toBeCloseTo(p.baAfter, 10);
+  });
+});
+
+describe('stemDefect', () => {
+  it('counts no lean up to 5°, a full defect from 10°, either way', () => {
+    expect(stemDefect(3, null)).toBe(0);
+    expect(stemDefect(5, null)).toBe(0);
+    expect(stemDefect(7.5, null)).toBeCloseTo(0.5, 12);
+    expect(stemDefect(10, null)).toBe(1);
+    expect(stemDefect(40, null)).toBe(1);
+    expect(stemDefect(-12, null)).toBe(1);
+  });
+
+  it('counts a QSM taper reversal as a full defect, other notes not', () => {
+    expect(stemDefect(0, ['taper-reversal'])).toBe(1);
+    expect(stemDefect(0, ['gap-bridged', 'leaves-out'])).toBe(0);
+  });
+
+  it('takes the worse of the two, and is NaN only when neither was measured', () => {
+    expect(stemDefect(7.5, [])).toBeCloseTo(0.5, 12);
+    expect(stemDefect(NaN, [])).toBe(0);
+    expect(stemDefect(NaN, null)).toBeNaN();
+  });
+});
+
+/** With a plot boundary the per-hectare basal area counts each tree at
+ *  the edge correction's weight, as the Plot boundary panel does. It
+ *  divided every tree's full basal area by the boundary's area. */
+describe('simulate with inclusion weights', () => {
+  const trees = [tree(1, 0, 30, 0.30), tree(2, 10, 30, 0.30), tree(3, 20, 30, 0.30)];
+  const opts: SimulateOptions = { ...OPTS, targetBaPerHa: 0, roadSpacing: 40, boomReach: 100 };
+
+  it('weights the stand basal area', () => {
+    const whole = simulate(trees, opts);
+    const half = simulate(trees, { ...opts, weights: new Map([[1, 0.5], [2, 0.5], [3, 0.5]]) });
+    expect(half.baBefore).toBeCloseTo(whole.baBefore / 2, 10);
+    expect(half.baBefore).toBeCloseTo(1.5 * g(0.30) / 0.04, 10);
+  });
+
+  it('counts a tree missing from the weights as outside the plot', () => {
+    const p = simulate(trees, { ...opts, weights: new Map([[1, 1]]) });
+    expect(p.baBefore).toBeCloseTo(g(0.30) / 0.04, 10);
+  });
+
+  it('removes down to the target on the weighted figure', () => {
+    const w = new Map([[1, 1], [2, 1], [3, 1]]);
+    const target = g(0.30) / 0.04;     // keep one whole tree's worth
+    const p = simulate(trees, { ...opts, targetBaPerHa: target, weights: w });
+    expect(p.baAfter).toBeLessThanOrEqual(target + 1e-9);
   });
 });

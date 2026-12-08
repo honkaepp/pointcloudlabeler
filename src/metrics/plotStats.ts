@@ -9,8 +9,7 @@
 
 import type { TreeMetric, TreeQsm, QsmResult, StemFit } from '../persistence/octreeReader';
 import type { PlotBoundary, EdgeCorrection } from '../components/shell/OctreeShellContext';
-import { plotAreaHa, treeWeight } from '../utils/plotBoundary';
-import { topFractionMean } from './stats';
+import { plotAreaHa, stemCentreInside, treeWeight } from '../utils/plotBoundary';
 
 export interface PlotStats {
   areaHa: number;
@@ -110,6 +109,86 @@ export function computePlotStats(
   };
 }
 
+/** Each in-plot tree's inclusion weight, by tree id — what
+ *  computePlotStats counted it as. A tree absent from the map is outside
+ *  the plot. For callers that weight a per-tree quantity of their own
+ *  (biomass, a thinning plan) the same way the panel weights basal area. */
+export function inclusionWeights(stats: PlotStats): Map<number, number> {
+  return new Map(stats.insideRows.map(r => [r.tree.treeId, r.weight]));
+}
+
+/** The plot area to use when no boundary is set: the rectangle around
+ *  the positioned stems, in hectares, never below 0.0025 ha (25 m²) so a
+ *  plot of one or two trees cannot divide by almost nothing. A rough
+ *  figure that overstates any plot that is not a rectangle, and every
+ *  caller says so beside the numbers it produces. */
+export function estimatedPlotAreaHa(points: ReadonlyArray<{ x: number; y: number }>): number | null {
+  const xs = points.map(t => t.x).filter(Number.isFinite);
+  const ys = points.map(t => t.y).filter(Number.isFinite);
+  if (xs.length === 0 || ys.length === 0) return null;
+  const span = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+  return Math.max(0.0025, span / 10000);
+}
+
+/** Trees per hectare the dominant height averages. */
+export const TOP_HEIGHT_STEMS_PER_HA = 100;
+
+/** How every screen names the dominant height's basis, so the Inventory
+ *  tab, the Density metrics panel and the report cannot describe one
+ *  figure three ways. */
+export const DOMINANT_HEIGHT_BASIS = '100 thickest/ha';
+
+export interface TopHeight {
+  /** Mean height of the trees taken, m. NaN when there were none. */
+  value: number;
+  /** How many trees it averages. */
+  count: number;
+  /** How many the definition asks for: 100 per hectare of plot. Larger
+   *  than `count` when the plot has fewer measured trees than that. */
+  target: number;
+}
+
+/** Dominant height, as forestry defines top height: the mean height of
+ *  the 100 thickest trees per hectare — n = round(100 × plot area in ha),
+ *  at least 1 — over the trees with both a diameter and a height.
+ *
+ *  One definition, because there were two: the Inventory tab averaged
+ *  the tallest 20 % of the trees and the Density metrics panel and the
+ *  report the tallest 10 %, so one plot had two dominant heights on two
+ *  screens. A share of the tree count is not top height either: it moves
+ *  with stand density, where 100 per hectare is a fixed sample of the
+ *  largest trees whatever the stocking.
+ *
+ *  With a boundary, only trees whose stem centre is inside it are
+ *  candidates — the thickest trees of the plot, not of the cloud around
+ *  it. The area is whatever the caller divides its per-hectare figures
+ *  by, so the count follows the same area basis. */
+export function topHeight(
+  metrics: TreeMetric[],
+  areaHa: number,
+  boundary: PlotBoundary | null = null,
+): TopHeight {
+  if (!(Number.isFinite(areaHa) && areaHa > 0)) return { value: NaN, count: 0, target: 0 };
+  const target = Math.max(1, Math.round(TOP_HEIGHT_STEMS_PER_HA * areaHa));
+  const candidates = metrics.filter(t =>
+    Number.isFinite(t.dbh) && t.dbh > 0 && Number.isFinite(t.height) && t.height > 0
+    && (!boundary || (Number.isFinite(t.x) && Number.isFinite(t.y) && stemCentreInside([t.x, t.y], boundary))));
+  // Thickest first; the id settles equal diameters, so the same plot
+  // always takes the same trees.
+  candidates.sort((a, b) => (b.dbh - a.dbh) || (a.treeId - b.treeId));
+  const taken = candidates.slice(0, target);
+  if (taken.length === 0) return { value: NaN, count: 0, target };
+  return { value: taken.reduce((s, t) => s + t.height, 0) / taken.length, count: taken.length, target };
+}
+
+/** "mean of the 4 thickest (100/ha)", or "… 3 of 4 thickest …" when the
+ *  plot has fewer measured trees than the definition asks for. */
+export function topHeightNote(t: TopHeight): string {
+  if (t.count === 0) return `no tree with a diameter and a height · ${DOMINANT_HEIGHT_BASIS}`;
+  const n = t.count < t.target ? `${t.count} of ${t.target}` : `${t.count}`;
+  return `mean of ${n} trees · ${DOMINANT_HEIGHT_BASIS}`;
+}
+
 /** Plot-level tree statistics, with each figure taken over the trees
  *  that have what IT needs.
  *
@@ -133,14 +212,24 @@ export interface TreeStats {
   basalAreaTotal: number;
   /** Basal-area weighted mean height over the trees that have both. */
   loreyMeanHeight: number;
-  /** Mean height of the tallest tenth of the MEASURED heights. */
+  /** Mean height of the 100 thickest trees per hectare — `topHeight`. */
   dominantHeight: number;
+  /** How many trees the dominant height averages… */
   topNCount: number;
+  /** …and how many the plot area asks for. */
+  topNTarget: number;
 }
 
 const basalArea = (dbh: number) => Math.PI * (dbh * 0.5) ** 2;
 
-export function treeStats(metrics: TreeMetric[]): TreeStats {
+/** `areaHa` is the area the caller's per-hectare figures divide by and
+ *  `boundary` the plot boundary when that area is one: the dominant
+ *  height takes its tree count from them (see `topHeight`). */
+export function treeStats(
+  metrics: TreeMetric[],
+  areaHa: number,
+  boundary: PlotBoundary | null = null,
+): TreeStats {
   const withDbh = metrics.filter(t => Number.isFinite(t.dbh) && t.dbh > 0);
   const withHeight = metrics.filter(t => Number.isFinite(t.height) && t.height > 0);
   const withBoth = metrics.filter(t =>
@@ -151,7 +240,7 @@ export function treeStats(metrics: TreeMetric[]): TreeStats {
   const baBoth = withBoth.reduce((a, t) => a + basalArea(t.dbh), 0);
   const baWeightedH = withBoth.reduce((a, t) => a + basalArea(t.dbh) * t.height, 0);
 
-  const dominant = topFractionMean(withHeight.map(t => t.height), 0.10);
+  const dominant = topHeight(metrics, areaHa, boundary);
 
   return {
     treeCount: metrics.length,
@@ -161,6 +250,7 @@ export function treeStats(metrics: TreeMetric[]): TreeStats {
     loreyMeanHeight: baBoth > 0 ? baWeightedH / baBoth : NaN,
     dominantHeight: dominant.value,
     topNCount: dominant.count,
+    topNTarget: dominant.target,
   };
 }
 

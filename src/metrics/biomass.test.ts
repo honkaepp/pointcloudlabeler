@@ -3,7 +3,7 @@ import type { TreeQsm } from '../persistence/octreeReader';
 import {
   SPECIES_DENSITIES, DEFAULT_BIOMASS_PARAMS,
   biomassParamsForSpecies, computeTreeBiomass, computeSpeciesAwareBiomass,
-  computeBiomassTotals,
+  computeBiomassTotals, weightTreeBiomass,
 } from './biomass';
 
 /** A QSM tree with just the fields biomass reads; the rest are geometry
@@ -200,5 +200,34 @@ describe('computeBiomassTotals', () => {
     expect(tot.biomassStd).toBe(0);
     expect(tot.carbonStd).toBe(0);
     expect(Number.isNaN(tot.co2eStd)).toBe(false);
+  });
+});
+
+/** With a plot boundary the report counts each tree's biomass at the
+ *  weight the edge correction gives it, as the Plot boundary panel does
+ *  for basal area and stem volume. */
+describe('weightTreeBiomass', () => {
+  const pine = biomassParamsForSpecies('pine', DEFAULT_BIOMASS_PARAMS);
+  const t = computeTreeBiomass(tree(1, 0.6, { stemVolumeStd: 0.03, branchVolume: 0.2 }), pine);
+
+  it('scales every quantity and its uncertainty by the weight', () => {
+    const h = weightTreeBiomass(t, 0.5);
+    expect(h.biomass).toBeCloseTo(t.biomass / 2, 12);
+    expect(h.biomassStd).toBeCloseTo(t.biomassStd / 2, 12);
+    expect(h.co2e).toBeCloseTo(t.co2e / 2, 12);
+    expect(h.volumeStd).toBeCloseTo(t.volumeStd / 2, 12);
+    expect(h.density).toBe(t.density);
+  });
+
+  it('makes two half trees total what one whole tree does', () => {
+    const whole = computeBiomassTotals([t]);
+    const halves = computeBiomassTotals([weightTreeBiomass(t, 0.5), weightTreeBiomass({ ...t, treeId: 2 }, 0.5)]);
+    expect(halves.biomass).toBeCloseTo(whole.biomass, 10);
+    expect(halves.carbon).toBeCloseTo(whole.carbon, 10);
+  });
+
+  it('counts a tree outside the plot as nothing', () => {
+    expect(weightTreeBiomass(t, 0).biomass).toBe(0);
+    expect(weightTreeBiomass(t, NaN).biomass).toBe(0);
   });
 });

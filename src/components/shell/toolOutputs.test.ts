@@ -97,6 +97,13 @@ describe('every analysis panel can be stopped and its output taken back', () => 
 describe('every long run can be stopped', () => {
   const stages = ['segment', 'li2012', 'treeiso', 'leafwood', 'deadwood', 'qsm', 'pointqc', 'terrain', 'density', 'stemfit', 'classify_ground', 'export', 'subset', 'metrics', 'm3c2', 'centerlines', 'tst', 'align', 'register', 'transform'];
 
+  it('stops a conversion (an import) too, and removes the partial dataset', () => {
+    expect(rust).toMatch(/pub const IMPORT_STAGE: &str = "import";/);
+    expect(rust).toMatch(/crate::commands::cancel::token\(IMPORT_STAGE\)/);
+    expect(rust).toMatch(/fn clean_stopped_import\(/);
+    expect(read('src/components/shell/EditorShell.tsx')).toContain("cancelStage('import')");
+  });
+
   it('takes a stop token in every stage that reports progress and runs for minutes', () => {
     for (const st of stages) {
       expect(rust, `stage ${st} has no cancel token`).toMatch(new RegExp(`cancel::token\\("${st}"\\)`));

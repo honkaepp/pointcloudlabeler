@@ -5,7 +5,10 @@
 //
 // Defaults are calibrated for Nordic / Finnish softwood (saha / kuitu /
 // energia). All fields are editable inline so a non-Nordic user can
-// retune for their own market without a code change.
+// retune for their own market without a code change. The table and the
+// stump height are preferences, kept across restarts and shared with the
+// Stem taper panel (metrics/assortmentSettings.ts); the tree picked in
+// the table is kept while the panel is closed (panelSession.ts).
 //
 // Read-only on the cached QSM (no Rust changes).
 
@@ -14,9 +17,12 @@ import { useOctreeShell } from './OctreeShellContext';
 import type { QsmResult } from '../../persistence/octreeReader';
 import { useProject } from '../../context/ProjectContext';
 import {
-  buckTree, plotTotals as computePlotTotals, taperPoints, sanitizeLengths,
-  type Assortment, type BuckingResult,
+  buckTree, plotTotals as computePlotTotals, taperPoints,
+  type BuckingResult,
 } from '../../metrics/bucking';
+import { setBuckingSettings, useBuckingSettings } from '../../metrics/assortmentSettings';
+import AssortmentEditor from './AssortmentEditor';
+import { panelScope, usePanelState } from './panelSession';
 import { csvNum, csvBlob } from '../../io/csv';
 import { currencyCsvSuffix, getCurrency, setCurrency, MAX_CURRENCY_LEN } from '../../metrics/currency';
 import { saveCsvFile } from '../../io/saveDownload';
@@ -26,12 +32,8 @@ interface Desktop {
   octreeTreeSummary?: (dir: string) => Promise<{ treeId: number; count: number; bboxMin: [number, number, number]; bboxMax: [number, number, number] }[]>;
 }
 
-// Defaults: Finnish softwood market, autumn 2025 ballpark.
-const DEFAULT_ASSORTMENTS: Assortment[] = [
-  { id: 'saw',    name: 'Sawlog',  minTopDcm: 16, lengths: [3.7, 4.0, 4.3, 4.6, 4.9, 5.2, 5.5], pricePerM3: 60, colour: '#6fa8dc' },
-  { id: 'pulp',   name: 'Pulpwood',minTopDcm:  7, lengths: [2.7, 3.0, 3.3, 3.6, 3.9, 4.2, 4.5, 4.8, 5.0], pricePerM3: 30, colour: '#67d391' },
-  { id: 'energy', name: 'Energy',  minTopDcm:  5, lengths: [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0], pricePerM3: 15, colour: '#e6c068' },
-];
+// The default assortments (Finnish softwood market) live with the
+// table itself, in metrics/assortmentSettings.ts.
 const WASTE_COLOUR = '#7f7f7f';
 
 // --- Panel --------------------------------------------------------------
@@ -46,12 +48,16 @@ export default function BuckingPanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [assortments, setAssortments] = useState<Assortment[]>(DEFAULT_ASSORTMENTS);
-  const [stumpHeight, setStumpHeight] = useState(0.10);
+  // A preference, not a result: kept across restarts, and the same table
+  // the Stem taper panel bucks with (metrics/assortmentSettings.ts).
+  const { assortments, stumpHeight } = useBuckingSettings();
+  const setStumpHeight = (h: number) => { setBuckingSettings({ stumpHeight: h }); };
   // The prices below are whatever the user's own market quotes; the
   // symbol they are printed with has to be too. See metrics/currency.ts.
   const [currency, setCurrencyState] = useState<string>(() => getCurrency());
-  const [selectedTreeId, setSelectedTreeId] = useState<number | null>(null);
+  // The tree picked in the table stays picked while the panel is closed.
+  const kept = panelScope('bucking', octree?.dir);
+  const [selectedTreeId, setSelectedTreeId] = usePanelState<number | null>(kept, 'selectedTreeId', null);
 
   const refresh = useCallback(async () => {
     if (!project?.folder || !octree?.dir) { setQsm(null); setBboxes(null); return; }
@@ -267,77 +273,9 @@ export default function BuckingPanel() {
             title="Symbol or code the prices below and every revenue figure are in - EUR, USD, kr, CHF, R$. Saved for every project."
           />
         </div>
-        <div className="grid grid-cols-[68px_1fr_60px_60px_56px] gap-1 items-center mono text-[10px]" style={{ color: 'var(--text-dim)' }}>
-          <span>class</span>
-          <span>lengths (m)</span>
-          <span className="text-right">min top</span>
-          <span className="text-right">{currency}/m³</span>
-          <span></span>
-        </div>
-        {assortments.map((a, i) => (
-          <div key={a.id} className="grid grid-cols-[68px_1fr_60px_60px_56px] gap-1 items-center">
-            <span className="mono text-[10.5px]" style={{ color: a.colour }}>{a.name}</span>
-            <input
-              className="bg-transparent mono text-[10px] px-1 py-0.5"
-              style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-              value={a.lengths.join(', ')}
-              onChange={(e) => {
-                // sanitizeLengths, not just isFinite: a zero-length module
-                // makes the bucker cut forever at the same height, and
-                // typing "0.5" passes through "0" and "0." on the way.
-                const ls = sanitizeLengths(e.target.value.split(',').map(v => parseFloat(v.trim())));
-                const next = [...assortments];
-                next[i] = { ...a, lengths: ls };
-                setAssortments(next);
-              }}
-            />
-            <input
-              type="number" step={1} min={1} max={50}
-              className="bg-transparent mono text-[10.5px] px-1 py-0.5 text-right"
-              style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-              value={a.minTopDcm}
-              onChange={(e) => {
-                const next = [...assortments];
-                next[i] = { ...a, minTopDcm: parseFloat(e.target.value) || 0 };
-                setAssortments(next);
-              }}
-            />
-            <input
-              type="number" step={1} min={0}
-              className="bg-transparent mono text-[10.5px] px-1 py-0.5 text-right"
-              style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-              value={a.pricePerM3}
-              onChange={(e) => {
-                const next = [...assortments];
-                next[i] = { ...a, pricePerM3: parseFloat(e.target.value) || 0 };
-                setAssortments(next);
-              }}
-            />
-            <button
-              className="btn !h-6 !px-1 mono text-[9.5px]"
-              onClick={() => setAssortments(assortments.filter((_, j) => j !== i))}
-              title="Remove this assortment"
-            >
-              ✕
-            </button>
-          </div>
-        ))}
-        <div className="flex items-center justify-between">
-          <button
-            className="btn !h-6 !px-2 mono text-[10px]"
-            onClick={() => setAssortments(DEFAULT_ASSORTMENTS)}
-          >
-            Reset to Nordic defaults
-          </button>
-          <button
-            className="btn !h-6 !px-2 mono text-[10px]"
-            onClick={() => setAssortments([
-              ...assortments,
-              { id: `custom${assortments.length}`, name: 'Custom', minTopDcm: 5, lengths: [3.0], pricePerM3: 10, colour: '#b489d9' },
-            ])}
-          >
-            + Add class
-          </button>
+        <AssortmentEditor currency={currency} />
+        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
+          The table and the stump height are saved for every project. Stem taper cuts its stem with the same table.
         </div>
       </div>
 

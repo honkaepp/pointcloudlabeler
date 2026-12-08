@@ -10,7 +10,29 @@ import { useEffect, useMemo, useState } from 'react';
 import { cancelStage, canCancel } from '../../ui/cancelStage';
 import { useOctreeShell } from './OctreeShellContext';
 import DualRangeSlider from './DualRangeSlider';
-import { CLASS_OPTIONS } from './FiltersPanel';
+import { classOptionsFor } from './FiltersPanel';
+
+/** The classes Subset shows a chip for: the Filters panel's list as the
+ *  dataset names them, with ASPRS class 1 (unclassified) added, which
+ *  most clouds carry and the Filters list leaves out. */
+export function subsetClassOptions(names: Record<string, string> | undefined): { code: number; label: string; swatch: string }[] {
+  const opts = classOptionsFor(names);
+  if (opts.some(o => o.code === 1)) return opts;
+  return [...opts, { code: 1, label: names?.[1] ?? 'Unclassified', swatch: '#8c8c8c' }];
+}
+
+/** The backend's class filter is a KEEP-list. The panel asks which
+ *  classes to DROP, and sends every other code (0–255), so a class with
+ *  no chip, class 1 among them, is kept. A keep-list of just the ticked
+ *  chips dropped every class not listed as soon as one was unticked.
+ *  Undefined when nothing is dropped: no constraint at all. */
+export function subsetClassKeepList(dropped: readonly number[]): number[] | undefined {
+  if (dropped.length === 0) return undefined;
+  const drop = new Set(dropped);
+  const keep: number[] = [];
+  for (let c = 0; c < 256; c++) if (!drop.has(c)) keep.push(c);
+  return keep;
+}
 
 interface Desktop {
   octreeSubset?: (args: {
@@ -73,8 +95,11 @@ export default function SubsetPanel() {
   // supported this — the panel just never sent it, so "extract just the
   // ground points as a new dataset" had no direct path even though
   // Subset is the tool for exactly that.
-  const [keepClasses, setKeepClasses] = useState<number[]>(() => CLASS_OPTIONS.map(o => o.code));
-  const toggleClass = (code: number) => setKeepClasses(prev =>
+  // Kept as the classes to drop: unticking a chip drops exactly that
+  // class, and every class without a chip is kept.
+  const classOptions = useMemo(() => subsetClassOptions(octree?.meta.classNames), [octree]);
+  const [dropClasses, setDropClasses] = useState<number[]>([]);
+  const toggleClass = (code: number) => setDropClasses(prev =>
     prev.includes(code) ? prev.filter(c => c !== code) : [...prev, code].sort((a, b) => a - b));
 
 
@@ -94,10 +119,10 @@ export default function SubsetPanel() {
       xRange: toRange(x), yRange: toRange(y), zRange: toRange(z),
       intensityRange: toRange(intensity), treeIdRange: toRange(treeId),
       extraRanges: extraRangePayload.length ? extraRangePayload : undefined,
-      // A keep-list, matching the export dialog's shape. Undefined when
-      // every class is ticked, so the common case sends no constraint at
-      // all rather than an all-inclusive list.
-      classes: keepClasses.length === CLASS_OPTIONS.length ? undefined : keepClasses,
+      // A keep-list, matching the export dialog's shape: every class but
+      // the unticked ones. Undefined when every class is ticked, so the
+      // common case sends no constraint at all.
+      classes: subsetClassKeepList(dropClasses),
     };
 
     setRunning(true); setPct(0); setError(null); setResult(null);
@@ -147,8 +172,8 @@ export default function SubsetPanel() {
 
       <Section label="Classification">
         <div className="flex flex-wrap gap-1">
-          {CLASS_OPTIONS.map(opt => {
-            const on = keepClasses.includes(opt.code);
+          {classOptions.map(opt => {
+            const on = !dropClasses.includes(opt.code);
             return (
               <button
                 key={opt.code}
@@ -169,9 +194,9 @@ export default function SubsetPanel() {
           })}
         </div>
         <div className="mono text-[9px] mt-1" style={{ color: 'var(--text-mute)' }}>
-          {keepClasses.length === CLASS_OPTIONS.length
+          {dropClasses.length === 0
             ? 'All classes kept — no constraint is sent.'
-            : `Keeping ${keepClasses.length} of ${CLASS_OPTIONS.length} classes.`}
+            : `Dropping class ${dropClasses.join(', ')}; every other class is kept.`}
         </div>
       </Section>
 

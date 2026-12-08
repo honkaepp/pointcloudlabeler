@@ -1867,6 +1867,8 @@ fn phase1_parallel_bin(
     // packed size crosses SPILL_THRESHOLD_BYTES — see ChunkSink).
     spill_dir: PathBuf,
     progress: StagedSink,
+    // Asked between batches: a Stop ends the pass with IMPORT_STOPPED.
+    cancel: &std::sync::atomic::AtomicBool,
     // Returns, in order: staged per-chunk packed bytes (in memory or on
     // disk), cube bbox, quantisation scale, offset, total source points,
     // extras report, the observed (min, max) of the decoded tree ids
@@ -2144,6 +2146,9 @@ fn phase1_parallel_bin(
     let mut intensity_minmax: (u16, u16) = (u16::MAX, 0);
 
     while processed < total {
+        if crate::commands::cancel::stopped(cancel) {
+            return Err(IMPORT_STOPPED.to_string());
+        }
         let take = (total - processed).min(BATCH_POINTS as u64) as usize;
         let take_bytes = take * point_size;
         if let Some(d) = decompressor.as_mut() {
@@ -2514,7 +2519,28 @@ fn phase23_build_write(
     // As much memory at once as the machine can spare.
     phase23_build_write_with(
         source, bbox, scale, offset, root_spacing, max_depth, stride, out_dir, progress,
-        build_groups::build_budget(),
+        build_groups::build_budget(), None,
+    )
+}
+
+/// phase23_build_write that a Stop ends between groups of chunks, with
+/// IMPORT_STOPPED — the conversion of an import.
+#[allow(clippy::too_many_arguments)]
+fn phase23_build_write_stoppable(
+    source: ChunkSource,
+    bbox: Aabb,
+    scale: [f64; 3],
+    offset: [f64; 3],
+    root_spacing: f64,
+    max_depth: u32,
+    stride: usize,
+    out_dir: &Path,
+    progress: StagedSink,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<(Vec<TileMeta>, u64), String> {
+    phase23_build_write_with(
+        source, bbox, scale, offset, root_spacing, max_depth, stride, out_dir, progress,
+        build_groups::build_budget(), Some(cancel),
     )
 }
 
@@ -2532,6 +2558,7 @@ fn phase23_build_write_with(
     out_dir: &Path,
     progress: StagedSink,
     budget: u64,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<(Vec<TileMeta>, u64), String> {
     // Any sidecar in this directory belongs to whatever dataset used to
     // live here, not to the one about to be written. See the helper.
@@ -2569,6 +2596,9 @@ fn phase23_build_write_with(
 
     let result = (|| -> Result<(), String> {
         for group in &groups {
+            if cancel.is_some_and(crate::commands::cancel::stopped) {
+                return Err(IMPORT_STOPPED.to_string());
+            }
             // 1. Pull this group's inputs out of the staging area (frees
             //    the memory / deletes the temp file as it goes).
             let inputs: Vec<(usize, Vec<u8>)> = group
@@ -2855,8 +2885,18 @@ pub async fn cloud_import_octree(
     // (see pointfile::PointFileMapping). Missing ⇒ the probe's guess.
     // Ignored for LAS/LAZ, whose record is read directly.
     mapping: Option<super::pointfile::PointFileMapping>,
+    // What to do when `out_dir` already holds a dataset: "refuse" (the
+    // default — the error starts with DATASET_EXISTS so the editor can
+    // ask), "keep" (keep both: the new one goes to a free name beside
+    // it) or "replace". See import_target.
+    if_exists: Option<String>,
 ) -> Result<OctreeImportResult, String> {
     let progress = Progress::window(window, "octree-progress");
+    let (out_dir, name) = import_target(&out_dir, &name, IfExists::parse(if_exists.as_deref())?)?;
+    // One conversion at a time; its Stop is the "import" stage.
+    let run = crate::commands::cancel::try_begin(IMPORT_STAGE)
+        .ok_or_else(|| "a conversion is already running — wait for it, or stop it first".to_string())?;
+    let cancel = crate::commands::cancel::token(IMPORT_STAGE);
     let depth = max_depth.min(HARD_MAX_DEPTH);
     let spacing = root_spacing.max(0.0);
     let tree_extra = tree_id_extra_name.unwrap_or_default();
@@ -2867,23 +2907,116 @@ pub async fn cloud_import_octree(
     let include_dw = include_deadwood.unwrap_or(true);
     if super::pointfile::PointFileKind::of_path(&src_path).is_some() {
         return crate::rt::spawn_blocking(move || {
-            run_import_pointfile(
+            let _run = run;
+            run_import_pointfile_stoppable(
                 &|stage, p| emit_progress(&progress, stage, p),
-                &src_path, &out_dir, &name, &scanner_type, spacing, depth, mapping.as_ref(), include_dw,
+                &src_path, &out_dir, &name, &scanner_type, spacing, depth, mapping.as_ref(), include_dw, &cancel,
             )
         })
         .await
         .map_err(|e| format!("join error: {e}"))?;
     }
     crate::rt::spawn_blocking(move || {
-        run_convert(
+        let _run = run;
+        run_convert_stoppable(
             &|stage, p| emit_progress(&progress, stage, p),
             &src_path, &out_dir, &name, &scanner_type, spacing, depth,
-            &tree_extra, &sem_extra, &standing_dw, &laying_dw, &extras, include_dw,
+            &tree_extra, &sem_extra, &standing_dw, &laying_dw, &extras, include_dw, &cancel,
         )
     })
     .await
     .map_err(|e| format!("join error: {e}"))?
+}
+
+/// The stage a conversion into a dataset answers Stop on: the editor's
+/// import and `dataset.import`.
+pub const IMPORT_STAGE: &str = "import";
+
+/// What a stopped conversion returns. The editor tells a stop from a
+/// failure by this start.
+pub const IMPORT_STOPPED: &str = "Stopped — the conversion was cancelled";
+
+/// The start of the error an import gives when its dataset directory
+/// is already taken and it was not told what to do: the editor reads it
+/// and asks (keep both, replace, cancel).
+pub const DATASET_EXISTS: &str = "DATASET_EXISTS";
+
+/// What an import does when its dataset directory already holds a dataset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IfExists {
+    /// Do nothing and say so (DATASET_EXISTS). The default.
+    Refuse,
+    /// Keep both: the new dataset goes to the first free name beside it.
+    Keep,
+    /// Replace it, with its edits, review marks, species and branches.
+    Replace,
+}
+
+impl IfExists {
+    pub fn parse(s: Option<&str>) -> Result<Self, String> {
+        match s.map(str::trim) {
+            None | Some("") | Some("refuse") => Ok(IfExists::Refuse),
+            Some("keep") | Some("keepBoth") => Ok(IfExists::Keep),
+            Some("replace") => Ok(IfExists::Replace),
+            Some(other) => Err(format!("unknown ifExists '{other}': use 'refuse', 'keep' or 'replace'")),
+        }
+    }
+}
+
+/// A directory with anything in it: a dataset, or what is left of one.
+fn dir_is_taken(dir: &Path) -> bool {
+    std::fs::read_dir(dir).map(|mut d| d.next().is_some()).unwrap_or(false)
+}
+
+/// Where an import writes, and under which name, given what is there.
+///
+/// Importing a file whose name matched an existing dataset used to
+/// rebuild that dataset in place, and the rebuild deletes its sidecars
+/// (patches.bin, treemap.json, review.json, species.json, plot.json,
+/// branches.json — see clear_stale_sidecars): every hand edit, review
+/// mark, species and branch was gone, with nothing asked. Now a taken
+/// directory is refused unless the caller says to keep both (a free
+/// name `<dir>_2`, `<dir>_3`, … and the name `<name> (2)` with it) or
+/// to replace it.
+pub fn import_target(out_dir: &str, name: &str, if_exists: IfExists) -> Result<(String, String), String> {
+    let path = crate::fsgrant::os_path(out_dir);
+    if !dir_is_taken(&path) {
+        return Ok((out_dir.to_string(), name.to_string()));
+    }
+    match if_exists {
+        IfExists::Replace => Ok((out_dir.to_string(), name.to_string())),
+        IfExists::Refuse => Err(format!(
+            "{DATASET_EXISTS}: {} already holds a dataset. Importing into it would replace it, and with it \
+             its edits, review marks, species and branches. Keep both (a new name), or replace it explicitly.",
+            path.display()
+        )),
+        IfExists::Keep => {
+            let parent = path.parent().ok_or_else(|| format!("{} has no parent directory", path.display()))?;
+            let base = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "dataset".into());
+            for i in 2u32.. {
+                let candidate = parent.join(format!("{base}_{i}"));
+                if !dir_is_taken(&candidate) {
+                    return Ok((candidate.to_string_lossy().into_owned(), format!("{name} ({i})")));
+                }
+            }
+            unreachable!("an unused number")
+        }
+    }
+}
+
+/// After a stopped conversion: what is left of the dataset it was
+/// writing goes. `existed` says the directory held a dataset before
+/// (the user chose to replace it): stopped in the first pass, which
+/// only fills `.chunks_tmp`, that dataset is still whole and stays;
+/// once the build has begun its files are already overwritten, and the
+/// partial directory is removed like a new one.
+fn clean_stopped_import(out_path: &Path, existed: bool, building: bool) {
+    if existed && !building {
+        let _ = std::fs::remove_dir_all(out_path.join(".chunks_tmp"));
+        let _ = std::fs::remove_file(out_path.join(".import_stage.las"));
+    } else {
+        let _ = std::fs::remove_dir_all(out_path);
+    }
 }
 
 /// A text, PLY or E57 file into a dataset — `run_convert` for the files
@@ -2915,6 +3048,34 @@ pub fn run_import_pointfile(
     )
 }
 
+/// run_import_pointfile that a Stop on `cancel` ends, the partial
+/// dataset removed.
+#[allow(clippy::too_many_arguments)]
+pub fn run_import_pointfile_stoppable(
+    progress: StagedSink,
+    src_path: &str,
+    out_dir: &str,
+    name: &str,
+    scanner_type: &str,
+    root_spacing: f64,
+    max_depth: u32,
+    mapping: Option<&super::pointfile::PointFileMapping>,
+    include_deadwood: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<OctreeImportResult, String> {
+    let guessed;
+    let mapping = match mapping {
+        Some(m) => m,
+        None => {
+            guessed = super::pointfile::probe(src_path)?.suggested;
+            &guessed
+        }
+    };
+    super::pointfile::import_pointfile_stoppable(
+        progress, src_path, out_dir, name, scanner_type, root_spacing, max_depth, mapping, include_deadwood, cancel,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run_convert(
     progress: StagedSink,
@@ -2931,8 +3092,74 @@ pub fn run_convert(
     extra_names: &[String],
     include_deadwood: bool,
 ) -> Result<OctreeImportResult, String> {
-    let started = std::time::Instant::now();
+    // Nothing asks this one to stop.
+    let never = std::sync::atomic::AtomicBool::new(false);
+    run_convert_stoppable(
+        progress, src_path, out_dir, name, scanner_type, root_spacing, max_depth,
+        tree_id_extra_name, semantic_extra_name, standing_deadwood_extra_name, laying_deadwood_extra_name,
+        extra_names, include_deadwood, &never,
+    )
+}
+
+/// run_convert that a Stop on `cancel` ends — between batches of the
+/// first pass and between groups of the build — with IMPORT_STOPPED,
+/// and the partial dataset removed (clean_stopped_import).
+#[allow(clippy::too_many_arguments)]
+pub fn run_convert_stoppable(
+    progress: StagedSink,
+    src_path: &str,
+    out_dir: &str,
+    name: &str,
+    scanner_type: &str,
+    root_spacing: f64,
+    max_depth: u32,
+    tree_id_extra_name: &str,
+    semantic_extra_name: &str,
+    standing_deadwood_extra_name: &str,
+    laying_deadwood_extra_name: &str,
+    extra_names: &[String],
+    include_deadwood: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<OctreeImportResult, String> {
     let out_path = crate::fsgrant::os_path(out_dir);
+    let existed = out_path.join("metadata.json").exists();
+    let mut building = false;
+    let result = convert_into(
+        progress, src_path, &out_path, name, scanner_type, root_spacing, max_depth,
+        tree_id_extra_name, semantic_extra_name, standing_deadwood_extra_name, laying_deadwood_extra_name,
+        extra_names, include_deadwood, cancel, &mut building,
+    );
+    if result.is_err() && crate::commands::cancel::stopped(cancel) {
+        clean_stopped_import(&out_path, existed, building);
+        return Err(if existed && !building {
+            format!("{IMPORT_STOPPED}; the dataset that was there is unchanged.")
+        } else {
+            format!("{IMPORT_STOPPED}; the partial dataset was removed.")
+        });
+    }
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn convert_into(
+    progress: StagedSink,
+    src_path: &str,
+    out_path: &Path,
+    name: &str,
+    scanner_type: &str,
+    root_spacing: f64,
+    max_depth: u32,
+    tree_id_extra_name: &str,
+    semantic_extra_name: &str,
+    standing_deadwood_extra_name: &str,
+    laying_deadwood_extra_name: &str,
+    extra_names: &[String],
+    include_deadwood: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+    building: &mut bool,
+) -> Result<OctreeImportResult, String> {
+    let started = std::time::Instant::now();
+    let out_path = out_path.to_path_buf();
     create_dir_all(&out_path).map_err(|e| format!("create out dir: {e}"))?;
 
     progress("open", 0.0);
@@ -2941,7 +3168,7 @@ pub fn run_convert(
         tree_id_extra_name, semantic_extra_name,
         standing_deadwood_extra_name, laying_deadwood_extra_name,
         extra_names, include_deadwood,
-        out_path.join(".chunks_tmp"), progress,
+        out_path.join(".chunks_tmp"), progress, cancel,
     )?;
     let stride = layout_stride(&layout_of_reports(&extras_report));
 
@@ -2955,8 +3182,10 @@ pub fn run_convert(
         (ACCEL_GRID * cube_size / TARGET_NODE_CELLS).max(1e-6)
     };
 
-    let (tiles, _octree_bytes) = phase23_build_write(
-        chunk_source, bbox, scale, offset, root_spacing, max_depth, stride, &out_path, progress,
+    // From here the directory's old files are overwritten.
+    *building = true;
+    let (tiles, _octree_bytes) = phase23_build_write_stoppable(
+        chunk_source, bbox, scale, offset, root_spacing, max_depth, stride, &out_path, progress, cancel,
     )?;
     let total_stored: u64 = tiles.iter().map(|t| t.point_count).sum();
 
@@ -6629,6 +6858,11 @@ pub async fn octree_subset(
     filter: SubsetFilter,
 ) -> Result<OctreeImportResult, String> {
     let progress = Progress::window(window, "octree-progress");
+    // The panel names the folder after the typed name: a dataset already
+    // under it (the source itself, even) would be rebuilt in place.
+    if dir_is_taken(&crate::fsgrant::os_path(&out_dir)) {
+        return Err(format!("A dataset named \"{name}\" is already in the project — choose another name for the subset."));
+    }
     crate::rt::spawn_blocking(move || {
         run_subset(&progress, &src_dir, &out_dir, &name, &scanner_type, &filter)
     })
@@ -7534,6 +7768,49 @@ fn check_normalize_geoid_conflict(normalize: bool, geoid: &Option<String>) -> Re
     Ok(())
 }
 
+/// The coordinate system the project around a dataset records
+/// (project.json `coordinateSystem.epsg`). A dataset lives at
+/// `<project>/octrees/<name>`, so the project is two folders up; a
+/// dataset outside a project has none.
+pub fn project_epsg_for(dataset_dir: &Path) -> Option<u32> {
+    let project = dataset_dir.parent()?.parent()?;
+    let bytes = std::fs::read(project.join(crate::state::PROJECT_FILE)).ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    v.get("coordinateSystem")?.get("epsg")?.as_u64().and_then(|e| u32::try_from(e).ok()).filter(|&e| e > 0)
+}
+
+/// A dataset's metadata as the writers that state a coordinate system
+/// read it: the dataset's own `crs` first, and only when it records
+/// none, the project's (`"fromProject": true` says which). The project
+/// coordinate system was a record nothing used: a GeoTIFF or LAS from a
+/// dataset whose file declared nothing went out with no CRS although
+/// the project said what it was.
+pub fn meta_with_project_crs(dir: &Path, mut meta: serde_json::Value) -> serde_json::Value {
+    let has_own = meta.get("crs").is_some_and(|c| !c.is_null());
+    if !has_own && meta.is_object() {
+        if let Some(epsg) = project_epsg_for(dir) {
+            meta["crs"] = serde_json::json!({ "epsg": epsg, "label": format!("EPSG:{epsg}"), "fromProject": true });
+        }
+    }
+    meta
+}
+
+/// The EPSG code a dataset's rasters and vectors are written with: its
+/// own recorded code, else the project's.
+pub fn dataset_epsg(dir: &Path) -> Option<u32> {
+    let meta: serde_json::Value = std::fs::read(dir.join("metadata.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(serde_json::Value::Null);
+    let own = meta.get("crs").and_then(|c| c.get("epsg")).and_then(|v| v.as_u64()).and_then(|v| u32::try_from(v).ok());
+    // A crs recorded only as proj4 is still the dataset's own: the
+    // project's code must not stand in for it.
+    if own.is_some() || meta.get("crs").is_some_and(|c| !c.is_null()) {
+        return own;
+    }
+    project_epsg_for(dir)
+}
+
 /// Resolve the SOURCE `crs_transform` spec ("epsg:XXXX" or a raw proj4
 /// string) from a dataset's already-parsed metadata.json. Never guesses:
 /// a dataset with no recorded `crs` key returns a clear, actionable
@@ -7860,6 +8137,10 @@ fn run_export_octree_las(progress: ProgressSink, octree_dir: &str, out_path: &st
         .map_err(|e| format!("read metadata.json: {e}"))?;
     let meta: serde_json::Value = serde_json::from_slice(&meta_bytes)
         .map_err(|e| format!("parse metadata.json: {e}"))?;
+    // A dataset that records no CRS is in the project's, when the
+    // project records one: the file states that (and a reprojection
+    // starts from it) rather than going out unlabelled.
+    let meta = meta_with_project_crs(dir, meta);
     let scale = json_f64_3(&meta, "scale")?;
     let offset = json_f64_3(&meta, "offset")?;
     let point_bytes = point_bytes_of(&meta)?;
@@ -11501,6 +11782,14 @@ pub fn run_point_qc(
     // shows that the dataset is segmented after all, at which moment
     // they are dropped and only the trees count. So the gathering
     // costs memory only up to that first tree point.
+    //
+    // A run limited to some trees (`treeIds`) rewrites only those trees'
+    // points: every other point starts as KEEP_LABEL and keeps whatever
+    // an earlier run wrote there. Before, the whole column was rewritten
+    // and every point outside the run went back to 0, so doing a large
+    // dataset in parts undid each part with the next.
+    const KEEP_LABEL: u8 = u8::MAX;
+    let untouched = if wanted.is_some() { KEEP_LABEL } else { Q_UNEVALUATED };
     let mut labels: Vec<u8> = Vec::new();
     let mut per_tree: FxHashMap<i32, (Vec<QcPoint>, Vec<u32>)> = FxHashMap::default();
     let mut segmented = !params.tree_ids.is_empty();
@@ -11536,7 +11825,7 @@ pub fn run_point_qc(
                 let o = pi * point_bytes;
                 let this_slot = slot;
                 slot += 1;
-                labels.push(Q_UNEVALUATED);
+                labels.push(untouched);
 
                 let mut tree_id =
                     i32::from_le_bytes(block[o + 12..o + 16].try_into().unwrap());
@@ -11564,6 +11853,9 @@ pub fn run_point_qc(
                     if !w.contains(&tree_id) {
                         continue;
                     }
+                    // One of the run's trees: its verdict is rewritten,
+                    // and stays 0 where this run cannot evaluate it.
+                    labels[this_slot as usize] = Q_UNEVALUATED;
                 }
 
                 let pt = &block[o..o + point_bytes];
@@ -11726,11 +12018,16 @@ pub fn run_point_qc(
                 let mut i = 0usize;
                 rewrite_octree_with_stride(progress, dir, point_bytes, point_bytes, |pt, out| {
                     out.extend_from_slice(pt);
+                    let label = labels.get(i).copied().unwrap_or(Q_UNEVALUATED);
+                    i += 1;
+                    // Outside the run's trees: the earlier value stays.
+                    if label == KEEP_LABEL {
+                        return;
+                    }
                     let end = out.len();
-                    let v = labels.get(i).copied().unwrap_or(Q_UNEVALUATED) as f32;
+                    let v = label as f32;
                     out[end - point_bytes + off..end - point_bytes + off + 4]
                         .copy_from_slice(&v.to_le_bytes());
-                    i += 1;
                 })?;
             }
             None => {
@@ -11742,8 +12039,12 @@ pub fn run_point_qc(
                     point_bytes + 4,
                     |pt, out| {
                         out.extend_from_slice(pt);
-                        let v = labels.get(i).copied().unwrap_or(Q_UNEVALUATED) as f32;
-                        out.extend_from_slice(&v.to_le_bytes());
+                        // A new column has no earlier value to keep.
+                        let label = match labels.get(i).copied() {
+                            Some(KEEP_LABEL) | None => Q_UNEVALUATED,
+                            Some(l) => l,
+                        };
+                        out.extend_from_slice(&(label as f32).to_le_bytes());
                         i += 1;
                     },
                 )?;
@@ -12087,6 +12388,72 @@ mod point_qc_tests {
         assert_eq!(label_at(n_ground), Q_REFLECTANCE, "the new verdict, not the old one");
         assert_eq!(sum.n_kept, 0);
         assert!(sum.n_removed_reflectance > 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A run limited to some trees rewrites only those trees' points.
+    /// It used to rewrite the whole column, so every point outside the
+    /// run went back to 0 and doing a dataset in parts undid each part.
+    #[test]
+    fn a_run_on_some_trees_keeps_every_other_points_label() {
+        let dir = std::env::temp_dir().join(format!("pointcloudlabeler-qc-part-{}", std::process::id()));
+        let mut pts: Vec<[f64; 3]> = Vec::new();
+        let mut tree: Vec<i32> = Vec::new();
+        let mut class: Vec<u8> = Vec::new();
+        let mut inten: Vec<u16> = Vec::new();
+        for ix in 0..6 {
+            for iy in 0..6 {
+                pts.push([ix as f64, iy as f64, 0.0]);
+                tree.push(0);
+                class.push(2);
+                inten.push(500);
+            }
+        }
+        let n_ground = pts.len();
+        // Two dense trees, side by side.
+        for (tid, x) in [(1, 1.5), (2, 4.0)] {
+            for i in 0..60 {
+                let t = i as f64;
+                pts.push([x + t * 0.001, 2.0, 1.0 + t * 0.01]);
+                tree.push(tid);
+                class.push(5);
+                inten.push(500);
+            }
+        }
+        write_dataset(&dir, &pts, &tree, &class, &inten);
+        let first_of_tree1 = n_ground;
+        let first_of_tree2 = n_ground + 60;
+
+        // Whole dataset first: both trees kept.
+        run_point_qc(&|_| {}, &dir, &params()).expect("whole run");
+        // Then tree 2 alone, with a band that rejects all of it.
+        let only2 = PointQcParams { refl_min: 0.0, refl_max: 1.0, tree_ids: vec![2], ..params() };
+        let sum = run_point_qc(&|_| {}, &dir, &only2).expect("tree 2 run");
+        assert_eq!(sum.trees.len(), 1);
+        assert_eq!(sum.trees[0].tree_id, 2);
+
+        let bin = std::fs::read(dir.join("octree.bin")).unwrap();
+        let label_at = |i: usize| -> u8 {
+            f32::from_le_bytes(bin[i * 25 + 21..i * 25 + 25].try_into().unwrap()) as u8
+        };
+        for i in 0..60 {
+            assert_eq!(label_at(first_of_tree1 + i), Q_KEPT, "tree 1 keeps the first run's verdict");
+            assert_eq!(label_at(first_of_tree2 + i), Q_REFLECTANCE, "tree 2 gets the new verdict");
+        }
+        assert_eq!(label_at(0), Q_UNEVALUATED, "ground stays as it was");
+
+        // A limited run on a dataset with no column yet writes 0 for
+        // the trees it did not run on: there is nothing to keep.
+        write_dataset(&dir, &pts, &tree, &class, &inten);
+        let only1 = PointQcParams { tree_ids: vec![1], ..params() };
+        run_point_qc(&|_| {}, &dir, &only1).expect("tree 1 run");
+        let bin = std::fs::read(dir.join("octree.bin")).unwrap();
+        let label_at = |i: usize| -> u8 {
+            f32::from_le_bytes(bin[i * 25 + 21..i * 25 + 25].try_into().unwrap()) as u8
+        };
+        assert_eq!(label_at(first_of_tree1), Q_KEPT);
+        assert_eq!(label_at(first_of_tree2), Q_UNEVALUATED);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -14838,11 +15205,10 @@ pub async fn octree_terrain(
     // final DSM is the cell-wise max across layers. None / empty uses
     // the default ladder [2, 5, 10, 15, 20, 25, 30].
     dsm_layers: Option<Vec<f64>>,
-    // Optional EPSG code embedded in the GeoTIFF CRS keys. None leaves
-    // the .tif georeferenced (pixel scale + tiepoint) but CRS-less, so
-    // a GIS places it in the data's coordinate space and asks for the
-    // projection. When the project knows its CRS the frontend can pass
-    // it so the .tif is fully self-describing.
+    // Optional EPSG code embedded in the GeoTIFF CRS keys. None takes
+    // the dataset's own code, else the project's (dataset_epsg); with
+    // neither, the .tif is georeferenced (pixel scale + tiepoint) but
+    // CRS-less, and a GIS asks for the projection.
     epsg: Option<u32>,
     // Latitude (degrees) for the Heat Load Index (McCune & Keon 2002).
     // Default 60° N — central Finland — the right neighbourhood for
@@ -15113,6 +15479,8 @@ pub fn run_terrain(
     let cancel = crate::commands::cancel::token("terrain");
     use std::io::Read;
     let dir = Path::new(octree_dir);
+    // The code asked for, else the dataset's own, else the project's.
+    let epsg = epsg.or_else(|| dataset_epsg(dir));
     let cell = cell_size.max(0.05);
     let pit_free = dsm_method.eq_ignore_ascii_case("pit_free")
         || dsm_method.eq_ignore_ascii_case("pitfree")
@@ -18562,6 +18930,146 @@ mod click_tools_end_to_end {
 /// Import, end to end: a LAS file in, an octree out, the same points
 /// back.
 ///
+/// An import never replaces a dataset it was not told to, and a Stop
+/// leaves no half-built dataset behind.
+#[cfg(test)]
+mod import_overwrite_and_stop_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn work(name: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("pcl_import_guard_{}_{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn source(dir: &Path) -> PathBuf {
+        let src = dir.join("plot.las");
+        let pts: Vec<([f64; 3], u8, u16)> = (0..400)
+            .map(|i| ([100.0 + (i % 20) as f64 * 0.1, 200.0 + (i / 20) as f64 * 0.1, (i % 7) as f64 * 0.3], 1u8, 100u16))
+            .collect();
+        import_end_to_end::write_las(&src, &pts, 0.001);
+        src
+    }
+
+    fn err_of(r: Result<OctreeImportResult, String>) -> String {
+        match r {
+            Err(e) => e,
+            Ok(_) => panic!("the conversion was not stopped"),
+        }
+    }
+
+    fn convert(src: &Path, out: &Path, cancel: &AtomicBool, progress: StagedSink) -> Result<OctreeImportResult, String> {
+        run_convert_stoppable(
+            progress, src.to_str().unwrap(), out.to_str().unwrap(), "plot", "tls", 0.0, 10,
+            "", "", "", "", &[], false, cancel,
+        )
+    }
+
+    #[test]
+    fn a_taken_directory_is_refused_kept_beside_or_replaced_only_when_asked() {
+        let root = work("target");
+        let ds = root.join("octrees").join("plot");
+        // Free: the directory as asked, whatever the choice.
+        let d = ds.to_string_lossy().into_owned();
+        assert_eq!(import_target(&d, "plot.las", IfExists::Refuse).unwrap(), (d.clone(), "plot.las".to_string()));
+
+        std::fs::create_dir_all(&ds).unwrap();
+        // An empty directory is not a dataset.
+        assert!(import_target(&d, "plot.las", IfExists::Refuse).is_ok());
+        std::fs::write(ds.join("metadata.json"), b"{}").unwrap();
+        std::fs::write(ds.join("patches.bin"), b"edits").unwrap();
+
+        let err = import_target(&d, "plot.las", IfExists::Refuse).unwrap_err();
+        assert!(err.starts_with(DATASET_EXISTS), "{err}");
+        assert!(err.contains("edits, review marks, species and branches"), "{err}");
+        // Keep both: the first free name beside it, and the name with it.
+        let (kept, name) = import_target(&d, "plot.las", IfExists::Keep).unwrap();
+        assert_eq!(Path::new(&kept), root.join("octrees").join("plot_2"));
+        assert_eq!(name, "plot.las (2)");
+        std::fs::create_dir_all(root.join("octrees").join("plot_2")).unwrap();
+        std::fs::write(root.join("octrees").join("plot_2").join("metadata.json"), b"{}").unwrap();
+        assert!(import_target(&d, "plot.las", IfExists::Keep).unwrap().0.ends_with("plot_3"));
+        // Replace: as asked, and nothing touched until the build does.
+        assert_eq!(import_target(&d, "plot.las", IfExists::Replace).unwrap().0, d);
+        assert_eq!(std::fs::read(ds.join("patches.bin")).unwrap(), b"edits");
+
+        assert_eq!(IfExists::parse(None).unwrap(), IfExists::Refuse);
+        assert_eq!(IfExists::parse(Some("keep")).unwrap(), IfExists::Keep);
+        assert_eq!(IfExists::parse(Some("replace")).unwrap(), IfExists::Replace);
+        assert!(IfExists::parse(Some("overwrite")).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_stopped_conversion_removes_its_partial_dataset() {
+        let root = work("stop_new");
+        let src = source(&root);
+        let out = root.join("octrees").join("plot");
+
+        // Stopped before the first batch.
+        let stop = AtomicBool::new(true);
+        let err = err_of(convert(&src, &out, &stop, &|_, _| {}));
+        assert!(err.starts_with(IMPORT_STOPPED), "{err}");
+        assert!(!out.exists(), "the partial dataset was left behind");
+
+        // Stopped once the first pass is done: the build has begun.
+        let stop = AtomicBool::new(false);
+        let err = err_of(convert(&src, &out, &stop, &|stage, p| {
+            if stage == "bin" && p >= 0.55 { stop.store(true, Ordering::Relaxed); }
+        }));
+        assert!(err.starts_with(IMPORT_STOPPED), "{err}");
+        assert!(!out.exists(), "the partial dataset was left behind");
+
+        // Not stopped: a dataset.
+        let never = AtomicBool::new(false);
+        let r = convert(&src, &out, &never, &|_, _| {}).unwrap();
+        assert_eq!(r.point_count, 400);
+        assert!(out.join("metadata.json").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_replacement_stopped_in_the_first_pass_leaves_the_old_dataset_whole() {
+        let root = work("stop_replace");
+        let src = source(&root);
+        let out = root.join("octrees").join("plot");
+        let never = AtomicBool::new(false);
+        convert(&src, &out, &never, &|_, _| {}).unwrap();
+        std::fs::write(out.join("patches.bin"), b"edits").unwrap();
+        let before = std::fs::read(out.join("octree.bin")).unwrap();
+
+        let stop = AtomicBool::new(true);
+        let err = err_of(convert(&src, &out, &stop, &|_, _| {}));
+        assert!(err.contains("unchanged"), "{err}");
+        assert_eq!(std::fs::read(out.join("octree.bin")).unwrap(), before);
+        assert_eq!(std::fs::read(out.join("patches.bin")).unwrap(), b"edits", "the edits went with a stopped replace");
+        assert!(!out.join(".chunks_tmp").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A text file is staged as a LAS first; a Stop there removes the
+    /// directory it made.
+    #[test]
+    fn a_text_import_stopped_while_staging_leaves_nothing() {
+        let root = work("stop_text");
+        let txt = root.join("plot.xyz");
+        let mut body = String::from("x y z\n");
+        for i in 0..300_000 { body.push_str(&format!("{} {} {}\n", i % 100, i / 100, i % 7)); }
+        std::fs::write(&txt, body).unwrap();
+        let out = root.join("octrees").join("plot");
+        let mapping = super::super::pointfile::probe(txt.to_str().unwrap()).unwrap().suggested;
+        let stop = AtomicBool::new(true);
+        let err = err_of(super::super::pointfile::import_pointfile_stoppable(
+            &|_, _| {}, txt.to_str().unwrap(), out.to_str().unwrap(), "plot", "tls", 0.0, 10, &mapping, false, &stop,
+        ));
+        assert!(err.starts_with(IMPORT_STOPPED), "{err}");
+        assert!(!out.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// This is where every number in the application starts. The readers
 /// under it have their own tests; the pass that turns a file into
 /// octree.bin + hierarchy.bin + metadata.json was not run by anything.
@@ -24488,6 +24996,8 @@ pub fn run_density_metrics(
     use std::io::Read;
     let started = std::time::Instant::now();
     let dir = Path::new(octree_dir);
+    // The code asked for, else the dataset's own, else the project's.
+    let epsg = epsg.or_else(|| dataset_epsg(dir));
     progress(0.0);
 
     // Load the DTM (built from class-2 ground points). Same call the
@@ -26627,6 +27137,126 @@ pub fn run_skeleton_transfer(
         outside_hull_count: tally.outside_hull,
         alignment_applied: alignment.is_some(),
     })
+}
+
+/// The registration the Cloud registration panel stores beside the
+/// target carries the skeletons in the transfer: rotated about its
+/// centre, then shifted, onto where the target's trees stand.
+#[cfg(test)]
+mod transfer_alignment_tests {
+    use super::*;
+
+    /// A baseline whose skeletons stand on a 10 m square with one tree
+    /// in the middle, and a target whose one stem stands where that
+    /// middle tree lands after a quarter turn about the skeleton
+    /// origin and 2 m east. Without the alignment the stem is metres
+    /// from any skeleton and outside the plot; through it, it is the
+    /// middle tree's stem.
+    fn fixture(root: &Path) -> (PathBuf, PathBuf, usize) {
+        let _ = std::fs::remove_dir_all(root);
+        let base = root.join("baseline");
+        let target = root.join("target");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        let origin = [100.0f64, 200.0, 0.0];
+
+        let mut xyz = Vec::new();
+        let mut tree_id = Vec::new();
+        for (tid, (x, y)) in [(1, (0.0f32, 0.0f32)), (2, (10.0, 0.0)), (3, (10.0, 10.0)), (4, (0.0, 10.0)), (5, (5.0, 5.0))] {
+            for k in 0..46 {
+                xyz.push([x, y, 0.5 + k as f32 * 0.1]);
+                tree_id.push(tid);
+            }
+        }
+        let n = xyz.len();
+        let data = SkeletonData {
+            xyz, tree_id, order: vec![0; n], radius_m: vec![0.1; n],
+            tree_count: 5, skeleton_spacing: 0.1, complete: true, origin,
+        };
+        save_skeleton_cache(&base.join("skeletons.bin"), &data).expect("save skeletons");
+
+        // Target: ground every 0.25 m, then the stem at (-3, 5) from the origin.
+        let mut pts: Vec<[f64; 3]> = Vec::new();
+        let mut class: Vec<u8> = Vec::new();
+        for ix in 0..=120 {
+            for iy in 0..=120 {
+                pts.push([origin[0] - 15.0 + ix as f64 * 0.25, origin[1] - 15.0 + iy as f64 * 0.25, 0.0]);
+                class.push(2);
+            }
+        }
+        let first_stem = pts.len();
+        for k in 0..61 {
+            pts.push([origin[0] - 3.0, origin[1] + 5.0, 1.0 + k as f64 * 0.05]);
+            class.push(5);
+        }
+        let pb = 21usize;
+        let mut bin = vec![0u8; pts.len() * pb];
+        for (i, p) in pts.iter().enumerate() {
+            for a in 0..3 {
+                let q = (p[a] / 0.001).round() as i32;
+                bin[i * pb + a * 4..i * pb + a * 4 + 4].copy_from_slice(&q.to_le_bytes());
+            }
+            bin[i * pb + 18] = class[i];
+            bin[i * pb + 19] = 1;
+        }
+        std::fs::write(target.join("octree.bin"), &bin).unwrap();
+        let mut hier = vec![0u8; 24];
+        hier[4..8].copy_from_slice(&(pts.len() as u32).to_le_bytes());
+        hier[16..24].copy_from_slice(&((pts.len() * pb) as u64).to_le_bytes());
+        std::fs::write(target.join("hierarchy.bin"), &hier).unwrap();
+        std::fs::write(
+            target.join("metadata.json"),
+            br#"{"scale":[0.001,0.001,0.001],"offset":[0,0,0],"pointBytes":21,
+                "boundingBox":{"min":[85,185,0],"max":[115,215,5]}}"#,
+        ).unwrap();
+        (base, target, first_stem)
+    }
+
+    fn stem_labels(target: &Path, first_stem: usize) -> Vec<(i32, u8)> {
+        let bin = std::fs::read(target.join("octree.bin")).unwrap();
+        (first_stem..first_stem + 61)
+            .map(|i| (i32::from_le_bytes(bin[i * 21 + 12..i * 21 + 16].try_into().unwrap()), bin[i * 21 + 20]))
+            .collect()
+    }
+
+    fn transfer(base: &Path, target: &Path, alignment: Option<crate::commands::skelalign::AlignmentParam>) -> SkeletonTransferResult {
+        run_skeleton_transfer(
+            &Progress::silent(), base.to_str().unwrap(), target.to_str().unwrap(),
+            0.30, 0.02, 0.20, 0.08, 0, 0, 0.5, true, 0.0, 1, true, true,
+            HeightFrame::Stored, HeightFrame::Stored, alignment,
+        ).expect("transfer")
+    }
+
+    #[test]
+    fn the_stored_alignment_carries_the_skeletons_onto_the_target() {
+        let root = std::env::temp_dir().join(format!("pcl-tst-align-{}", std::process::id()));
+        let (base, target, first_stem) = fixture(&root);
+
+        // Where they were built: the stem is nobody's.
+        let r = transfer(&base, &target, None);
+        assert!(!r.alignment_applied);
+        assert!(stem_labels(&target, first_stem).iter().all(|&(t, _)| t == 0), "unaligned, the stem is not labelled");
+
+        // A quarter turn about the skeleton origin, then 2 m east — as
+        // the stored measurement (skeleton_alignment.json) gives it.
+        let a = crate::commands::skelalign::AlignmentParam {
+            dx: 2.0, dy: 0.0, theta: std::f64::consts::FRAC_PI_2, cx: 0.0, cy: 0.0,
+        };
+        let r = transfer(&base, &target, Some(a));
+        assert!(r.alignment_applied);
+        let labels = stem_labels(&target, first_stem);
+        assert!(labels.iter().all(|&(t, s)| t == 5 && s == 1), "through the alignment the stem is tree 5's: {labels:?}");
+
+        // The other way round is not the same transform: the inverse
+        // puts the middle tree elsewhere and the stem is nobody's again.
+        let inv = crate::commands::skelalign::Rigid2 { theta: a.theta, dx: a.dx, dy: a.dy, cx: a.cx, cy: a.cy }.inverse();
+        transfer(&base, &target, Some(crate::commands::skelalign::AlignmentParam {
+            dx: inv.dx, dy: inv.dy, theta: inv.theta, cx: inv.cx, cy: inv.cy,
+        }));
+        assert!(stem_labels(&target, first_stem).iter().all(|&(t, _)| t == 0));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 // =====================================================================
@@ -31351,6 +31981,47 @@ mod export_pipeline_tests {
             .map(|p| { let p = p.unwrap(); [p.x, p.y, p.z] })
             .collect();
         (pts, vlrs)
+    }
+
+    /// The project's coordinate system stands in for a dataset that
+    /// records none — in a LAS export, a GeoTIFF and the survey's
+    /// files — and never over the dataset's own.
+    #[test]
+    fn the_project_crs_is_the_fallback_and_the_datasets_own_comes_first() {
+        let root = e2e_dir("project_crs");
+        std::fs::write(root.join("project.json"),
+            br#"{"version":1,"name":"P","createdAt":0,"updatedAt":0,"coordinateSystem":{"epsg":3067,"name":"ETRS-TM35FIN"},"defaultCloudFormat":"laz","notes":""}"#).unwrap();
+        let ds = root.join("octrees").join("plot");
+        let pts: Vec<[f64; 3]> = (0..50).map(|i| [385000.0 + i as f64 * 0.1, 6670000.0 + (i % 5) as f64, 100.0 + (i % 3) as f64]).collect();
+        write_octree(&ds, &pts, 0.001, [385000.0, 6670000.0, 100.0], "");
+        assert_eq!(project_epsg_for(&ds), Some(3067));
+        assert_eq!(dataset_epsg(&ds), Some(3067), "no crs of its own: the project's");
+
+        let crs_of = |path: &Path| -> Option<u64> {
+            let (_, vlrs) = read_back(path);
+            crs_from_las_vlrs(&vlrs).and_then(|c| c["crs"]["epsg"].as_u64())
+        };
+        let out = root.join("plot.las");
+        run_export_octree_las(&|_| {}, ds.to_str().unwrap(), out.to_str().unwrap(), &base_opts()).unwrap();
+        assert_eq!(crs_of(&out), Some(3067), "the export states the project's CRS");
+        // A survey raster too.
+        assert_eq!(super::survey::frame(&ds).unwrap().epsg, Some(3067));
+
+        // The dataset's own CRS wins.
+        write_octree(&ds, &pts, 0.001, [385000.0, 6670000.0, 100.0], r#","crs":{"epsg":32635,"label":"UTM 35N"}"#);
+        assert_eq!(dataset_epsg(&ds), Some(32635));
+        run_export_octree_las(&|_| {}, ds.to_str().unwrap(), out.to_str().unwrap(), &base_opts()).unwrap();
+        assert_eq!(crs_of(&out), Some(32635));
+        // A dataset recorded only as proj4 has its own CRS, with no
+        // code: the project's code does not stand in for it.
+        write_octree(&ds, &pts, 0.001, [385000.0, 6670000.0, 100.0], r#","crs":{"proj":"+proj=utm +zone=35 +ellps=GRS80","label":"x"}"#);
+        assert_eq!(dataset_epsg(&ds), None);
+        // Outside a project there is nothing to fall back to.
+        let lone = e2e_dir("project_crs_lone");
+        write_octree(&lone, &pts, 0.001, [385000.0, 6670000.0, 100.0], "");
+        assert_eq!(dataset_epsg(&lone), None);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&lone);
     }
 
     /// The baseline: a plain export must round-trip its coordinates

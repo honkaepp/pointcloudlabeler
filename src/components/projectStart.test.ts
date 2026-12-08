@@ -49,6 +49,7 @@ describe('the editor with no dataset open', () => {
     expect(landing).toContain('Open data…');
     expect(landing).toContain("pickData('folder')");
     expect(landing).not.toContain("style={{ display: 'none' }}");
-    expect(landing).toContain("formatChord('mod+k')");
+    // the palette's key as the user has it, not a fixed one
+    expect(landing).toContain("formatChord(keys['view.palette'])");
   });
 });

@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-  SURVEY_COLORS, addMesh, areaPolygon, bindDataset, changeParams, contourParams, corridor, dxfParams, fmtArea, getSurveyState,
-  measure, meshParams, orthoParams, parseClasses, polygonArea, profileParams, removeMesh, resetSurveyStore, runSurveyJob,
+  SURVEY_COLORS, addMesh, areaPolygon, bindDataset, changeParams, contourParams, corridor, dxfParams, fmtArea, geometryParams, getSurveyState,
+  measure, meshParams, orthoParams, outputHint, outputName, parseClasses, polygonArea, profileParams, removeMesh, resetSurveyStore, runSurveyJob,
   setSurveyState, surveyOverlay, updateMesh, volumeParams, type Vec3,
 } from './surveyStore';
 
@@ -55,7 +55,7 @@ describe('the parameters are the backend structs', () => {
     expect(Object.keys(changeParams(s, 'D:/a')).sort()).toEqual(rustFields('VoxelChangeParams'));
     expect(Object.keys(orthoParams(s, 'D:/a')).sort()).toEqual(rustFields('OrthoParams'));
     expect(Object.keys(profileParams(s, 'D:/a')).sort()).toEqual(rustFields('ProfileParams'));
-    expect(['octreeDir', 'name', 'points', 'closed'].sort()).toEqual(rustFields('GeometryParams'));
+    expect(Object.keys(geometryParams(s, 'D:/a')).sort()).toEqual(rustFields('GeometryParams'));
     expect(Object.keys(meshParams(s, 'D:/a')).sort()).toEqual(rustFields('MeshParams'));
     expect(Object.keys(dxfParams(s, 'D:/a')).sort()).toEqual(rustFields('DxfPointsParams'));
     const m = meshParams({ ...s, mesh: { ...s.mesh, stl: true, zLow: '150', zHigh: '' } }, 'D:/a');
@@ -187,5 +187,41 @@ describe('the panel is wired in', () => {
     expect(read('../../three/OctreeView.tsx')).toContain('<SurveyOverlay offset={octree.meta.offset} terrain={heights.flattenWith} zSpan={layerZSpan} />');
     expect(read('../../../src-tauri/src/menu.rs')).toContain('"panel-survey"');
     expect(read('./menuActions.ts')).toContain("'panel-survey': panel('survey')");
+  });
+});
+
+/** One File name is shared by every tab. Under it Volume and the top
+ *  Ortho both wrote survey/<name>.tif, Measure, Profile and Export
+ *  <name>.dxf, Measure and Profile <name>.csv — each run replacing the
+ *  other's file. Each tool now writes under its own name, and the
+ *  backend takes the next free one rather than replace a file. */
+describe('survey file names', () => {
+  beforeEach(() => resetSurveyStore());
+
+  it('gives every tool its own name, so no two write the same file', () => {
+    setSurveyState({ points: SQUARE, closed: true });
+    const s = getSurveyState();
+    const names = [
+      geometryParams(s, 'D:/a').name, volumeParams(s, 'D:/a').outName, orthoParams(s, 'D:/a').outName,
+      profileParams(s, 'D:/a').outName, meshParams(s, 'D:/a').outName, dxfParams(s, 'D:/a').outName,
+    ];
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toEqual(['survey_area', 'survey_volume', 'survey_ortho_top', 'survey_profile', 'survey_mesh', 'survey_points']);
+    expect(outputName({ ...s, closed: false }, 'measure')).toBe('survey_line');
+    expect(outputName({ ...s, ortho: { ...s.ortho, view: 'side' } }, 'ortho')).toBe('survey_ortho_side');
+  });
+
+  it('says where each tab writes: Mesh to mesh/, the rest to survey/', () => {
+    const s = { ...getSurveyState(), name: 'pile 3' };
+    expect(outputHint(s, 'volume')).toBe('survey/pile_3_volume.tif, .json');
+    expect(outputHint(s, 'mesh')).toBe('mesh/pile_3_mesh.ply, .obj');
+    expect(outputHint(s, 'export')).toBe('survey/pile_3_points.dxf');
+  });
+
+  it('never replaces a file in the backend: every writer takes a free name', () => {
+    for (const ext of ['".tif", ".json"', '".png", ".pgw", ".tif", ".json"', '".csv", ".svg", ".dxf"', '".geojson", ".dxf", ".csv"', '"_gone.csv", ".json"', '".dxf"]', '".ply", ".obj", ".stl", ".dxf"', '".geojson", ".dxf"']) {
+      expect(RUST).toContain(ext);
+    }
+    expect((RUST.match(/free_stem\(/g) ?? []).length).toBeGreaterThanOrEqual(9);
   });
 });

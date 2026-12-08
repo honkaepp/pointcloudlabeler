@@ -41,8 +41,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::forestry::{
-    describe_volume_sources, estimated_area_ha, parse_plot_boundary, plot_area_ha, resolve_volume, tally_sources,
-    AreaBasis, ResolvedVolume, VolumeOptions, VolumeSource, VolumeTally,
+    compute_plot_stats, describe_volume_sources, edge_correction_label, estimated_area_ha, parse_plot_boundary,
+    plot_area_ha, resolve_volume, tally_sources, AreaBasis, EdgeCorrection, ResolvedVolume, VolumeOptions,
+    VolumeSource, VolumeTally,
 };
 use super::qc::merge_stem_fits;
 use super::{non_empty, OpContext, OpDef};
@@ -58,7 +59,7 @@ pub enum Strategy {
     Low,
     /// Thinning from above: the large stems go first.
     High,
-    /// Poorly covered QSM stems go first; size second.
+    /// Defective stems (lean, a QSM taper reversal) go first; size second.
     Quality,
     /// Half quality, half from below.
     Mixed,
@@ -80,11 +81,50 @@ pub struct Tree {
     /// be estimated for.
     pub volume: f64,
     pub volume_source: VolumeSource,
-    /// QSM angular coverage (0..1). NaN when the tree has no QSM — not
-    /// 1: an unassessed tree is not a tree that scored perfectly.
+    /// QSM angular coverage (0..1), NaN without a QSM. How well the
+    /// scans SAW the stem — exported with the plan, but not a stem
+    /// defect, and not what the quality term scores.
     pub confidence: f64,
+    /// Measured stem defect, 0 (none) … 1 — see `stem_defect`. NaN when
+    /// nothing about the stem's form was measured.
+    pub defect: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bbox: Option<[[f64; 3]; 2]>,
+}
+
+/// Lean from vertical at which a stem starts to count as defective, and
+/// the lean at which it counts fully — the 5° and 10° the stem panels
+/// colour a lean amber and red (`thinning.ts`).
+pub const LEAN_DEFECT_FROM_DEG: f64 = 5.0;
+pub const LEAN_DEFECT_FULL_DEG: f64 = 10.0;
+
+/// The QSM note for a stem that thickens upward (a whorl, a burl, a fork
+/// or a neighbour in the fit).
+pub const TAPER_REVERSAL_NOTE: &str = "taper-reversal";
+
+/// How defective a stem is, from what the program measures of its form,
+/// 0 … 1, NaN when nothing was measured (`stemDefect`): a lean, nothing
+/// up to 5° and a full defect from 10°; a QSM taper reversal; the
+/// larger of the two. "Quality thinning" used to score the QSM's angular
+/// coverage, so a sound stem the scanner saw from one side was cut as
+/// "defective". How well a tree was scanned says nothing about its wood.
+pub fn stem_defect(lean_deg: f64, qsm_note_codes: Option<&[String]>) -> f64 {
+    let lean = if lean_deg.is_finite() {
+        ((lean_deg.abs() - LEAN_DEFECT_FROM_DEG) / (LEAN_DEFECT_FULL_DEG - LEAN_DEFECT_FROM_DEG)).clamp(0.0, 1.0)
+    } else {
+        f64::NAN
+    };
+    let taper = match qsm_note_codes {
+        Some(codes) => if codes.iter().any(|c| c == TAPER_REVERSAL_NOTE) { 1.0 } else { 0.0 },
+        None => f64::NAN,
+    };
+    if lean.is_nan() {
+        return taper;
+    }
+    if taper.is_nan() {
+        return lean;
+    }
+    lean.max(taper)
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
@@ -110,7 +150,7 @@ pub struct Plan {
     pub plot_area_ha: f64,
     pub cannot_reach_target: bool,
     /// Whether the quality term had any input; false when no tree
-    /// carries a QSM confidence, and the weight was redistributed.
+    /// carries a measured defect, and the weight was redistributed.
     pub quality_available: bool,
 }
 
@@ -140,10 +180,10 @@ pub fn build_trees(
     species_by_tree: Option<&HashMap<i32, String>>,
     default_species: Option<&str>,
 ) -> TreeSet {
-    let qsm_map: HashMap<i32, (f64, f64)> = qsm
-        .map(|q| q.trees.iter().map(|t| (t.tree_id, (t.stem_volume, t.confidence))).collect())
+    let qsm_map: HashMap<i32, (f64, f64, Vec<String>)> = qsm
+        .map(|q| q.trees.iter().map(|t| (t.tree_id, (t.stem_volume, t.confidence, t.notes.iter().map(|n| n.code.clone()).collect()))).collect())
         .unwrap_or_default();
-    let qsm_volumes: HashMap<i32, f64> = qsm_map.iter().map(|(id, (v, _))| (*id, *v)).collect();
+    let qsm_volumes: HashMap<i32, f64> = qsm_map.iter().map(|(id, (v, _, _))| (*id, *v)).collect();
     let opts = VolumeOptions { qsm: Some(&qsm_volumes), species_by_tree, default_species, form_factor: FORM_FACTOR };
 
     let mut trees = Vec::new();
@@ -172,6 +212,7 @@ pub fn build_trees(
             volume,
             volume_source: rv.source,
             confidence: qsm_map.get(&t.tree_id).map(|q| q.1).unwrap_or(f64::NAN),
+            defect: stem_defect(t.lean_deg, qsm_map.get(&t.tree_id).map(|q| q.2.as_slice())),
             bbox: bboxes.and_then(|b| b.get(&t.tree_id).copied()),
         });
         resolved.push(rv);
@@ -188,7 +229,7 @@ pub struct Weights {
 }
 
 /// Weights for a strategy. Without a quality signal (no tree carries a
-/// QSM confidence) the quality weight is redistributed over the size
+/// measured defect) the quality weight is redistributed over the size
 /// terms, so "quality thinning" without a QSM is the size thinning it
 /// has become rather than a mostly-random selection.
 pub fn strategy_weights(strategy: Strategy, has_quality: bool) -> Weights {
@@ -222,12 +263,11 @@ pub fn tree_jitter(tree_id: i32) -> f64 {
 /// trees the weighted terms rank equally, no more.
 pub const JITTER_WEIGHT: f64 = 0.05;
 
-/// Low confidence → high score → removed first. An unassessed tree
-/// (NaN) scores 0 on the quality term rather than counting as a perfect
-/// stem.
+/// More defective → higher score → removed first. An unassessed tree
+/// (NaN) scores 0 on the quality term: unremarkable, not pushed to the
+/// front.
 pub fn score_tree(t: &Tree, w: &Weights, jitter: f64, dbh_max: f64) -> f64 {
-    let conf = if t.confidence.is_finite() { t.confidence.clamp(0.0, 1.0) } else { 1.0 };
-    let s_qual = 1.0 - conf;
+    let s_qual = if t.defect.is_finite() { t.defect.clamp(0.0, 1.0) } else { 0.0 };
     let s_small = if dbh_max > 0.0 { 1.0 - t.dbh / dbh_max } else { 0.0 };
     let s_large = if dbh_max > 0.0 { t.dbh / dbh_max } else { 0.0 };
     w.qual * s_qual + w.small * s_small + w.large * s_large + jitter * JITTER_WEIGHT
@@ -301,7 +341,7 @@ pub fn dist_to_nearest_road(x: f64, y: f64, roads: &[Road]) -> f64 {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct SimulateOptions {
+pub struct SimulateOptions<'a> {
     pub target_ba_per_ha: f64,
     pub plot_area_ha: f64,
     pub heading_deg: f64,
@@ -309,6 +349,11 @@ pub struct SimulateOptions {
     pub road_width: f64,
     pub boom_reach: f64,
     pub strategy: Strategy,
+    /// Each tree's inclusion weight when a plot boundary sets the area —
+    /// the Plot boundary panel's edge correction; a tree missing from the
+    /// map counts 0. None counts every tree whole, which is right only
+    /// when the area is the trees' own.
+    pub weights: Option<&'a HashMap<i32, f64>>,
 }
 
 /// The renderer's `simulate`. A tree with no position never moves the
@@ -316,6 +361,7 @@ pub struct SimulateOptions {
 /// lands in `unreachable`; its basal area still counts toward the stand.
 pub fn simulate(trees: &[Tree], o: &SimulateOptions) -> Plan {
     let area = if o.plot_area_ha > 0.0 { o.plot_area_ha } else { 1e-6 };
+    let w_ba = |t: &Tree| o.weights.map(|w| w.get(&t.tree_id).copied().unwrap_or(0.0)).unwrap_or(1.0) * t.ba;
 
     let (mut x_min, mut y_min, mut x_max, mut y_max) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for t in trees {
@@ -344,12 +390,12 @@ pub fn simulate(trees: &[Tree], o: &SimulateOptions) -> Plan {
         }
     }
 
-    let ba_total: f64 = trees.iter().map(|t| t.ba).sum();
+    let ba_total: f64 = trees.iter().map(w_ba).sum();
     let ba_before = ba_total / area;
-    let ba_forced: f64 = forced.iter().map(|t| t.ba).sum::<f64>() / area;
+    let ba_forced: f64 = forced.iter().map(w_ba).sum::<f64>() / area;
     let ba_to_remove = (ba_before - ba_forced - o.target_ba_per_ha).max(0.0);
 
-    let quality_available = trees.iter().any(|t| t.confidence.is_finite());
+    let quality_available = trees.iter().any(|t| t.defect.is_finite());
     let w = strategy_weights(o.strategy, quality_available);
     let dbh_max = trees.iter().map(|t| t.dbh).fold(0.0, |m, d| if d > m { d } else { m });
     let mut scored: Vec<(Tree, f64)> = candidates
@@ -367,13 +413,13 @@ pub fn simulate(trees: &[Tree], o: &SimulateOptions) -> Plan {
         if ba_out / area >= ba_to_remove {
             break;
         }
-        ba_out += t.ba;
+        ba_out += w_ba(t);
         removed_cands.push(t.clone());
     }
     let n_removed_cands = removed_cands.len();
     let mut removed = forced.clone();
     removed.extend(removed_cands);
-    let ba_after = (ba_total - removed.iter().map(|t| t.ba).sum::<f64>()) / area;
+    let ba_after = (ba_total - removed.iter().map(w_ba).sum::<f64>()) / area;
     let cannot_reach_target = ba_after > o.target_ba_per_ha + 0.05 && n_removed_cands == scored.len();
 
     Plan {
@@ -403,6 +449,8 @@ fn f_20() -> f64 { 20.0 }
 fn f_35() -> f64 { 35.0 }
 fn yes() -> bool { true }
 fn low() -> Strategy { Strategy::Low }
+fn f_1() -> f64 { 1.0 }
+fn crown_area() -> EdgeCorrection { EdgeCorrection::CrownArea }
 fn pine() -> Option<String> { Some("pine".into()) }
 fn euro() -> String { DEFAULT_CURRENCY.into() }
 
@@ -446,7 +494,7 @@ pub struct ThinningParams {
     /// Replace the algebraic DBH with the RANSAC stem fit from stems.json where one exists (default true).
     #[serde(default = "yes")]
     pub merge_stems: bool,
-    /// Take stem volumes and QSM confidence from qsm.json where present (default true).
+    /// Take stem volumes, QSM confidence and the taper-reversal notes from qsm.json where present (default true).
     #[serde(default = "yes")]
     pub use_qsm: bool,
     /// Species function for trees with no entry in species.json ("pine", "spruce", "birch"); null leaves them to the form factor (default "pine").
@@ -458,6 +506,12 @@ pub struct ThinningParams {
     /// Plot area in hectares; null takes the recorded plot boundary's area, or the stems' bounding box when there is none.
     #[serde(default)]
     pub plot_area_ha: Option<f64>,
+    /// How trees on the recorded plot boundary are counted when the area is the boundary's: "none", "halfcount" or "crownArea" (default "crownArea", as the Plot boundary panel). Trees outside it are left out of the plan.
+    #[serde(default = "crown_area")]
+    pub edge: EdgeCorrection,
+    /// Width of the half-count band inside the boundary, metres (default 1.0).
+    #[serde(default = "f_1")]
+    pub halfcount_buffer: f64,
     /// Strip-road heading, degrees from +x (default 0).
     #[serde(default)]
     pub heading_deg: f64,
@@ -519,9 +573,15 @@ pub struct RemovedTree {
 pub struct ThinningReport {
     pub plot_area_ha: f64,
     pub area_basis: AreaBasis,
+    /// With the boundary's area: the edge correction the trees were
+    /// counted by, in the Plot boundary panel's words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edge_correction: Option<String>,
+    /// Trees outside the plot boundary, left out of the plan.
+    pub n_outside_plot: usize,
     pub target_ba_per_ha: f64,
     pub strategy: Strategy,
-    /// Whether any tree carried a QSM confidence for the quality term.
+    /// Whether any tree carried a measured defect for the quality term.
     pub quality_available: bool,
     /// The road layout exposed too few trees to reach the target.
     pub cannot_reach_target: bool,
@@ -652,10 +712,29 @@ fn metrics_thinning(ctx: &OpContext, p: ThinningParams) -> Result<ThinningReport
     let set = build_trees(&rows, qsm.as_ref(), boxes.as_ref(), Some(&species), default_species);
 
     let xy: Vec<[f64; 2]> = set.trees.iter().filter(|t| t.x.is_finite() && t.y.is_finite()).map(|t| [t.x, t.y]).collect();
-    let (plot_area, area_basis) = resolve_plot_area(p.plot_area_ha, &octree_read_plot(p.octree_dir.clone())?, &xy)?;
+    if !(p.halfcount_buffer.is_finite() && p.halfcount_buffer >= 0.0) {
+        return Err("halfcountBuffer must be zero or positive".into());
+    }
+    let plot_json = octree_read_plot(p.octree_dir.clone())?;
+    let (plot_area, area_basis) = resolve_plot_area(p.plot_area_ha, &plot_json, &xy)?;
+
+    // With the boundary's area, the plan is the plot's: trees outside the
+    // boundary are left out, and a boundary tree counts toward the basal
+    // area at the weight the Plot boundary panel's edge correction gives
+    // it. It used to divide every segmented tree by the boundary's area,
+    // so a cloud reaching past the plot read as a denser stand than it is.
+    let boundary = if area_basis == AreaBasis::Boundary { parse_plot_boundary(&plot_json) } else { None };
+    let weights: Option<HashMap<i32, f64>> = boundary.as_ref().map(|b| {
+        compute_plot_stats(&rows, b, p.edge, p.halfcount_buffer, None).inside_rows.into_iter().map(|r| (r.tree_id, r.weight)).collect()
+    });
+    let trees: Vec<Tree> = match &weights {
+        Some(w) => set.trees.iter().filter(|t| w.get(&t.tree_id).copied().unwrap_or(0.0) > 0.0).cloned().collect(),
+        None => set.trees.clone(),
+    };
+    let n_outside_plot = set.trees.len() - trees.len();
 
     let plan = simulate(
-        &set.trees,
+        &trees,
         &SimulateOptions {
             target_ba_per_ha: p.target_ba_per_ha,
             plot_area_ha: plot_area,
@@ -664,6 +743,7 @@ fn metrics_thinning(ctx: &OpContext, p: ThinningParams) -> Result<ThinningReport
             road_width: p.road_width,
             boom_reach: p.boom_reach,
             strategy: p.strategy,
+            weights: weights.as_ref(),
         },
     );
 
@@ -683,20 +763,23 @@ fn metrics_thinning(ctx: &OpContext, p: ThinningParams) -> Result<ThinningReport
         }
         None => None,
     };
-    let ba_removed: f64 = plan.removed.iter().map(|t| t.ba).sum::<f64>() / plot_area;
+    // On the same weighted basal area as the figures before and after.
+    let ba_removed = plan.ba_before - plan.ba_after;
     let vol_removed: f64 = plan.removed.iter().map(|t| t.volume).sum();
     Ok(ThinningReport {
         plot_area_ha: plot_area,
         area_basis,
+        edge_correction: boundary.as_ref().map(|_| edge_correction_label(p.edge, p.halfcount_buffer)),
+        n_outside_plot,
         target_ba_per_ha: p.target_ba_per_ha,
         strategy: p.strategy,
         quality_available: plan.quality_available,
         cannot_reach_target: plan.cannot_reach_target,
-        n_total: set.trees.len(),
+        n_total: trees.len(),
         n_forced: plan.forced.len(),
         n_selected: plan.removed.len() - plan.forced.len(),
         n_unreachable: plan.unreachable.len(),
-        n_kept: set.trees.len() - plan.removed.len(),
+        n_kept: trees.len() - plan.removed.len(),
         ba_before: plan.ba_before,
         ba_after: plan.ba_after,
         ba_removed,
@@ -741,7 +824,7 @@ mod tests {
         }
     }
 
-    fn tree(tree_id: i32, x: f64, y: f64, dbh: f64, confidence: f64) -> Tree {
+    fn tree(tree_id: i32, x: f64, y: f64, dbh: f64, defect: f64) -> Tree {
         Tree {
             tree_id,
             x,
@@ -751,7 +834,8 @@ mod tests {
             ba: std::f64::consts::PI * (dbh / 2.0).powi(2),
             volume: 0.5,
             volume_source: VolumeSource::FormFactor,
-            confidence,
+            confidence: f64::NAN,
+            defect,
             bbox: None,
         }
     }
@@ -770,7 +854,7 @@ mod tests {
         QsmResult { trees, total_stem_volume: 0.0, total_stem_volume_std: 0.0, qsm_path: String::new(), slice_height: 0.5, min_points_per_slice: 10, leaf_points: 0 }
     }
 
-    const OPTS: SimulateOptions = SimulateOptions {
+    const OPTS: SimulateOptions<'static> = SimulateOptions {
         target_ba_per_ha: 18.0,
         plot_area_ha: 0.04,
         heading_deg: 0.0,
@@ -778,6 +862,7 @@ mod tests {
         road_width: 4.0,
         boom_reach: 10.0,
         strategy: Strategy::Low,
+        weights: None,
     };
 
     fn g(d: f64) -> f64 {
@@ -798,6 +883,7 @@ mod tests {
         let q = qsm(vec![qsm_tree(1, 0.83, 0.62)]);
         let s = build_trees(&[metric(1, 0.0, 0.0, 0.30, 20.0)], Some(&q), None, None, None);
         assert!(close(s.trees[0].volume, 0.83, 12) && close(s.trees[0].confidence, 0.62, 12));
+        assert_eq!(s.trees[0].defect, 0.0, "upright, and no taper reversal in its QSM");
         assert_eq!((s.trees[0].volume_source, s.n_allometric), (VolumeSource::Qsm, 0));
 
         let s = build_trees(&[metric(1, 0.0, 0.0, 0.30, 22.0)], None, None, None, None);
@@ -860,8 +946,13 @@ mod tests {
         let wh = strategy_weights(Strategy::High, true);
         assert!(score_tree(&tree(2, 0.0, 0.0, 0.40, f64::NAN), &wh, 0.0, 0.40) > score_tree(&tree(1, 0.0, 0.0, 0.10, f64::NAN), &wh, 0.0, 0.40));
         let wq = strategy_weights(Strategy::Quality, true);
-        assert!(score_tree(&tree(1, 0.0, 0.0, 0.30, 0.20), &wq, 0.0, 0.40) > score_tree(&tree(2, 0.0, 0.0, 0.30, 0.95), &wq, 0.0, 0.40));
-        assert!(close(score_tree(&tree(1, 0.0, 0.0, 0.30, f64::NAN), &wq, 0.0, 0.40), score_tree(&tree(2, 0.0, 0.0, 0.30, 1.0), &wq, 0.0, 0.40), 12));
+        // A defective stem ranks above a sound one.
+        assert!(score_tree(&tree(1, 0.0, 0.0, 0.30, 0.80), &wq, 0.0, 0.40) > score_tree(&tree(2, 0.0, 0.0, 0.30, 0.05), &wq, 0.0, 0.40));
+        // A poorly scanned stem is not a defective one.
+        let seen_once = Tree { confidence: 0.1, ..tree(5, 0.0, 0.0, 0.30, 0.0) };
+        assert!(close(score_tree(&seen_once, &wq, 0.0, 0.40), score_tree(&tree(6, 0.0, 0.0, 0.30, 0.0), &wq, 0.0, 0.40), 12));
+        // Unassessed is unremarkable, and an out-of-range defect is clamped.
+        assert!(close(score_tree(&tree(1, 0.0, 0.0, 0.30, f64::NAN), &wq, 0.0, 0.40), score_tree(&tree(2, 0.0, 0.0, 0.30, 0.0), &wq, 0.0, 0.40), 12));
         assert!(close(score_tree(&tree(1, 0.0, 0.0, 0.30, 5.0), &wq, 0.0, 0.40), score_tree(&tree(2, 0.0, 0.0, 0.30, 1.0), &wq, 0.0, 0.40), 12));
         assert!(close(score_tree(&tree(3, 0.0, 0.0, 0.30, -5.0), &wq, 0.0, 0.40), score_tree(&tree(4, 0.0, 0.0, 0.30, 0.0), &wq, 0.0, 0.40), 12));
         for s in [Strategy::Low, Strategy::High, Strategy::Quality, Strategy::Mixed] {
@@ -947,7 +1038,7 @@ mod tests {
         out
     }
 
-    const OPT: SimulateOptions = SimulateOptions { plot_area_ha: 1.0, ..OPTS };
+    const OPT: SimulateOptions<'static> = SimulateOptions { plot_area_ha: 1.0, ..OPTS };
 
     fn ba_after_forced(p: &Plan) -> f64 {
         p.ba_before - p.forced.iter().map(|t| t.ba).sum::<f64>() / p.plot_area_ha
@@ -1027,8 +1118,11 @@ mod tests {
             }
         }
         assert!(!simulate(&stand(), &OPT).quality_available);
-        let with_qsm: Vec<Tree> = stand().into_iter().enumerate().map(|(i, t)| Tree { confidence: if i % 2 == 1 { 0.4 } else { 0.9 }, ..t }).collect();
-        assert!(simulate(&with_qsm, &OPT).quality_available);
+        // Scan coverage alone is not a defect score.
+        let covered: Vec<Tree> = stand().into_iter().enumerate().map(|(i, t)| Tree { confidence: if i % 2 == 1 { 0.4 } else { 0.9 }, ..t }).collect();
+        assert!(!simulate(&covered, &OPT).quality_available);
+        let measured: Vec<Tree> = stand().into_iter().enumerate().map(|(i, t)| Tree { defect: if i % 2 == 1 { 0.4 } else { 0.0 }, ..t }).collect();
+        assert!(simulate(&measured, &OPT).quality_available);
     }
 
     #[test]
@@ -1058,6 +1152,51 @@ mod tests {
         assert_eq!(distinct.len(), p.removed.len());
         let ba_sum: f64 = p.removed.iter().map(|t| t.ba).sum();
         assert!(close(p.ba_before - ba_sum / p.plot_area_ha, p.ba_after, 10));
+    }
+
+    /// `thinning.test.ts`'s stemDefect cases.
+    #[test]
+    fn a_stem_defect_is_its_lean_past_5_degrees_or_a_taper_reversal() {
+        assert_eq!(stem_defect(3.0, None), 0.0);
+        assert_eq!(stem_defect(5.0, None), 0.0);
+        assert!(close(stem_defect(7.5, None), 0.5, 12));
+        assert_eq!(stem_defect(10.0, None), 1.0);
+        assert_eq!(stem_defect(40.0, None), 1.0);
+        assert_eq!(stem_defect(-12.0, None), 1.0);
+        assert_eq!(stem_defect(0.0, Some(&["taper-reversal".to_string()])), 1.0);
+        assert_eq!(stem_defect(0.0, Some(&["gap-bridged".to_string(), "leaves-out".to_string()])), 0.0);
+        assert!(close(stem_defect(7.5, Some(&[])), 0.5, 12));
+        assert_eq!(stem_defect(f64::NAN, Some(&[])), 0.0);
+        assert!(stem_defect(f64::NAN, None).is_nan());
+
+        // From the trees: a stem seen from one side is sound, one that
+        // thickens upward is defective, and so is one leaning 12°.
+        let mut thick = qsm_tree(2, 0.5, 1.0);
+        thick.notes = serde_json::from_value(serde_json::json!([{ "code": "taper-reversal", "severity": "warning", "text": "", "hint": "" }])).unwrap();
+        let q = qsm(vec![qsm_tree(1, 0.5, 0.2), thick]);
+        let mut leaning = metric(3, 2.0, 0.0, 0.30, 20.0);
+        leaning.lean_deg = 12.0;
+        let s = build_trees(&[metric(1, 0.0, 0.0, 0.30, 20.0), metric(2, 1.0, 0.0, 0.30, 20.0), leaning], Some(&q), None, None, None);
+        let by: HashMap<i32, f64> = s.trees.iter().map(|t| (t.tree_id, t.defect)).collect();
+        assert_eq!((by[&1], by[&2], by[&3]), (0.0, 1.0, 1.0));
+    }
+
+    /// `thinning.test.ts`'s "simulate with inclusion weights".
+    #[test]
+    fn with_a_boundary_the_basal_area_counts_each_tree_at_its_weight() {
+        let trees = [tree(1, 0.0, 30.0, 0.30, f64::NAN), tree(2, 10.0, 30.0, 0.30, f64::NAN), tree(3, 20.0, 30.0, 0.30, f64::NAN)];
+        let opts = SimulateOptions { target_ba_per_ha: 0.0, road_spacing: 40.0, boom_reach: 100.0, ..OPTS };
+        let whole = simulate(&trees, &opts);
+        let half: HashMap<i32, f64> = [(1, 0.5), (2, 0.5), (3, 0.5)].into();
+        let p = simulate(&trees, &SimulateOptions { weights: Some(&half), ..opts });
+        assert!(close(p.ba_before, whole.ba_before / 2.0, 10));
+        assert!(close(p.ba_before, 1.5 * g(0.30) / 0.04, 10));
+        let one: HashMap<i32, f64> = [(1, 1.0)].into();
+        assert!(close(simulate(&trees, &SimulateOptions { weights: Some(&one), ..opts }).ba_before, g(0.30) / 0.04, 10));
+        let all: HashMap<i32, f64> = [(1, 1.0), (2, 1.0), (3, 1.0)].into();
+        let target = g(0.30) / 0.04;
+        let p = simulate(&trees, &SimulateOptions { target_ba_per_ha: target, weights: Some(&all), ..opts });
+        assert!(p.ba_after <= target + 1e-9);
     }
 
     // --- the operation's own pieces ---

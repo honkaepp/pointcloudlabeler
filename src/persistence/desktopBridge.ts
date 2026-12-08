@@ -333,6 +333,10 @@ function installShim(rawCtx: BridgeCtx) {
        *  io/pointFile.ts). Ignored for LAS/LAZ; omitted, the probe's
        *  guess by column name. */
       mapping?: unknown;
+      /** When the dataset folder is taken: 'refuse' (the default; the
+       *  error starts with DATASET_EXISTS), 'keep' (keep both: a free
+       *  name beside it) or 'replace'. */
+      ifExists?: 'refuse' | 'keep' | 'replace';
     }) => ctx.invoke<unknown>('cloud_import_octree', args),
     onOctreeProgress: (cb: (e: { stage: string; pct: number }) => void) =>
       ctx.listen<{ stage: string; pct: number }>('octree-progress', (e) => cb(e.payload)),
@@ -880,6 +884,9 @@ function installShim(rawCtx: BridgeCtx) {
       labelBeyondThreshold: opts.labelBeyondThreshold,
       qsmModels: opts.qsmModels,
       maxTreePoints: opts.maxTreePoints,
+      // The stored registration (skeleton_alignment.json): the skeletons
+      // are taken through it onto the target's trees before matching.
+      alignment: opts.alignment,
     })),
     // Stem centerline extraction — runs TreeQSM v2's trunk segmentation
     // (Raumonen 2013 §2.3 cover-graph walk + §2.5 cylinder fitting)
@@ -1127,9 +1134,8 @@ function installShim(rawCtx: BridgeCtx) {
     // ----- E57 preprocessing -----
     //
     // ASTM E2807. Pure-Rust end-to-end (no SDK
-    // needed) — one importer covers FARO Focus / Orbis, Leica BLK360 /
-    // RTC360 / Cyclone, Trimble X7 / X9, NavVis VLX, Emesent Hovermap,
-    // XGRIDS Lixel, GreenValley LiDAR360 via their export paths. The
+    // needed) — one importer covers an E57 from any scanner, through
+    // its software's export. The
     // export step ACTUALLY writes a LAS / LAZ; the Editor module
     // imports the result as an octree like any other cloud.
     e57ListProjects: (projectFolder: string) =>

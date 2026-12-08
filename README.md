@@ -33,7 +33,7 @@ source.
 
 ## Status
 
-Version 0.1.5 is the current release: a Windows installer and Linux
+Version 0.1.6 is the current release: a Windows installer and Linux
 packages on the [Releases](https://github.com/honkaepp/pointcloudlabeler/releases)
 page, built from this repository. Development continues here. A scientific
 article describing PointCloudLabeler is in preparation; a preprint is
@@ -60,6 +60,40 @@ The same steps in text, with the parameter values, are in
 [`docs/TUTORIAL.md`](docs/TUTORIAL.md); the full-size video is on the
 [Releases](https://github.com/honkaepp/pointcloudlabeler/releases) page
 beside the installer.
+
+## Documentation
+
+| Where | What it is |
+| --- | --- |
+| **Inside the application** | **Help → User Guide** (or <kbd>Shift</kbd>+<kbd>?</kbd>) opens the user guide: every panel and module, step-by-step workflows, a reference and troubleshooting, searchable, offline. The **?** in the title bar of every panel opens that panel's own page. The first start shows a short **welcome tour**, and the first cloud opened a guided **tour of the editor**; **Help → Take the Tour** runs them again. |
+| [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) | The same user guide on GitHub — generated from the topics the application shows, so the two never disagree. |
+| [`docs/TUTORIAL.md`](docs/TUTORIAL.md) | One plot from raw LAZ to per-tree biomass, with the parameter values, on the [demo dataset](https://doi.org/10.5281/zenodo.22810788). |
+| [`docs/HEADLESS.md`](docs/HEADLESS.md) · [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | The application without its window: command line, console, HTTP API and MCP server, and the generated reference of every operation. |
+| [Installation](#installation) · [Linux: a blank window](#linux-a-blank-window) | Windows installer, Linux packages, building from source, and what to do if the window stays blank on Linux. |
+
+<table>
+<tr>
+<td width="34%"><img src="docs/images/welcome-tour.png" alt="The welcome tour's first slide"></td>
+<td width="66%"><img src="docs/images/editor-tour.png" alt="The editor tour lighting up the activity bar, which starts wide with every tool's name"></td>
+</tr>
+<tr>
+<td>The welcome tour, the first time the application opens.</td>
+<td>The tour of the editor, the first time a cloud is open. The activity bar on the left starts wide, with the tools' names; <b>«</b> narrows it to icons.</td>
+</tr>
+</table>
+
+![The user guide inside the application](docs/images/user-guide.png)
+
+*The user guide inside the application: chapters and search on the left, here the page that says which tool measures what. Screenshots of a synthetic plot.*
+
+Where to start in the guide:
+
+- New to the program — [Your first plot, step by step](docs/USER-GUIDE.md#first-steps), then [The editor window](docs/USER-GUIDE.md#editor-layout).
+- Segmenting a plot — [Segmenting a plot](docs/USER-GUIDE.md#workflow-segment-plot), [Auto-segment](docs/USER-GUIDE.md#segment), [Tree review](docs/USER-GUIDE.md#review).
+- Measuring trees — [Measuring trees](docs/USER-GUIDE.md#workflow-measure-trees), [Stems](docs/USER-GUIDE.md#stems), [Branches](docs/USER-GUIDE.md#branches).
+- Volumes and biomass — [QSM, volume and biomass](docs/USER-GUIDE.md#workflow-qsm-biomass), [Metrics](docs/USER-GUIDE.md#metrics-module).
+- Exporting and the files involved — [Exporting everything](docs/USER-GUIDE.md#workflow-export), [File formats](docs/USER-GUIDE.md#file-formats), [Glossary](docs/USER-GUIDE.md#glossary).
+- Something wrong — [the window stays blank on Linux](docs/USER-GUIDE.md#trouble-linux-blank-window), [the view is slow](docs/USER-GUIDE.md#trouble-slow-view), [an import fails](docs/USER-GUIDE.md#trouble-import), [the app closed](docs/USER-GUIDE.md#trouble-crash-logs), [resetting settings and tours](docs/USER-GUIDE.md#trouble-reset); questions and bug reports go to the [issues](https://github.com/honkaepp/pointcloudlabeler/issues).
 
 ## Features
 
@@ -285,7 +319,7 @@ React + Three.js frontend).
 ```bash
 # Prerequisites:
 #   - Rust 1.77+        (https://rustup.rs)
-#   - Node.js 20+       (https://nodejs.org)
+#   - Node.js 24+       (https://nodejs.org)
 #   - Platform build tools:
 #       Windows  Visual Studio Build Tools with the "Desktop development
 #                with C++" workload — Rust's MSVC toolchain needs the

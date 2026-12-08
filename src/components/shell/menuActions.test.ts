@@ -63,6 +63,22 @@ describe('the native menu', () => {
     expect(app).toMatch(/case 'menu:project-new':\s*setShowNewProject\(true\);/);
   });
 
+  /** The two resets of the command palette were not in the menu. They
+   *  are App's — every screen has them, project or not — and call the
+   *  palette's own functions. */
+  it('offers the two resets, answered by App with the palette\u2019s functions', () => {
+    expect(menuRs).toMatch(/item\(app, "Reset Panel Layout", "reset-layout"\)/);
+    expect(menuRs).toMatch(/item\(app, "Reset All Preferences…", "reset-preferences"\)/);
+    expect(APP_MENU_IDS).toEqual(expect.arrayContaining(['reset-layout', 'reset-preferences']));
+    const app = read('src/App.tsx');
+    expect(app).toMatch(/case 'menu:reset-layout':\s*runResetPanelLayout\(\);/);
+    expect(app).toMatch(/case 'menu:reset-preferences':\s*if \(role === 'main'\) \{\s*const s = getEditorSession\(\);\s*void runResetAllPreferences\(\{ dirty: s\.dirty, reopenDir: s\.dir \}\);/);
+    const shell = read('src/components/shell/EditorShell.tsx');
+    expect(shell).toMatch(/title: 'Reset panel layout'[^\n]*run: runResetPanelLayout/);
+    expect(shell).toMatch(/title: 'Reset all preferences…'[^\n]*runResetAllPreferences\(/);
+    expect(menuTarget('menu:reset-layout')).toBeNull();
+  });
+
   it('maps a bridge event to its target and ignores the rest', () => {
     expect(menuTarget('menu:undo')).toEqual({ kind: 'action', id: 'edit.undo' });
     // File → Open Data… is the App's data door, not an editor action

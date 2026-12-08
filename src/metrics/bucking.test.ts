@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { TreeQsm, QsmSlice } from '../persistence/octreeReader';
 import {
   taperPoints, diameterAt, frustumVolume, integrateTaper, sanitizeLengths,
-  buckTree, plotTotals, type Assortment, type TaperPoint,
+  buckTree, buckTaper, sectionTaperPoints, plotTotals, type Assortment, type TaperPoint,
 } from './bucking';
 
 const SLICE = 0.25;
@@ -428,5 +428,42 @@ describe('plotTotals', () => {
     expect(p.totalRev).toBe(0);
     expect(p.perClass.saw).toBe(0);
     expect(p.nPartiallyMeasured).toBe(0);
+  });
+});
+
+/** The Stem taper panel bucked a clicked stem with a table and a bucker
+ *  of its own — one fixed length per class, a chord frustum per log — so
+ *  it and the Stem bucking panel cut the same stem differently. It now
+ *  hands its sections to the same bucker. */
+describe('a clicked stem is bucked like a modelled one', () => {
+  it('reads the taper panel\'s sections at their own mid heights, ascending', () => {
+    const pts = sectionTaperPoints([
+      { hag: 0.70, diameter: 0.30 },
+      { hag: 0.40, diameter: 0.32 },
+      { hag: 1.00, diameter: Number.NaN },
+      { hag: 1.30, diameter: 0 },
+    ]);
+    expect(pts).toEqual([{ h: 0.40, d: 0.32 }, { h: 0.70, d: 0.30 }]);
+  });
+
+  it('gives the same logs as buckTree for the same taper', () => {
+    const t = tree({ height: 22, topSlice: 16 });
+    // The taper panel's sections are the QSM slices' mid heights.
+    const sections = taperPoints(t).map(p => ({ hag: p.h, diameter: p.d }));
+    const fromTree = buckTree(t, 0.10, ASSORTMENTS);
+    const fromSections = buckTaper(sectionTaperPoints(sections), 0.10, ASSORTMENTS);
+    expect(fromSections.logs).toEqual(fromTree.logs);
+    expect(fromSections.perClass).toEqual(fromTree.perClass);
+    expect(fromSections.wasteVolume).toBeCloseTo(fromTree.wasteVolume, 12);
+  });
+
+  it('follows the table it is given: another top diameter cuts another stem', () => {
+    const t = tree({ height: 22, topSlice: 22 });
+    const pts = taperPoints(t);
+    const strict = ASSORTMENTS.map(a => (a.id === 'saw' ? { ...a, minTopDcm: 30 } : a));
+    const before = buckTaper(pts, 0.10, ASSORTMENTS);
+    const after = buckTaper(pts, 0.10, strict);
+    expect(after.perClass.saw).toBeLessThan(before.perClass.saw);
+    expect(buckTaper(pts, 0.10, []).logs).toEqual([]);
   });
 });

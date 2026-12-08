@@ -13,6 +13,8 @@ import { isDeadwoodExtra } from '../../persistence/octreeReader';
 import { HEIGHT_COLOR_FRAMES, HEIGHT_MODES } from './heightMode';
 import { THEMES, writeTheme } from '../../ui/theme';
 import { useTheme } from '../../ui/useTheme';
+import { onLayoutReset } from '../../persistence/resetPreferences';
+import { runResetAllPreferences, runResetPanelLayout } from './preferencesReset';
 import RangeEditor, { isStretchable, useRampStretch } from './RangeEditor';
 import TreeMetricPicker from './TreeMetricPicker';
 import { treeMetricDef, type TreeMetricKey } from '../../three/treeMetricColors';
@@ -73,7 +75,7 @@ function isRampMode(m: ColorMode, treeMetric?: TreeMetricKey): boolean {
 }
 
 export default function DisplayPanel() {
-  const { display, setDisplay, octree, reloadActiveOctree } = useOctreeShell();
+  const { display, setDisplay, octree, reloadActiveOctree, dirty } = useOctreeShell();
   const theme = useTheme();
   const budgetM = (display.pointBudget / 1_000_000).toFixed(1);
   // The two reserved deadwood id channels are edited / coloured via the
@@ -93,6 +95,8 @@ export default function DisplayPanel() {
     try { localStorage.setItem(SECTIONS_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
     return next;
   });
+  // "Reset panel layout" folds the sections as at first
+  useEffect(() => onLayoutReset(() => setOpenSections({ ...SECTIONS_OPEN })), []);
   const activeLook = [...BUILT_IN_LOOKS, ...loadUserLooks()].find(l => isLookActive(l, display));
   const modeLabel = COLOR_MODES.find(m => m.id === display.colorMode)?.label
     ?? (typeof display.colorMode === 'string' ? display.colorMode.replace(/^extra:/, '') : '');
@@ -532,6 +536,24 @@ export default function DisplayPanel() {
           </div>
           <div className="mono text-[9.5px] mt-1" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
             White turns the panels and the viewport&rsquo;s background white, the same white the Figures module renders on. Dark is the default &mdash; a point cloud reads best against it.
+          </div>
+        </div>
+        {/* Putting things back — also in the command palette. What each
+            clears: persistence/resetPreferences.ts. */}
+        <div className="mt-2.5">
+          <div className="flex justify-between mono text-[10px] mb-1" style={{ color: 'var(--text-mute)' }}>
+            <span className="chip" style={{ margin: 0 }}>Reset</span>
+            <span style={{ color: 'var(--text-dim)' }}>projects untouched</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1">
+            <button className="btn !h-7 justify-center mono text-[10.5px]" onClick={runResetPanelLayout}
+              title="Every panel back where it first opens, unfolded; the activity bar and these sections as at first">
+              Panel layout
+            </button>
+            <button className="btn !h-7 justify-center mono text-[10.5px]" onClick={() => { void runResetAllPreferences({ dirty, reopenDir: octree?.dir ?? null }); }}
+              title="Shortcuts, Looks, saved views, filter presets, the layout, the theme and display choices, the tours — as after a fresh install. Asks first; the window reloads.">
+              All preferences…
+            </button>
           </div>
         </div>
       </Section>

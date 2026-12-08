@@ -48,7 +48,9 @@ import {
 import RenameProjectDialog, { renameBlocker, type RenameDraft } from './components/RenameProjectDialog';
 import { projectNameProblem, rebasePath, sameFolder } from './persistence/projectName';
 import { getEditorSession } from './state/editorSession';
+import { runResetAllPreferences, runResetPanelLayout } from './components/shell/preferencesReset';
 import { rememberReopen } from './persistence/reopenAfterReload';
+import HelpHost from './help/HelpHost';
 
 export default function App() {
   const [project, setProject] = useState<ProjectState | null>(null);
@@ -170,6 +172,19 @@ export default function App() {
         case 'menu:compare-window':
           void secondWindowCommand();
           break;
+        // View → Reset Panel Layout and Help → Reset All Preferences…:
+        // the command palette's two resets, by the same functions. The
+        // layout resets in each window, its own panels; the full reset
+        // asks once, in the main window, which reloads to finish.
+        case 'menu:reset-layout':
+          runResetPanelLayout();
+          break;
+        case 'menu:reset-preferences':
+          if (role === 'main') {
+            const s = getEditorSession();
+            void runResetAllPreferences({ dirty: s.dirty, reopenDir: s.dir });
+          }
+          break;
       }
     });
     return unsub;
@@ -180,6 +195,9 @@ export default function App() {
   // One door for data — drops, File → Open Data…, the Open data
   // buttons — with or without a project (components/DataDoor.tsx).
   const door = <DataDoor project={project} onProject={setProject} onModule={setActiveModule} />;
+  // The user guide and the tours, over whichever screen is showing; the
+  // second window has the guide but not the tours.
+  const helpHost = <HelpHost tours={role === 'main'} />;
 
   // The Rename Project dialog, over whichever screen is showing.
   const renameDialog = rename && (
@@ -215,6 +233,7 @@ export default function App() {
             </div>
           )}
           {door}
+          {helpHost}
         </div>
       </ProjectProvider>
     );
@@ -246,6 +265,7 @@ export default function App() {
           />
         )}
         {door}
+        {helpHost}
         {renameDialog}
       </ProjectProvider>
     );
@@ -292,6 +312,7 @@ export default function App() {
           />
         )}
         {door}
+        {helpHost}
         {renameDialog}
       </div>
     </ProjectProvider>

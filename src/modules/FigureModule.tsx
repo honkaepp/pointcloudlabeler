@@ -55,6 +55,7 @@ import {
   type Box, type Direction,
 } from '../figures/recipes';
 import { readSession, writeSession, HEIGHT_CHOICES, type FigureSession, type HeightChoice, type HeldFrame } from '../figures/figureSession';
+import { keySuffix, useKeybindings } from '../state/keybindings';
 
 interface Desktop {
   browseForFolder?: (title?: string) => Promise<string | null>;
@@ -100,6 +101,8 @@ export default function FigureModule() {
   const { project, activeModule } = useProject();
   const shown = activeModule === 'figures';
   const desktop = (window as unknown as { desktop?: Desktop }).desktop;
+  // The editor's save key as the user has it, for the note below.
+  const saveKey = useKeybindings()['file.save'];
   const theme = useTheme();
   const [list, setList] = useState<OctreeListEntry[]>([]);
   const [log, setLog] = useState<Phase[]>([]);
@@ -853,7 +856,7 @@ export default function FigureModule() {
           <div className="mono text-[9.5px] px-2 py-1.5 rounded-md" style={{ color: 'var(--text)', background: 'color-mix(in oklch, var(--warn) 10%, transparent)', border: '1px solid color-mix(in oklch, var(--warn) 35%, transparent)', lineHeight: 1.5 }}>
             Save the edit before taking &ldquo;after&rdquo;. Every frame here is rendered from the dataset as it is
             <b style={{ color: 'var(--text)' }}> on disk</b>, so an edit still sitting in the Editor&rsquo;s undo
-            history is not in it: press <b style={{ color: 'var(--text)' }}>Save edits</b> (⌘S / Ctrl+S) in the
+            history is not in it: press <b style={{ color: 'var(--text)' }}>Save edits</b>{keySuffix(saveKey)} in the
             Editor first, or the second frame comes back identical to the first.
           </div>
           {held && (

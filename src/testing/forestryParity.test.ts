@@ -129,9 +129,24 @@ describe('the plot statistics agree between the renderer and the headless core',
     expect(rs).toMatch(/pub const MIN_FITTED_RADIUS: f64 = 1\.0;/);
   });
 
-  it('take the dominant height from the same top fraction', () => {
-    expect(plotStats).toMatch(/topFractionMean\(withHeight\.map\(t => t\.height\), 0\.10\)/);
-    expect(rs).toMatch(/pub const DOMINANT_FRACTION: f64 = 0\.10;/);
+  /** Dominant height is top height: the mean height of the 100 thickest
+   *  trees per hectare, n = round(100 × area), at least one, over the
+   *  trees with both a diameter and a height (plotStats topHeight). It
+   *  was the tallest 10 % on both sides, and the tallest 20 % in the
+   *  Inventory tab. */
+  it('define the dominant height the renderer\'s way', () => {
+    expect(plotStats).toMatch(/export const TOP_HEIGHT_STEMS_PER_HA = 100;/);
+    expect(plotStats).toMatch(/Math\.max\(1, Math\.round\(TOP_HEIGHT_STEMS_PER_HA \* areaHa\)\)/);
+    expect(plotStats).toMatch(/candidates\.sort\(\(a, b\) => \(b\.dbh - a\.dbh\) \|\| \(a\.treeId - b\.treeId\)\)/);
+  });
+
+  // Fails until src-tauri/src/ops/forestry.rs follows: its tree_stats
+  // still averages the tallest DOMINANT_FRACTION (10 %) of the heights,
+  // so metrics.plot and the headless report quote another dominant
+  // height than the panels for the same plot.
+  it('take the dominant height from the same 100 thickest trees per hectare', () => {
+    expect(rs).toMatch(/pub const TOP_HEIGHT_STEMS_PER_HA: f64 = 100\.0;/);
+    expect(rs).not.toMatch(/DOMINANT_FRACTION/);
   });
 
   it('guard the per-hectare division the same way', () => {
@@ -140,8 +155,10 @@ describe('the plot statistics agree between the renderer and the headless core',
   });
 
   it('default to the panel\'s edge correction', () => {
-    const panel = readFileSync(new URL('../components/shell/PlotBoundaryPanel.tsx', import.meta.url), 'utf8');
-    expect(panel).toMatch(/useState<EdgeCorrection>\('crownArea'\)/);
+    // The setting the Plot boundary panel, the report, Thinning and the
+    // Inventory tab share (metrics/edgeCorrection.ts).
+    const edge = readFileSync(new URL('../metrics/edgeCorrection.ts', import.meta.url), 'utf8');
+    expect(edge).toMatch(/DEFAULT_EDGE_SETTING: EdgeSetting = \{ method: 'crownArea', halfcountBuffer: 1\.0 \}/);
     expect(rs).toMatch(/fn crown_area\(\) -> EdgeCorrection \{ EdgeCorrection::CrownArea \}/);
   });
 });
@@ -229,7 +246,8 @@ describe('the report agrees between the renderer and the headless core', () => {
   });
 
   it('estimates the area from the bbox with the same floor, and divides by the same one', () => {
-    expect(panel).toMatch(/Math\.max\(0\.0025, span \/ 10000\)/);
+    expect(panel).toMatch(/estimatedPlotAreaHa\(metrics\)/);
+    expect(plotStats).toMatch(/Math\.max\(0\.0025, span \/ 10000\)/);
     expect(rs).toMatch(/pub const MIN_ESTIMATED_AREA_HA: f64 = 0\.0025;/);
     expect(generate).toMatch(/Math\.max\(0\.0001, inp\.plotAreaHa\)/);
     expect(reportRs).toMatch(/const HA_FLOOR: f64 = 0\.0001;/);
@@ -270,15 +288,18 @@ describe('bucking agrees between the renderer and the headless core', () => {
   const buckingTs = readFileSync(new URL('../metrics/bucking.ts', import.meta.url), 'utf8');
   const buckingRs = readFileSync(new URL('../../src-tauri/src/ops/bucking.rs', import.meta.url), 'utf8');
   const panel = readFileSync(new URL('../components/shell/BuckingPanel.tsx', import.meta.url), 'utf8');
+  // The defaults live with the shared, persisted table both bucking
+  // panels read (metrics/assortmentSettings.ts).
+  const settingsTs = readFileSync(new URL('../metrics/assortmentSettings.ts', import.meta.url), 'utf8');
 
   it('ships the same default assortments and stump height', () => {
-    const tsA = [...panel.matchAll(/\{ id: '(\w+)',\s+name: '(\w+)',\s*minTopDcm:\s*(\d+), lengths: \[([\d., ]+)\], pricePerM3: (\d+), colour: '(#[0-9a-f]+)' \}/g)]
+    const tsA = [...settingsTs.matchAll(/\{ id: '(\w+)',\s+name: '(\w+)',\s*minTopDcm:\s*(\d+), lengths: \[([\d., ]+)\], pricePerM3: (\d+), colour: '(#[0-9a-f]+)' \}/g)]
       .map(m => ({ id: m[1], name: m[2], minTopDcm: num(m[3]), lengths: m[4].split(',').map(x => num(x.trim())), pricePerM3: num(m[5]), colour: m[6] }));
     const rsA = [...buckingRs.matchAll(/Assortment \{ id: "(\w+)"\.into\(\), name: "(\w+)"\.into\(\), min_top_dcm: ([\d.]+), lengths: vec!\[([\d., ]+)\], price_per_m3: ([\d.]+), colour: "(#[0-9a-f]+)"\.into\(\) \}/g)]
       .map(m => ({ id: m[1], name: m[2], minTopDcm: num(m[3]), lengths: m[4].split(',').map(x => num(x.trim())), pricePerM3: num(m[5]), colour: m[6] }));
     expect(tsA.map(a => a.id)).toEqual(['saw', 'pulp', 'energy']);
     expect(rsA).toEqual(tsA);
-    expect(panel).toMatch(/setStumpHeight\] = useState\(0\.10\)/);
+    expect(settingsTs).toMatch(/export const DEFAULT_STUMP_HEIGHT = 0\.10;/);
     expect(buckingRs).toMatch(/pub const DEFAULT_STUMP_HEIGHT: f64 = 0\.10;/);
   });
 
@@ -318,9 +339,10 @@ describe('growth and field validation agree between the renderer and the headles
   const validationPanel = readFileSync(new URL('../components/shell/ValidationPanel.tsx', import.meta.url), 'utf8');
 
   it('starts from the panels\' defaults', () => {
-    expect(growthPanel).toMatch(/setYears\] = useState\(5\)/);
-    expect(growthPanel).toMatch(/setSearchRadius\] = useState\(1\.5\)/);
-    expect(growthPanel).toMatch(/setFormFactor\] = useState\(0\.50\)/);
+    // Kept for the session with the result (panelSession.ts), from the same defaults.
+    expect(growthPanel).toMatch(/setYears\] = usePanelState\(kept, 'years', 5\)/);
+    expect(growthPanel).toMatch(/setSearchRadius\] = usePanelState\(kept, 'searchRadius', 1\.5\)/);
+    expect(growthPanel).toMatch(/setFormFactor\] = usePanelState\(kept, 'formFactor', 0\.50\)/);
     expect(growthRs).toMatch(/fn f_5\(\) -> f64 \{ 5\.0 \}/);
     expect(growthRs).toMatch(/#\[serde\(default = "f_5"\)\]\s+pub years: f64/);
     expect(growthRs).toMatch(/#\[serde\(default = "f_1_5"\)\]\s+pub search_radius: f64/);
@@ -381,7 +403,7 @@ describe('the cross-sensor comparison and the metrics CSV agree between the rend
   it('uses the same diameter classes, radius, header and model defaults', () => {
     expect(crossTs).toMatch(/DEFAULT_DBH_CLASSES: readonly number\[\] = \[0\.05, 0\.15, 0\.25, 0\.35, 0\.45\]/);
     expect(crossRs).toMatch(/pub const DEFAULT_DBH_CLASSES: \[f64; 5\] = \[0\.05, 0\.15, 0\.25, 0\.35, 0\.45\]/);
-    expect(panel).toMatch(/setRadius\] = useState\(2\.5\)/);
+    expect(panel).toMatch(/setRadius\] = usePanelState\(kept, 'radius', 2\.5\)/);
     expect(crossRs).toMatch(/fn f_2_5\(\) -> f64 \{ 2\.5 \}/);
     expect(crossRs).toMatch(/#\[serde\(default = "f_2_5"\)\]\s+pub radius: f64/);
     expect(list(crossTs, /JOINED_CSV_HEADER = \[([^\]]+)\]/)).toEqual(list(crossRs, /JOINED_CSV_HEADER: \[&str; 11\] = \[([^\]]+)\]/));

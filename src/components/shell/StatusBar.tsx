@@ -31,6 +31,7 @@ export default function StatusBar({ cursorRef }: Props) {
 
   return (
     <div
+      data-tour="statusbar"
       className="flex items-center px-3 gap-4 mono text-[10.5px] tnum hairline-t shrink-0"
       style={{
         height: HEIGHT,

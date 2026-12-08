@@ -7,7 +7,8 @@
 // cloud. Positive = the active cloud sits above the reference (upward growth).
 //
 // The two epochs must already be co-registered — align them with the
-// Co-registration tool first, or the whole plot reads as spurious change.
+// Cloud registration and Fine registration panels first, or the whole
+// plot reads as spurious change.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOctreeShell, type M3C2Result, type M3C2Overlay } from './OctreeShellContext';

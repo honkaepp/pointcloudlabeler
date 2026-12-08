@@ -92,8 +92,14 @@ import KeybindingsPanel from './KeybindingsPanel';
 import LandingView from './LandingView';
 import { isDatasetBusy, subscribeDatasetBusy, withDatasetBusy as withDatasetBusyImpl } from '../../state/datasetBusy';
 import {
-  useKeybindings, eventToChord, isRecording, formatChord, type KeyActionId,
+  useKeybindings, formatChord, KEY_ACTIONS, type KeyActionId,
 } from '../../state/keybindings';
+import { useKeyLayer, KEY_LAYER } from '../../state/keyLayers';
+import { runResetAllPreferences, runResetPanelLayout } from './preferencesReset';
+import { openHelp, startTour } from '../../help/helpStore';
+import { ALL_TOPICS } from '../../help/topics';
+import { OPEN_PANEL_EVENT } from '../../help/HelpCenter';
+import { useEditorTourOnFirstCloud } from '../../help/HelpHost';
 
 /** Format a chord for a command-palette hint; '' (unbound) → no hint. */
 function formatChordOrEmpty(chord: string | undefined): string {
@@ -260,6 +266,7 @@ export default function EditorShell({
   const [validationSummary, setValidationSummary] = useState<OctreeShellState['validationSummary']>(null);
   const [growthSummary, setGrowthSummary] = useState<OctreeShellState['growthSummary']>(null);
   const [m3c2Summary, setM3c2Summary] = useState<OctreeShellState['m3c2Summary']>(null);
+  const [densityResult, setDensityResult] = useState<OctreeShellState['densityResult']>(null);
   const [registrationError, setRegistrationError] = useState<OctreeShellState['registrationError']>(null);
   const [taperMeasurements, setTaperMeasurements] = useState<OctreeShellState['taperMeasurements']>(null);
   const [secondaryClouds, setSecondaryClouds] = useState<SecondaryCloud[]>([]);
@@ -385,6 +392,17 @@ export default function EditorShell({
       return next;
     });
   }, []);
+  // The user guide's "Open the panel": show it (never hide it).
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const id = (e as CustomEvent<PanelId>).detail;
+      if (typeof id === 'string') setVisiblePanels(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
+    };
+    window.addEventListener(OPEN_PANEL_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_PANEL_EVENT, onOpen);
+  }, []);
+  // The first cloud open: walk round the editor (once; HelpHost.tsx).
+  useEditorTourOnFirstCloud(!!octree && !compare);
   const setActiveTreeId = useCallback((id: number) => setToolsState(t => ({ ...t, activeTreeId: id })), []);
   const setActiveDeadwoodId = useCallback((channel: 'standing' | 'laying', id: number) =>
     setToolsState(t => channel === 'standing' ? { ...t, activeStandingId: id } : { ...t, activeLayingId: id }), []);
@@ -402,6 +420,7 @@ export default function EditorShell({
     setValidationSummary(null);
     setGrowthSummary(null);
     setM3c2Summary(null);
+    setDensityResult(null);
     setTaperMeasurements(null);
     // Plot boundary is a property of the DATASET (plot.json next to it),
     // not of this UI session: reset first — a boundary from the previous
@@ -589,6 +608,7 @@ export default function EditorShell({
     validationSummary, setValidationSummary,
     growthSummary, setGrowthSummary,
     m3c2Summary, setM3c2Summary,
+    densityResult, setDensityResult,
     registrationError, setRegistrationError,
     taperMeasurements, setTaperMeasurements,
     secondaryClouds, addSecondary, removeSecondary, toggleSecondary, updateSecondary,
@@ -601,7 +621,7 @@ export default function EditorShell({
     overlayError, clearOverlayError: () => setOverlayError(null),
     refreshDatasets: onDatasetsChanged,
     reloadActiveOctree: onReloadActiveOctree,
-  }), [visiblePanels, togglePanel, editMode, measuring, display, setDisplay, tools, setTools, filters, setFilters, rasterLayers, cloudVisible, subsetPreview, worldPicker, branchFile, updateBranches, branchError, branchView, setBranchView, branchOverlay, plotBoundary, analysisLayers, addAnalysisLayer, setAnalysisLayerVisible, removeAnalysisLayer, saveAnalysisLayer, saveRasterLayer, desktop, stemCenterlines, skeletonOverlay, setSkeletonOverlay, m3c2Overlay, compare, compareApi, validationSummary, growthSummary, m3c2Summary, registrationError, taperMeasurements, secondaryClouds, addSecondary, removeSecondary, toggleSecondary, updateSecondary, selectedCount, dirty, stats, saveStatus, lastSavedAt, saveError, autosaveEnabled, setAutosaveEnabled, octree, octreeList, api, paletteOpen, datasetBusy, withDatasetBusy, overlayError, onDatasetsChanged, onReloadActiveOctree]);
+  }), [visiblePanels, togglePanel, editMode, measuring, display, setDisplay, tools, setTools, filters, setFilters, rasterLayers, cloudVisible, subsetPreview, worldPicker, branchFile, updateBranches, branchError, branchView, setBranchView, branchOverlay, plotBoundary, analysisLayers, addAnalysisLayer, setAnalysisLayerVisible, removeAnalysisLayer, saveAnalysisLayer, saveRasterLayer, desktop, stemCenterlines, skeletonOverlay, setSkeletonOverlay, m3c2Overlay, compare, compareApi, validationSummary, growthSummary, m3c2Summary, densityResult, registrationError, taperMeasurements, secondaryClouds, addSecondary, removeSecondary, toggleSecondary, updateSecondary, selectedCount, dirty, stats, saveStatus, lastSavedAt, saveError, autosaveEnabled, setAutosaveEnabled, octree, octreeList, api, paletteOpen, datasetBusy, withDatasetBusy, overlayError, onDatasetsChanged, onReloadActiveOctree]);
 
   // Reset save indicators when the dataset changes — a "saved 4 min ago"
   // from the previous cloud shouldn't be claimed on the new one.
@@ -644,19 +664,19 @@ export default function EditorShell({
     return () => window.clearTimeout(t);
   }, [autosaveEnabled, api, dirty, saveStatus]);
 
-  // Customizable global keybindings. ONE window handler drives every
-  // editor shortcut: it normalizes the pressed chord, looks up which
-  // action owns it in the live binding map, and dispatches. (Previously
-  // shortcuts were hardcoded here AND in OctreeView; they're now all
-  // routed through this single registry so the Keybindings panel can
-  // rebind any of them.)
+  // Customizable global keybindings. The editor's shortcuts are the
+  // bottom layer of the one key stack (state/keyLayers.ts): a key press
+  // reaches them only when no open panel, review or half-drawn shape took
+  // it first, so one press runs one action. The pressed chord is looked up
+  // in the live binding map and dispatched.
   const bindings = useKeybindings();
-  // Reverse map chord → action id, rebuilt when the bindings change.
+  // Reverse map chord → action id, rebuilt when the bindings change. The
+  // editor's own keys only: a panel's keys are its panel's to run.
   const chordToAction = useMemo(() => {
     const m = new Map<string, KeyActionId>();
-    for (const id of Object.keys(bindings) as KeyActionId[]) {
-      const c = bindings[id];
-      if (c) m.set(c, id);
+    for (const a of KEY_ACTIONS) {
+      const c = bindings[a.id];
+      if (c && !a.context) m.set(c, a.id);
     }
     return m;
   }, [bindings]);
@@ -723,21 +743,12 @@ export default function EditorShell({
   const chordToActionRef = useRef(chordToAction);
   chordToActionRef.current = chordToAction;
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // The Keybindings panel is capturing a chord — let it have the key.
-      if (isRecording()) return;
-      const el = e.target as HTMLElement | null;
-      const tag = el?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || el?.isContentEditable) return;
-      const id = chordToActionRef.current.get(eventToChord(e));
-      if (!id) return;
-      e.preventDefault();
-      runActionRef.current(id);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  useKeyLayer(true, (chord) => {
+    const id = chordToActionRef.current.get(chord);
+    if (!id) return false;
+    runActionRef.current(id);
+    return true;
+  }, KEY_LAYER.editor);
 
   // The native menu. Each click arrives through the desktop bridge as
   // `menu:<id>`; the id names a keybinding action or a panel
@@ -766,6 +777,13 @@ export default function EditorShell({
     // Live shortcut hints from the binding map (reflect any customization).
     const hk = (id: KeyActionId) => formatChordOrEmpty(bindings[id]);
     cmds.push({ id: 'file.import', group: 'File', title: 'Open data — point clouds, archives, PTX, projects…', hint: hk('file.import'), run: onImport });
+    // The user guide: the guide itself, the tours, and every topic by name.
+    cmds.push({ id: 'help.guide', group: 'Help', title: 'User guide', hint: hk('help.open'), keywords: 'help manual documentation docs how', run: () => openHelp() });
+    cmds.push({ id: 'help.tour', group: 'Help', title: 'Take the editor tour', keywords: 'tour onboarding introduction walkthrough', disabled: !octree, run: () => startTour('editor') });
+    cmds.push({ id: 'help.welcome', group: 'Help', title: 'Welcome tour', keywords: 'tour onboarding introduction slides', run: () => startTour('welcome') });
+    for (const t of ALL_TOPICS) {
+      cmds.push({ id: `help.topic.${t.id}`, group: 'Help', title: `Help: ${t.title}`, keywords: `${t.summary} ${(t.keywords ?? []).join(' ')}`, run: () => openHelp(t.id) });
+    }
     if (api) cmds.push(...surveyPaletteCommands(() => togglePanel('survey'))); // needs an open dataset
     if (api) cmds.push(...viewToolsPaletteCommands(() => togglePanel('viewtools')));
     if (api) { // the display looks
@@ -824,6 +842,10 @@ export default function EditorShell({
     panel('layers', 'Toggle Layers panel');
     panel('subset', 'Toggle Subset / extract panel');
     panel('keys', 'Keyboard shortcuts…');
+    // Putting things back (persistence/resetPreferences.ts); also under
+    // Display → Appearance.
+    cmds.push({ id: 'settings.resetLayout', group: 'Settings', title: 'Reset panel layout', keywords: 'panels positions folded activity bar sections defaults restore move back', run: runResetPanelLayout });
+    cmds.push({ id: 'settings.resetAll', group: 'Settings', title: 'Reset all preferences…', keywords: 'settings defaults fresh install factory shortcuts keybindings looks saved views theme tours restore', run: () => { void runResetAllPreferences({ dirty, reopenDir: octree?.dir ?? null }); } });
     const nFilters = countActiveFilters(filters);
     cmds.push({
       id: 'filters.clear', group: 'Filters',
@@ -849,7 +871,7 @@ export default function EditorShell({
       }),
     });
     return cmds;
-  }, [api, onImport, togglePanel, setDisplay, display, octree?.meta.extras, editMode, measuring, filters, setFilters, tools.activeTreeId, bindings, runAction]);
+  }, [api, onImport, togglePanel, setDisplay, display, octree?.meta.extras, octree?.dir, dirty, editMode, measuring, filters, setFilters, tools.activeTreeId, bindings, runAction]);
 
   return (
     <OctreeShellContext.Provider value={ctxValue}>
@@ -864,7 +886,7 @@ export default function EditorShell({
           {/* Viewport area — OctreeView is full-bleed when a dataset is
               open; otherwise the landing view fills it. Panels float over
               the viewer and only mount while a dataset is loaded. */}
-          <div className="relative flex-1 min-w-0">
+          <div className="relative flex-1 min-w-0" data-tour="viewport">
             {octree && compare ? (
               <CompareView
                 sourceDir={compare.sourceDir}
@@ -1158,6 +1180,16 @@ function StatusBanner({
           disabled={!canCancel()}
           className="btn !h-6 mono text-[10px] !px-2 shrink-0"
           title="Stop the export — the partial file is removed"
+        >
+          Cancel
+        </button>
+      )}
+      {inProgress && operation === 'Converting' && (
+        <button
+          onClick={() => cancelStage('import')}
+          disabled={!canCancel()}
+          className="btn !h-6 mono text-[10px] !px-2 shrink-0"
+          title="Stop the conversion — the partial dataset is removed (a dataset being replaced stays as it was if the build has not begun)"
         >
           Cancel
         </button>

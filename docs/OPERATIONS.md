@@ -106,6 +106,7 @@ writes · stage `import` · command line `pointcloudlabeler dataset import` · M
 | --- | --- | --- | --- |
 | `srcPath` | string | *required* | The LAS or LAZ file to import. |
 | `extraNames` | JSON | `[]` | Columns to carry into the dataset: Extra Bytes dimensions by name, and the standard fields of the LAS record under their reserved names (gps_time, red, green, blue, nir, point_source_id, scan_angle, user_data, scan_direction, edge_of_flight_line, synthetic, key_point, withheld, overlap, scanner_channel), each where the point format carries it. |
+| `ifExists` | string, nullable | `null` | When the dataset directory is already taken: "refuse" (the default — nothing is written, and the error says so), "keep" (keep both: the new dataset goes to `<dir>_2`, `<dir>_3`, …) or "replace" (the dataset there is rebuilt, and its edits, review marks, species and branches are lost). |
 | `includeDeadwood` | boolean | `false` | Add the two deadwood columns even when no source dimension fills them. |
 | `layingDeadwoodExtraName` | string, nullable | `null` | LAS Extra Bytes dimension to read as the lying-deadwood id. |
 | `mapping` | JSON, nullable | `null` | A text (.txt/.xyz/.csv/.asc/.pts), PLY or E57 file: which of its columns fills which field — x, y, z, intensity, red, green, blue, classification, gpsTime, treeId, semantic, returnNumber, numberOfReturns, pointSourceId, scanAngle, userData, nir, standingDeadwood, layingDeadwood, and `extras`, the columns carried under their own names. Column names as `dataset.probe` lists them; omitted, the probe's guess by name. Ignored for LAS/LAZ. |
@@ -886,6 +887,8 @@ read-only · stage `metrics` · command line `pointcloudlabeler metrics thinning
 | `currency` | string | `€` | Currency symbol or code the price and revenue are in (default "€"). |
 | `defaultSpecies` | string, nullable | `pine` | Species function for trees with no entry in species.json ("pine", "spruce", "birch"); null leaves them to the form factor (default "pine"). |
 | `dtmCell` | number | `0.5` | DTM cell size for heights above ground, metres (default 0.5). |
+| `edge` | string | `crownArea` | How trees on the recorded plot boundary are counted when the area is the boundary's: "none", "halfcount" or "crownArea" (default "crownArea", as the Plot boundary panel). Trees outside it are left out of the plan. One of: `none`, `halfcount`, `crownArea`. |
+| `halfcountBuffer` | number | `1.0` | Width of the half-count band inside the boundary, metres (default 1.0). |
 | `headingDeg` | number | `0.0` | Strip-road heading, degrees from +x (default 0). |
 | `mergeStems` | boolean | `true` | Replace the algebraic DBH with the RANSAC stem fit from stems.json where one exists (default true). |
 | `outCsv` | string, nullable | `null` | Write the removed trees as CSV here (the panel's "Export removed CSV"). |
@@ -895,7 +898,7 @@ read-only · stage `metrics` · command line `pointcloudlabeler metrics thinning
 | `roadWidth` | number | `4.0` | Strip-road width; everything within half of it is removed, metres (default 4). |
 | `strategy` | string | `low` | Which trees go first: "low", "high", "quality" or "mixed" (default "low"). One of: `low`, `high`, `quality`, `mixed`. |
 | `targetBaPerHa` | number | `18.0` | Post-thinning basal area to leave, m²/ha (default 18). |
-| `useQsm` | boolean | `true` | Take stem volumes and QSM confidence from qsm.json where present (default true). |
+| `useQsm` | boolean | `true` | Take stem volumes, QSM confidence and the taper-reversal notes from qsm.json where present (default true). |
 | `withBoxes` | boolean | `false` | Carry each tree's bounding box into the removed list (reads the tree summary; default false). |
 
 ### `metrics.bucking`
@@ -1268,10 +1271,12 @@ read-only · stage `metrics` · command line `pointcloudlabeler export report` �
 | `densityStd` | number | `25.0` | 1σ density uncertainty for the custom fallback, kg/m³ (default 25). |
 | `description` | string, nullable | `null` | One or two short lines under the title. |
 | `dtmCell` | number | `0.5` | DTM cell size for heights above ground, metres (default 0.5). |
+| `edge` | string | `crownArea` | How trees on the recorded plot boundary are counted when the area is the boundary's: "none", "halfcount" or "crownArea" (default "crownArea", as the Plot boundary panel). One of: `none`, `halfcount`, `crownArea`. |
 | `fallbackSpecies` | string | `pine` | Density preset for trees with no entry in species.json: "pine", "spruce", "birch", "aspen", "oak", or "custom" to use the density given here (default "pine"). |
 | `fieldCsv` | string, nullable | `null` | A field crew's CSV to validate against (see qc.validate); adds the field-data validation block. |
 | `formFactor` | number | `0.5` | Form factor for the growth volume estimate (default 0.50). |
 | `growthRadius` | number | `1.5` | Match radius on the stem base for the growth pairing, metres (default 1.5). |
+| `halfcountBuffer` | number | `1.0` | Width of the half-count band inside the boundary, metres (default 1.0). |
 | `m3c2CoreSpacing` | number | `0.5` | M3C2 core point spacing, metres (default 0.5). |
 | `m3c2MaxDepth` | number | `3.0` | M3C2 cylinder half-depth, metres (default 3.0). |
 | `m3c2NormalScale` | number | `1.0` | M3C2 normal estimation scale, metres (default 1.0). |

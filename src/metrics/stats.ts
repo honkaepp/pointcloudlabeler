@@ -98,30 +98,6 @@ export function mad(values: readonly number[], centre?: number): number {
   return median(dev);
 }
 
-/** Mean of the largest `fraction` of the measurable values, and how many
- *  that was.
- *
- *  Dominant height — the mean of the tallest 10 % of a plot's trees — is
- *  a standard forestry statistic and the reason this is here rather than
- *  a sort at the call site. At least one value is always taken, so a
- *  plot of three trees still has a dominant height.
- *
- *  The count travels with the mean because a dominant height over two
- *  trees and one over two hundred are not the same claim, and the
- *  reader has no way to tell them apart from the number alone. */
-export function topFractionMean(
-  values: readonly number[], fraction: number,
-): { value: number; count: number } {
-  const s = sortedFinite(values);
-  if (s.length === 0) return { value: NaN, count: 0 };
-  const f = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 1;
-  const count = Math.max(1, Math.ceil(s.length * f));
-  let sum = 0;
-  // sortedFinite is ascending, so the largest are at the end.
-  for (let i = s.length - count; i < s.length; i++) sum += s[i];
-  return { value: sum / count, count };
-}
-
 /** Arithmetic mean over the measurable values. NaN when there are none. */
 export function mean(values: readonly number[]): number {
   let sum = 0, n = 0;

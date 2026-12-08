@@ -9,12 +9,15 @@
 import { useMemo, useState } from 'react';
 import { niceTicks, formatTick } from './chart/ticks';
 import { wktToPolygon, type PlotRow } from '../persistence/plotsStore';
+import { SPECIES_DENSITIES } from '../metrics/biomass';
 
 export interface TreeMapEntry {
   treeId: number;
   baseX: number | null;
   baseY: number | null;
   dbh: number | null;          // cm
+  /** The species Tree review assigned (a SPECIES_DENSITIES key, as
+   *  species.json stores it), or null when none was. */
   species: string | null;
   height: number | null;        // m
 }
@@ -26,24 +29,39 @@ interface Props {
   width?: number;
   height?: number;
   /** Colour mode. 'dbh' = continuous accent ramp; 'species' = small
-   *  categorical palette keyed on the boreal SPECIES_OPTIONS codes. */
+   *  categorical palette keyed on the species Tree review assigns. */
   colorBy?: 'dbh' | 'species';
   onColorByChange?: (m: 'dbh' | 'species') => void;
 }
 
-// Categorical palette for the species mode. Picked to look reasonable
-// against the dark panel + survive Bortle-9-monitor calibration.
+// Categorical palette for the species mode, keyed on the species keys
+// Tree review writes to species.json (SPECIES_DENSITIES). It was keyed on
+// a set of field-code abbreviations nothing in the program assigns, so
+// every tree came out "untagged". Picked to look reasonable against the
+// dark panel + survive Bortle-9-monitor calibration.
 const SPECIES_COLORS: Record<string, string> = {
-  PIS: '#7ee0a8', // pine — accent green
-  PIA: '#62b3ff', // spruce — blue
-  BEP: '#ffd166', // birch — yellow
-  BEB: '#fbc02d', // downy birch — darker yellow
-  POT: '#ef6c9e', // aspen — pink
-  ALG: '#b388eb', // grey alder — purple
-  SOA: '#ff9f6b', // rowan — orange
-  OTH: '#a0a0a0', // other
-  '':  '#666666', // untagged
+  pine: '#7ee0a8',   // accent green
+  spruce: '#62b3ff', // blue
+  birch: '#ffd166',  // yellow
+  aspen: '#ef6c9e',  // pink
+  oak: '#ff9f6b',    // orange
+  '':  '#666666',    // no species assigned
 };
+/** A key this palette has no colour for — a species added later, or a
+ *  hand-edited species.json. Still distinguished from "none assigned". */
+const OTHER_SPECIES_COLOR = '#b388eb';
+
+export function speciesColor(key: string | null): string {
+  return SPECIES_COLORS[key ?? ''] ?? OTHER_SPECIES_COLOR;
+}
+
+/** The legend's name for a species key: the label Tree review shows,
+ *  without its Latin name. */
+export function speciesLegendLabel(key: string): string {
+  if (!key) return 'no species';
+  const label = SPECIES_DENSITIES.find(s => s.key === key)?.label;
+  return label ? label.replace(/\s*\(.*\)\s*$/, '') : key;
+}
 
 // Continuous accent ramp for the DBH mode — three stops: low (dim
 // teal), mid (accent green), high (warm yellow), interpolated linearly
@@ -169,7 +187,7 @@ export default function TreeMap({
     return Math.max(2, Math.min(8, 2 + Math.sqrt(dbh) * 0.7));
   };
   const dotColor = (t: TreeMapEntry): string => {
-    if (colorBy === 'species') return SPECIES_COLORS[t.species ?? ''] ?? SPECIES_COLORS[''];
+    if (colorBy === 'species') return speciesColor(t.species);
     if (t.dbh == null || !dbhRange) return SPECIES_COLORS[''];
     return dbhColor(t.dbh, dbhRange.lo, dbhRange.hi);
   };
@@ -284,7 +302,7 @@ export default function TreeMap({
               `x ${t.baseX!.toFixed(2)} m  y ${t.baseY!.toFixed(2)} m`,
               t.dbh != null ? `DBH ${t.dbh.toFixed(1)} cm` : 'DBH —',
               t.height != null ? `h ${t.height.toFixed(1)} m` : 'h —',
-              t.species ? `sp ${t.species}` : 'sp —',
+              t.species ? `sp ${speciesLegendLabel(t.species)}` : 'sp —',
             ];
             const tipW = 130;
             const tipH = 14 * lines.length + 8;
@@ -327,10 +345,10 @@ export default function TreeMap({
           <div key={s || 'untagged'} className="flex items-center gap-1.5">
             <span style={{
               display: 'inline-block', width: 10, height: 10, borderRadius: 5,
-              background: SPECIES_COLORS[s] ?? SPECIES_COLORS[''],
+              background: speciesColor(s || null),
             }} />
             <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
-              {s || 'untagged'}
+              {speciesLegendLabel(s)}
             </span>
           </div>
         ))}

@@ -336,7 +336,7 @@ export default function BranchPanel() {
           <button className="btn !h-6 mono text-[10.5px]" disabled={disabled}
             onClick={() => { setEditMode(true); setTools({ selectTool: 'lasso' }); }}
             style={editMode ? ACTIVE_BTN : undefined}
-            title="Edit mode with the lasso: drag around the branch's points (Shift adds, Alt subtracts)">Lasso</button>
+            title="Edit mode with the lasso: drag around the branch's points. Each lasso adds to the selection; hold Alt as you start one to take its points away. Shift+drag rotates the view.">Lasso</button>
           <button className="btn !h-6 mono text-[10.5px]" disabled={disabled || selectedCount === 0} onClick={cutNew}>New branch from selection</button>
           <button className="btn !h-6 mono text-[10.5px]" disabled={disabled || !active || selectedCount === 0} onClick={addToActive}>Add to active</button>
           <button className="btn !h-6 mono text-[10.5px]" disabled={disabled || !active || selectedCount === 0} onClick={removeFromActive}>Remove from active</button>
