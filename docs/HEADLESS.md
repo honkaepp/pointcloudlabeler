@@ -486,7 +486,7 @@ detection, in place of a guessed `regError`.
 
 Nothing moves until `apply`, or `dataset.transform`: the moving
 dataset is written as a *new* dataset through the transform — every
-point re-quantised on a fresh millimetre grid, every edit baked in,
+point re-quantised on a fresh grid a tenth of its own step, every edit baked in,
 every extra column kept, the CRS carried, the species and review
 sidecars copied — with the transform and the fit's figures recorded
 under `registration` in its metadata.json. The source is never

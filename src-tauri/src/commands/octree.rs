@@ -156,6 +156,9 @@ pub mod tree_tally; // Parallel, cached tree summary
 use patch_index::RecGated;
 pub mod survey;
 pub mod forest; // Wood/leaf, stems and trees (commands/forest)
+pub mod tiles; // Tiles imported as one dataset and exported back
+pub mod tile_grid; // A dataset out as tiles on a new grid
+pub mod forest_blocks; // The forest pass in blocks, or in a region
 
 /// The forest pass (see `forest`).
 #[cfg(feature = "gui")]
@@ -163,9 +166,16 @@ pub mod forest; // Wood/leaf, stems and trees (commands/forest)
 pub async fn octree_segment_forest(window: Window, octree_dir: String, params: forest::ForestRequest) -> Result<forest::ForestResult, String> {
     let progress = Progress::window(window, "octree-progress");
     let _dataset_guard = lock_dataset(&octree_dir)?;
-    crate::rt::spawn_blocking(move || forest::run_segment_forest(&progress, &octree_dir, &params))
-        .await
-        .map_err(|e| format!("join error: {e}"))?
+    crate::rt::spawn_blocking(move || {
+        let res = forest::run_segment_forest(&progress, &octree_dir, &params)?;
+        // a region: only the edits there are gone (the view reads the rest back)
+        if let Some(r) = params.region.as_ref().filter(|r| !r.is_empty()) {
+            forest_blocks::clear_patches_in(&octree_dir, r, params.write_semantic)?;
+        }
+        Ok(res)
+    })
+    .await
+    .map_err(|e| format!("join error: {e}"))?
 }
 
 /// The dataset's stems (forest/seeds.json), or none before the
@@ -401,6 +411,24 @@ impl StdField {
             StdField::Withheld => if legacy { bit(pt[15], 7) } else { bit(pt[15], 2) },
             StdField::Overlap => if legacy { 0.0 } else { bit(pt[15], 3) },
             StdField::ScannerChannel => if legacy { 0.0 } else { ((pt[15] >> 4) & 3) as f64 },
+        }
+    }
+
+    /// Whether `v` survives a LAS 1.2 record (formats 0–5) unchanged —
+    /// see `ExportReport::las14_because`. None when it does, else what
+    /// does not fit.
+    pub fn legacy_loss(self, v: f64) -> Option<&'static str> {
+        if !v.is_finite() { return None; }
+        match self {
+            // Whole degrees in an i8; a LAS 1.4 angle is in 0.006° steps.
+            StdField::ScanAngle => {
+                let r = v.round();
+                if (v - r).abs() > 1e-4 || !(-128.0..=127.0).contains(&r) { Some("scan angles between whole degrees") } else { None }
+            }
+            StdField::Nir => (v != 0.0).then_some("near-infrared"),
+            StdField::Overlap => (v != 0.0).then_some("the overlap flag"),
+            StdField::ScannerChannel => (v != 0.0).then_some("scanner channels"),
+            _ => None,
         }
     }
 
@@ -1086,8 +1114,12 @@ fn choose_quantisation(bbox: Aabb, source: Option<&SourceGrid>) -> ([f64; 3], [f
         let o_src = src.offset[axis];
         if !(s_src > 0.0 && s_src.is_finite() && o_src.is_finite()) { continue; }
         let extent = (bbox.max[axis] - bbox.min[axis]).max(1e-6);
-        // A finer source step, when the extent fits in it.
-        if s_src < scale[axis] && extent / s_src <= (1u64 << 30) as f64 {
+        // A finer source step, when the extent fits in it — or a coarser
+        // one the chosen step does not divide (0.0025 m on a millimetre
+        // grid would round every other point): the file's own step then.
+        let ratio = s_src / scale[axis];
+        let divides = (ratio - ratio.round()).abs() < 1e-6;
+        if (s_src < scale[axis] || !divides) && extent / s_src <= (1u64 << 30) as f64 {
             scale[axis] = s_src;
         }
         // The corner, moved down onto the source grid.
@@ -1677,6 +1709,16 @@ fn extra_dim_byte_size(data_type: u8) -> usize {
 }
 
 /// True for the scalar types read_extra_as_i32 / _u8 can actually decode.
+/// The type a dataset keeps an Extra Bytes dimension in: f32 only when
+/// every value of it is exactly an f32 — an unscaled u8, i8, u16, i16 or
+/// f32. A 32- or 64-bit integer, a double, or any scaled or offset value
+/// (an integer times 0.001 is not an f32) is kept as an f64, so its
+/// values come back out exactly as they went in.
+pub(crate) fn extra_dim_kind(d: &LasExtraDim) -> ExtraKind {
+    let scaled = d.val_scale != 1.0 || d.val_offset != 0.0;
+    if !scaled && matches!(d.data_type, 1 | 2 | 3 | 4 | 9) { ExtraKind::F32 } else { ExtraKind::F64 }
+}
+
 fn extra_dim_is_scalar(data_type: u8) -> bool {
     (1..=10).contains(&data_type)
 }
@@ -2009,7 +2051,7 @@ fn phase1_parallel_bin(
             Some(d) if !extra_dim_is_scalar(d.data_type) =>
                 return Err(format!("extra column '{want}' has unsupported LAS type {} (not a numeric scalar)", d.data_type)),
             Some(d) => {
-                let kind = if matches!(d.data_type, 7 | 8 | 10) { ExtraKind::F64 } else { ExtraKind::F32 };
+                let kind = extra_dim_kind(&d);
                 plan.push((want.to_string(), ColSource::Dim(d), kind));
             }
         }
@@ -2493,6 +2535,8 @@ struct TileMeta {
 /// otherwise leave a new octree.bin paired with the old sidecars, which
 /// is precisely the state this prevents.
 fn clear_stale_sidecars(out_dir: &Path) {
+    // And the list of source tiles, which a new build no longer matches.
+    let _ = std::fs::remove_file(out_dir.join("source_tiles.json"));
     for name in ["patches.bin", "treemap.json", "review.json", "species.json", "plot.json", "branches.json"] {
         let p = out_dir.join(name);
         if p.exists() {
@@ -6342,11 +6386,18 @@ fn build_dtm_grid(dir: &Path, cell_size: f64) -> Result<DtmGrid, String> {
 /// that a normalised export had dropped points for want of a ground
 /// surface under them — and dropping them silently is only half a fix
 /// for having previously written their absolute elevation instead.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportReport {
     pub written: u64,
     pub skipped_no_ground: u64,
+    /// Set when LAS 1.2 was asked for but a point carried something a
+    /// LAS 1.2 record cannot hold (a class above 31, a scan angle
+    /// between whole degrees, NIR, the overlap flag, a scanner
+    /// channel): the file was written as LAS 1.4 instead, and this says
+    /// what needed it. Nothing is ever dropped to keep the version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub las14_because: Option<String>,
 }
 
 /// Options for an octree → LAS/LAZ export. All fields are optional on the
@@ -6425,11 +6476,12 @@ pub struct ExportOpts {
     /// bits that share the byte. Format 6 gives classification a full
     /// byte, and widens the return number and count to four bits each.
     ///
-    /// Not the default, and not auto-selected: LAS 1.2 is what every
-    /// older tool reads, and silently changing the output format of an
-    /// existing workflow because one point carried an unusual class
-    /// would be its own surprise. The dialog offers it and says what it
-    /// costs.
+    /// Not the default: LAS 1.2 is what every older tool reads. But an
+    /// export never loses data to keep it: when a point carries what a
+    /// LAS 1.2 record cannot hold — a class above 31, a scan angle
+    /// between whole degrees, NIR, the overlap flag, a scanner channel —
+    /// the file is written as LAS 1.4 instead and the report says why
+    /// (`ExportReport::las14_because`).
     pub las_14: bool,
     /// A text export's layout (`.txt`, `.xyz`, `.csv`, …): the
     /// delimiter, the header line, the coordinate decimals.
@@ -8438,6 +8490,8 @@ fn run_export_octree_las(progress: ProgressSink, octree_dir: &str, out_path: &st
     // Points a normalised export had to leave out because no ground
     // surface reaches them — reported rather than silently dropped.
     let mut skipped_no_ground: u64 = 0;
+    // What a LAS 1.2 record could not hold, first seen (see the end).
+    let mut needs_14: Option<&'static str> = None;
     let mut min_w = [f64::INFINITY; 3];
     let mut max_w = [f64::NEG_INFINITY; 3];
     // Legacy "number of points by return" (LAS 1.2 has 5 slots). Kept
@@ -8618,6 +8672,7 @@ fn run_export_octree_las(progress: ProgressSink, octree_dir: &str, out_path: &st
                 rec_out[17] = 0; // user data
                 rec_out[18..20].copy_from_slice(&0i16.to_le_bytes()); // scan angle
             } else {
+                if opts.keep_classification && cls > 31 && needs_14.is_none() { needs_14 = Some("classes above 31"); }
                 rec_out[15] = if opts.keep_classification && cls <= 31 { cls } else { 0 };
                 rec_out[16] = 0; // scan angle rank
                 rec_out[17] = 0; // user data
@@ -8647,6 +8702,7 @@ fn run_export_octree_las(progress: ProgressSink, octree_dir: &str, out_path: &st
             // Zeroed above, so a flag OR-ed in here is the column's.
             for (sf, col) in &std_cols {
                 let v = col.read(&block[o..o + point_bytes]);
+                if !opts.las_14 && needs_14.is_none() { needs_14 = sf.legacy_loss(v); }
                 sf.write(&mut rec_out[..base_record], out_format, v);
             }
             // Extra Bytes in record order: tree_id (i32),
@@ -8837,9 +8893,18 @@ fn run_export_octree_las(progress: ProgressSink, octree_dir: &str, out_path: &st
     out_file.seek(SeekFrom::Start(179)).map_err(|e| format!("seek header bbox: {e}"))?;
     out_file.write_all(&bbox).map_err(|e| format!("write bbox: {e}"))?;
     out_file.flush().map_err(|e| format!("final flush: {e}"))?;
+    drop(out_file);
 
+    // LAS 1.2 could not hold everything: write it again as LAS 1.4, so
+    // nothing is lost, and say why.
+    if let Some(why) = needs_14 {
+        let again = ExportOpts { las_14: true, ..opts.clone() };
+        let mut r = run_export_octree_las(progress, octree_dir, out_path, &again)?;
+        r.las14_because = Some(format!("written as LAS 1.4: LAS 1.2 cannot hold {why}"));
+        return Ok(r);
+    }
     progress(1.0);
-    Ok(ExportReport { written: count, skipped_no_ground })
+    Ok(ExportReport { written: count, skipped_no_ground, las14_because: None })
 }
 
 #[cfg(test)]
@@ -8981,27 +9046,32 @@ mod export_crs_tests {
     /// so the points silently disappeared from anything downstream. The
     /// `las` crate this project already depends on rejects exactly this
     /// (Flags::to_two_bytes → InvalidClassification); the hand-rolled
-    /// writer bypassed that check.
+    /// writer bypassed that check. Nor is it written as 0: a LAS 1.2
+    /// export that meets such a class is written as LAS 1.4 instead.
     #[test]
     fn an_unrepresentable_classification_never_sets_the_flag_bits() {
         let dir = std::env::temp_dir().join(format!("pointcloudlabeler-cls-{}", std::process::id()));
         let src = dir.join("src");
         write_octree_with_class(&src, &[[0.0, 0.0, 1.0], [0.0, 0.0, 2.0]], &[135, 5]);
         let out = dir.join("cls.las");
-        run_export_octree_las(
+        let report = run_export_octree_las(
             &|_| {}, &src.to_string_lossy(), &out.to_string_lossy(),
             &super::export_pipeline_tests::base_opts(),
         )
         .unwrap();
 
+        // LAS 1.2 was asked for, but its five bits cannot hold 135: the
+        // file is LAS 1.4, where the class has a byte of its own and the
+        // flags a byte of theirs — and the report says why.
+        assert_eq!(report.las14_because.as_deref(), Some("written as LAS 1.4: LAS 1.2 cannot hold classes above 31"));
         let raw = std::fs::read(&out).unwrap();
+        assert_eq!((raw[24], raw[25]), (1, 4), "the version");
         let off = u32::from_le_bytes(raw[96..100].try_into().unwrap()) as usize;
         let rec_len = u16::from_le_bytes(raw[105..107].try_into().unwrap()) as usize;
-        let b0 = raw[off + 15];
-        let b1 = raw[off + rec_len + 15];
-        assert_eq!(b0 & 0xE0, 0, "no flag bit may be set by a classification value: {b0:#04x}");
-        assert_eq!(b0, 0, "an unrepresentable class is written as 0 (never classified), not as another real class");
-        assert_eq!(b1, 5, "a representable class rides through untouched");
+        assert_eq!(raw[104], 6, "point format 6");
+        assert_eq!(raw[off + 15], 0, "no flag bit may be set by a classification value");
+        assert_eq!(raw[off + 16], 135, "the class, whole");
+        assert_eq!(raw[off + rec_len + 16], 5, "a representable class rides through untouched");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -31845,13 +31915,22 @@ mod export_pipeline_tests {
         let classes: Vec<u8> = pts.iter().map(|p| u8::from(p.classification)).collect();
         assert_eq!(classes, vec![135, 2], "format 6 must carry the full byte");
 
-        // And the same dataset as 1.2 still clamps — the limit is the
-        // container's, and choosing 1.2 is choosing that limit.
+        // Asked as 1.2, the same dataset still comes out whole: LAS 1.2
+        // cannot hold 135, so the file is written as 1.4 and says why.
         let out12 = dir.join("v12.las");
-        run_export_octree_las(&no_progress, &src.to_string_lossy(), &out12.to_string_lossy(), &base_opts()).unwrap();
+        let r = run_export_octree_las(&no_progress, &src.to_string_lossy(), &out12.to_string_lossy(), &base_opts()).unwrap();
+        assert!(r.las14_because.is_some());
         let mut r12 = las::Reader::from_path(&out12).unwrap();
+        assert_eq!(r12.header().version(), las::Version::new(1, 4));
         let c12: Vec<u8> = r12.points().map(|p| u8::from(p.unwrap().classification)).collect();
-        assert_eq!(c12, vec![0, 2], "1.2 cannot represent 135, so it says 'never classified'");
+        assert_eq!(c12, vec![135, 2], "nothing is lost to keep the version");
+        // A dataset LAS 1.2 holds stays LAS 1.2.
+        let plain = dir.join("plain");
+        super::export_crs_tests::write_octree_with_class(&plain, &[[0.0, 0.0, 1.0], [0.0, 0.0, 2.0]], &[31, 2]);
+        let out_plain = dir.join("plain12.las");
+        let r = run_export_octree_las(&no_progress, &plain.to_string_lossy(), &out_plain.to_string_lossy(), &base_opts()).unwrap();
+        assert_eq!(r.las14_because, None);
+        assert_eq!(las::Reader::from_path(&out_plain).unwrap().header().version(), las::Version::new(1, 2));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -35616,6 +35695,15 @@ mod quantisation_alignment_tests {
         let q = ((w - offset[0]) / scale[0]).round();
         assert!((q * scale[0] + offset[0] - w).abs() < 1e-9, "a centimetre point is a whole number of millimetres");
 
+        // A coarser step the millimetre does not divide is the octree's
+        // own: on a millimetre grid every other 2.5 mm point would round.
+        let odd = SourceGrid { scale: [0.0025; 3], offset: [500_000.0, 6_900_000.0, 100.0] };
+        let (scale, offset) = choose_quantisation(cube, Some(&odd));
+        assert_eq!(scale, [0.0025; 3]);
+        let w = odd.offset[0] + 4001.0 * 0.0025;
+        let q = ((w - offset[0]) / scale[0]).round();
+        assert!((q * scale[0] + offset[0] - w).abs() < 1e-9, "a 2.5 mm point stays where it is");
+
         // No source: the corner, as before.
         let (scale, offset) = choose_quantisation(cube, None);
         assert_eq!(scale, [0.001; 3]);
@@ -36382,6 +36470,16 @@ pub fn run_transform_dataset(
     let cube = Aabb { min: lo, max: hi }.cube_around();
     let new_scale = choose_scale(cube);
     let new_offset = cube.min;
+    // A moved point is off every grid, so the copy rounds — but to a
+    // tenth of the source's own step (or of the millimetre, if that is
+    // finer) wherever 2^30 such steps span the cube, so the rounding is
+    // well inside what the source itself resolves.
+    let new_scale: [f64; 3] = std::array::from_fn(|a| {
+        let extent = (cube.max[a] - cube.min[a]).max(1e-6);
+        let mut step = scale[a].min(new_scale[a]) / 10.0;
+        while step < new_scale[a] && extent / step > (1u64 << 30) as f64 { step *= 10.0; }
+        step.min(new_scale[a])
+    });
     let root_spacing = (cube.max[0] - cube.min[0]).max(1e-6);
     let _ = root_spacing_src;
 
@@ -36625,6 +36723,88 @@ mod standard_field_tests {
         let mut v = pts;
         v.sort_by(|a, b| a.gps_time.unwrap_or(a.x).partial_cmp(&b.gps_time.unwrap_or(b.x)).unwrap());
         v
+    }
+
+    /// Nothing an export writes may be less exact than what was
+    /// imported: a 32-bit integer column (a point id past 2^24), a scaled
+    /// one (millimetres as integers), and a LAS 1.4 scan angle between
+    /// whole degrees all come back out bit for bit — the last by the
+    /// file becoming LAS 1.4 though LAS 1.2 was asked for.
+    #[test]
+    fn wide_and_scaled_columns_and_fine_scan_angles_come_back_exactly() {
+        let dir = std::env::temp_dir().join(format!("pcl-exact-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("in.las");
+        let mut b = Builder::from((1, 4));
+        let mut f = las::point::Format::new(6).unwrap();
+        f.extra_bytes = 8;
+        b.point_format = f;
+        b.transforms = Vector {
+            x: LasTransform { scale: 0.001, offset: 500_000.0 },
+            y: LasTransform { scale: 0.001, offset: 6_800_000.0 },
+            z: LasTransform { scale: 0.001, offset: 100.0 },
+        };
+        let mut vlr = vec![0u8; 2 * 192];
+        write_export_descriptor(&mut vlr, 0, 6, "point_id", "a point id");
+        write_export_descriptor(&mut vlr, 192, 6, "height_mm", "millimetres");
+        vlr[192 + 3] = 0x08; // scale set
+        vlr[192 + 112..192 + 120].copy_from_slice(&0.001f64.to_le_bytes());
+        b.vlrs.push(las::Vlr { user_id: "LASF_Spec".into(), record_id: 4, description: "extra".into(), data: vlr });
+        let mut w = Writer::from_path(&src, b.into_header().unwrap()).unwrap();
+        let ids: Vec<i32> = (0..24).map(|i| 123_456_789 + 7 * i).collect();
+        let mm: Vec<i32> = (0..24).map(|i| 1_234_567_891 - 13 * i).collect();
+        for i in 0..24usize {
+            let mut eb = ids[i].to_le_bytes().to_vec();
+            eb.extend_from_slice(&mm[i].to_le_bytes());
+            w.write_point(LasPoint {
+                x: 500_000.0 + i as f64 * 0.25, y: 6_800_000.0, z: 100.0,
+                return_number: 1, number_of_returns: 1,
+                gps_time: Some(i as f64),
+                scan_angle: -12.0 + 0.006 * (i as f32 * 167.0),
+                extra_bytes: eb,
+                ..Default::default()
+            }).unwrap();
+        }
+        w.close().unwrap();
+        // The angles as the file holds them (its 0.006° steps).
+        let src_angles: Vec<f32> = las::Reader::from_path(&src).unwrap().points().map(|p| p.unwrap().scan_angle).collect();
+        let out = dir.join("ds");
+        import(&src, &out, &["point_id", "height_mm", "scan_angle", "gps_time"]);
+        let meta: serde_json::Value = serde_json::from_slice(&std::fs::read(out.join("metadata.json")).unwrap()).unwrap();
+        let kinds: Vec<(String, ExtraKind)> = extra_layout(&meta).into_iter().map(|c| (c.name, c.kind)).collect();
+        assert!(kinds.contains(&("point_id".into(), ExtraKind::F64)), "{kinds:?}");
+        assert!(kinds.contains(&("height_mm".into(), ExtraKind::F64)), "{kinds:?}");
+
+        let las12 = dir.join("out.las");
+        let opts = ExportOpts {
+            normalize: false, cell: 0.5, include_tree_id: false, include_semantic: false,
+            include_standing_deadwood: false, include_laying_deadwood: false,
+            keep_classification: true, keep_intensity: true, out_scale: None,
+            extras_to_export: vec!["point_id".into(), "height_mm".into(), "scan_angle".into(), "gps_time".into()], filter: None,
+            target_crs: None, geoid: None, las_14: false, standard_fields: true,
+            text: Default::default(), ply_ascii: false,
+        };
+        let report = run_export_octree(&|_| {}, out.to_str().unwrap(), las12.to_str().unwrap(), &opts).expect("export");
+        assert_eq!(report.las14_because.as_deref(), Some("written as LAS 1.4: LAS 1.2 cannot hold scan angles between whole degrees"));
+        let mut r = las::Reader::from_path(&las12).unwrap();
+        let dims = parse_extra_dims(r.header().vlrs());
+        let id_d = dims.iter().find(|d| d.name_lower == "point_id").unwrap();
+        let mm_d = dims.iter().find(|d| d.name_lower == "height_mm").unwrap();
+        assert_eq!((id_d.data_type, mm_d.data_type), (10, 10), "kept as doubles");
+        let mut got: Vec<(f64, f64, f64, f32)> = r.points().map(|p| {
+            let p = p.unwrap();
+            let n = p.extra_bytes.len();
+            (p.gps_time.unwrap(), read_extra_raw_f64(&p.extra_bytes, id_d, n, 0), read_extra_raw_f64(&p.extra_bytes, mm_d, n, 0), p.scan_angle)
+        }).collect();
+        got.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        assert_eq!(got.len(), 24);
+        for (i, g) in got.iter().enumerate() {
+            assert_eq!(g.1, ids[i] as f64, "the id, exactly");
+            assert_eq!(g.2, mm[i] as f64 * 0.001, "the scaled value, exactly");
+            assert_eq!(g.3, src_angles[i], "the scan angle, to its 0.006° step");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

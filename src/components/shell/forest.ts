@@ -20,6 +20,12 @@ export interface ForestParams {
   useSavedSeeds: boolean;
   /** Write stem / branch / leaf into the semantic column too. */
   writeSemantic: boolean;
+  /** Run in blocks of this side, metres (else blocks only when one run would not hold the cloud). */
+  blockSize?: number;
+  /** The margin around each block or around the region, metres (default 10). */
+  margin?: number;
+  /** Only these rectangles [xmin, ymin, xmax, ymax] (world), the rest of the cloud as it is. */
+  region?: [number, number, number, number][];
 }
 
 export const DEFAULT_FOREST_PARAMS: ForestParams = {
@@ -28,6 +34,10 @@ export const DEFAULT_FOREST_PARAMS: ForestParams = {
 };
 
 export interface ForestResult {
+  /** The old tree-id merges were set aside (forest/treemap_before.json). */
+  mergesCleared?: boolean;
+  /** The blocks the pass ran in (0: one run). */
+  blocks?: number;
   treeCount: number;
   assignedPoints: number;
   stemPoints: number;

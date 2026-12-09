@@ -12,6 +12,7 @@ import type { CrsListEntry, EpsgLookupEntry, GeoidStatus, OctreeCrs, VerticalCrs
 import type { FilterConfig } from './shell/OctreeShellContext';
 import type { CloudExportFormat } from '../io/pointFile';
 import { formatChord } from '../state/keybindings'; // This platform's shortcut
+import SourceTilesExport from './SourceTilesExport';
 
 export interface OctreeExportOptions {
   /** LAS and LAZ are written directly; text, PLY and E57 are transcoded
@@ -64,6 +65,18 @@ export interface OctreeExportOptions {
    *  colour, scan angle, …) written back into the LAS record, with a
    *  point format that has room for them. Default true. */
   standardFields?: boolean;
+  /** Split the export into tiles on a grid (one file a cell,
+   *  every option above for each), written into a folder. */
+  grid?: ExportGrid;
+}
+
+/** The grid of a tiled export (commands/octree/tile_grid.rs). */
+export interface ExportGrid {
+  tileSize: number;
+  buffer: number;
+  /** Lower-left corner of the grid; undefined = a multiple of the size. */
+  origin?: [number, number];
+  namePattern: string;
 }
 
 /** Mirrors src-tauri's `SubsetFilter` (commands/octree.rs) — the same
@@ -181,6 +194,8 @@ interface Props {
   octreeDir?: string;
   /** Called after the dataset's offset was moved, so the viewer reloads it. */
   onRealigned?: () => void;
+  /** The open cloud has edits not saved yet (the tile export reads the saved dataset). */
+  unsavedEdits?: boolean;
   datasetName: string;
   /** Numeric extras the source dataset carries (metadata.extras). Each
    *  gets a checkbox; checked names ride along as f32 Extra-Bytes. */
@@ -231,7 +246,7 @@ const PRECISION: { key: string; label: string; sub: string; decimals?: number }[
   { key: 'dm', label: '10 cm', sub: '1 dp', decimals: 1 },
 ];
 
-export default function OctreeExportDialog({ datasetName, availableExtras = [], filters, sourceCrs, verticalCrs, onCancel, onExport, octreeDir, onRealigned }: Props) {
+export default function OctreeExportDialog({ datasetName, availableExtras = [], filters, sourceCrs, verticalCrs, onCancel, onExport, octreeDir, onRealigned, unsavedEdits }: Props) {
   const desktop = (window as unknown as { desktop?: Desktop }).desktop;
   // "Native" is exact against the dataset's own grid. A dataset imported
   // before the grid was aligned to its source file sits up to half a
@@ -271,6 +286,12 @@ export default function OctreeExportDialog({ datasetName, availableExtras = [], 
   // silently changing an existing workflow's output format would be its
   // own surprise. 1.4 is offered, with what it costs stated.
   const [las14, setLas14] = useState(false);
+  // The export split into tiles on a grid.
+  const [gridOn, setGridOn] = useState(false);
+  const [gridSize, setGridSize] = useState(100);
+  const [gridBuffer, setGridBuffer] = useState(0);
+  const [gridOrigin, setGridOrigin] = useState<[string, string]>(['', '']);
+  const [gridPattern, setGridPattern] = useState('{name}_{x}_{y}');
   // The standard fields back into the record — GPS time where GPS time
   // goes, the colour where the colour goes — rather than as Extra Bytes
   // under the same names. On by default: that is what "as imported"
@@ -426,7 +447,14 @@ export default function OctreeExportDialog({ datasetName, availableExtras = [], 
   // also rejects (normalised Z has no coordinate in any CRS) — caught
   // here too so the user hits it before the save-file dialog, not after.
   const crsNormalizeConflict = normalize && resolvedTargetCrs !== null;
-  const canSubmit = !targetCrsPending && !crsNormalizeConflict && !geoidNormalizeConflict;
+  const gridOriginNums = gridOrigin.map(v => v.trim() === '' ? null : Number(v));
+  const gridProblem = !gridOn ? null
+    : !(gridSize > 0) ? 'Give the tile size in metres.'
+    : !(gridBuffer >= 0 && gridBuffer <= gridSize) ? 'The buffer is from 0 to the tile size.'
+    : gridOriginNums.some(v => v !== null && !Number.isFinite(v)) || (gridOriginNums[0] === null) !== (gridOriginNums[1] === null) ? 'Give both origin coordinates, or neither.'
+    : !((gridPattern.includes('{x}') && gridPattern.includes('{y}')) || (gridPattern.includes('{col}') && gridPattern.includes('{row}'))) ? 'The name needs {x} and {y}, or {col} and {row}.'
+    : null;
+  const canSubmit = !targetCrsPending && !crsNormalizeConflict && !geoidNormalizeConflict && !gridProblem;
 
   const submit = () => {
     if (!canSubmit) return;
@@ -447,6 +475,12 @@ export default function OctreeExportDialog({ datasetName, availableExtras = [], 
       delimiter: format === 'txt' ? delimiter : undefined,
       header: format === 'txt' ? header : undefined,
       plyAscii: format === 'ply' ? plyAscii : undefined,
+      grid: gridOn ? {
+        tileSize: gridSize,
+        buffer: gridBuffer,
+        origin: gridOriginNums[0] !== null && gridOriginNums[1] !== null ? [gridOriginNums[0], gridOriginNums[1]] : undefined,
+        namePattern: gridPattern,
+      } : undefined,
     });
   };
 
@@ -459,7 +493,7 @@ export default function OctreeExportDialog({ datasetName, availableExtras = [], 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [format, precision, includeTreeId, includeSemantic, includeStandingDeadwood, includeLayingDeadwood, keepClassification, keepIntensity, normalize, cellSize, extraOn, applyFilters, filters, canSubmit, resolvedTargetCrs, standardFields, delimiter, header, plyAscii]);
+  }, [format, precision, includeTreeId, includeSemantic, includeStandingDeadwood, includeLayingDeadwood, keepClassification, keepIntensity, normalize, cellSize, extraOn, applyFilters, filters, canSubmit, resolvedTargetCrs, standardFields, delimiter, header, plyAscii, gridOn, gridSize, gridBuffer, gridOrigin, gridPattern]);
 
   return (
     <div
@@ -483,6 +517,7 @@ export default function OctreeExportDialog({ datasetName, availableExtras = [], 
 
         {/* Body */}
         <div className="px-5 py-4 flex flex-col gap-4 overflow-y-auto">
+          {octreeDir && <SourceTilesExport octreeDir={octreeDir} unsavedEdits={unsavedEdits} />}
           <Field label="Format">
             <div className="flex gap-1 p-0.5 rounded-md" style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)' }}>
               {([
@@ -568,7 +603,7 @@ export default function OctreeExportDialog({ datasetName, availableExtras = [], 
             {isLas && <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
               {las14
                 ? `Point format 6${standardCarried.some(e => e.name.toLowerCase() === 'nir') ? ', 7 or 8' : standardCarried.some(e => ['red', 'green', 'blue'].includes(e.name.toLowerCase())) ? ' or 7' : ''}: classification keeps its full 0–255 range and returns go to 15. GPS time is part of the record: the dataset's gps_time column when it has one, zero otherwise.`
-                : `Point format 0${standardCarried.length > 0 ? ' — 1 with GPS time, 2 with colour, 3 with both —' : ':'} classification is five bits, so a code above 31 (the ASPRS user-definable range) cannot be written and becomes 0. Choose LAS 1.4 to keep it.`}
+                : `Point format 0${standardCarried.length > 0 ? ' — 1 with GPS time, 2 with colour, 3 with both —' : ':'} classification is five bits and the scan angle whole degrees. Nothing is lost for it: when a point has a class above 31, a scan angle between whole degrees, near-infrared, the overlap flag or a scanner channel, the file is written as LAS 1.4 instead, and the export says so.`}
             </div>}
           </Field>
 
@@ -614,7 +649,7 @@ export default function OctreeExportDialog({ datasetName, availableExtras = [], 
                 ))}
               </div>
               <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-                Each ticked column is written as one f32 in the file's Extra-Bytes (4 B / point), under its original name — so a re-import or any reader that honours the Extra-Bytes VLR picks it up. A computed <span style={{ color: 'var(--text-dim)' }}>height_above_ground</span> rides along here so the LAZ keeps the absolute Z while still carrying the normalised height.
+                Each ticked column is written in the file's Extra-Bytes in the type the dataset keeps it in — a float (4 B / point) or a double (8 B / point), so every value comes out exactly as it is stored — under its original name — so a re-import or any reader that honours the Extra-Bytes VLR picks it up. A computed <span style={{ color: 'var(--text-dim)' }}>height_above_ground</span> rides along here so the LAZ keeps the absolute Z while still carrying the normalised height.
               </div>
             </Field>
           )}
@@ -768,6 +803,36 @@ export default function OctreeExportDialog({ datasetName, availableExtras = [], 
               </div>
             )}
           </Field>
+
+          {/* Tiles on a grid — one file a cell, every option above for each. */}
+          <Field label="Tiles">
+            <label className="flex items-center gap-2 select-none cursor-pointer">
+              <Checkbox checked={gridOn} onChange={setGridOn} />
+              <span className="mono text-[11.5px]" style={{ color: 'var(--text)' }}>Split into tiles on a grid</span>
+            </label>
+            {gridOn && (
+              <div className="mt-2 flex flex-col gap-1.5">
+                <div className="flex items-center gap-2 mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>
+                  <span>size</span>
+                  <input type="number" min={1} value={gridSize} onChange={e => setGridSize(Number(e.target.value))} className="w-20 px-1.5 py-0.5 rounded-sm" style={gridInput} /> m
+                  <span className="ml-2">buffer</span>
+                  <input type="number" min={0} step={0.5} value={gridBuffer} onChange={e => setGridBuffer(Number(e.target.value))} className="w-16 px-1.5 py-0.5 rounded-sm" style={gridInput} /> m
+                </div>
+                <div className="flex items-center gap-2 mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>
+                  <span>origin</span>
+                  <input placeholder="x (auto)" value={gridOrigin[0]} onChange={e => setGridOrigin([e.target.value, gridOrigin[1]])} className="w-28 px-1.5 py-0.5 rounded-sm" style={gridInput} />
+                  <input placeholder="y (auto)" value={gridOrigin[1]} onChange={e => setGridOrigin([gridOrigin[0], e.target.value])} className="w-28 px-1.5 py-0.5 rounded-sm" style={gridInput} />
+                </div>
+                <div className="flex items-center gap-2 mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>
+                  <span>names</span>
+                  <input value={gridPattern} onChange={e => setGridPattern(e.target.value)} className="flex-1 px-1.5 py-0.5 rounded-sm" style={gridInput} />
+                </div>
+                <div className="mono text-[9.5px]" style={{ color: gridProblem ? '#e07a6a' : 'var(--text-mute)', lineHeight: 1.45 }}>
+                  {gridProblem ?? 'One file for every cell with points in its own square, written into a folder you choose, each with the options above. The buffer puts the points that far past a square into that file too. Names: {name}, {x} {y} (lower-left corner, m), {col} {row}. Origin left empty: a multiple of the size.'}
+                </div>
+              </div>
+            )}
+          </Field>
         </div>
 
         {/* Footer */}
@@ -786,10 +851,10 @@ export default function OctreeExportDialog({ datasetName, availableExtras = [], 
                   ? "Normalise Z and an output coordinate system can't both be set"
                   : targetCrsPending
                     ? 'Finish choosing an output coordinate system, or switch it back to "Same as source"'
-                    : 'Choose a destination and write the file'
+                    : gridProblem ?? (gridOn ? 'Choose a folder and write the tiles' : 'Choose a destination and write the file')
               }
             >
-              Choose file & export
+              {gridOn ? 'Choose folder & export tiles' : 'Choose file & export'}
             </button>
           </div>
         </div>
@@ -989,6 +1054,9 @@ function Check({ label, sub, checked, onChange }: {
     </label>
   );
 }
+
+/** The grid fields' inputs. */
+const gridInput: React.CSSProperties = { background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' };
 
 function Checkbox({ checked, onChange }: { checked: boolean; onChange: (b: boolean) => void }) {
   return (

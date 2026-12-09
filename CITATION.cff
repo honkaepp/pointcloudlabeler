@@ -88,8 +88,8 @@ keywords:
   - "TreeQSM"
   - "biomass"
 
-version: "0.1.6"
-date-released: "2026-12-08"   # the day v0.1.6 was tagged
+version: "0.1.7"
+date-released: "2026-12-09"   # the day v0.1.7 was tagged
 type: software
 
 # --- Preferred citation (paper, once published) ------------------------

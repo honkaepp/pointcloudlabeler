@@ -66,6 +66,24 @@ pub struct ForestRequest {
     /// Write stem / branch / leaf into the semantic column as well.
     #[serde(default = "d_true")]
     pub write_semantic: bool,
+    /// Run in square blocks of this side, metres, each with
+    /// `margin` around it (forest_blocks.rs). None: one run, or blocks of a
+    /// size the data allow when one run's working set would be too large.
+    #[serde(default)]
+    pub block_size: Option<f64>,
+    /// The margin around a block or the region, metres (default 10):
+    /// at least the widest crown, so a tree whose stem stands in the block
+    /// grows whole.
+    #[serde(default)]
+    pub margin: Option<f64>,
+    /// Only these rectangles [xmin, ymin, xmax, ymax] (world), the
+    /// rest of the dataset as it is: trees whose stems stand here are grown
+    /// again, with the points around as margin.
+    #[serde(default)]
+    pub region: Option<Vec<[f64; 4]>>,
+    /// The most working points one run takes (default 32 M); tests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_working: Option<usize>,
 }
 
 fn d_voxel() -> f64 { 0.04 }
@@ -80,6 +98,7 @@ impl Default for ForestRequest {
         ForestRequest {
             voxel: d_voxel(), cut: d_cut(), dtm_cell: d_dtm(), use_reflectance: true,
             edge_buffer: d_edge(), understory: d_under(), use_saved_seeds: false, write_semantic: true,
+            block_size: None, margin: None, region: None, max_working: None,
         }
     }
 }
@@ -107,6 +126,13 @@ pub struct ForestResult {
     pub used_reflectance: bool,
     pub seconds: f64,
     pub timings: Vec<(String, f64)>,
+    /// The tree-id merges (treemap.json) were set aside, to forest/treemap_before.json:
+    /// a run that numbers every tree anew leaves them pointing at other trees.
+    #[serde(default)]
+    pub merges_cleared: bool,
+    /// Blocks the pass ran in (0: one run over the whole dataset).
+    #[serde(default)]
+    pub blocks: u32,
 }
 
 /// The seeds file: world coordinates.
@@ -134,10 +160,10 @@ pub struct SeedJson {
 }
 
 impl SeedJson {
-    fn from_seed(s: &Seed, off: [f64; 3]) -> SeedJson {
+    pub(super) fn from_seed(s: &Seed, off: [f64; 3]) -> SeedJson {
         SeedJson { id: s.id, tree: s.tree, x: s.x + off[0], y: s.y + off[1], z: s.z + off[2], r: s.r, lean: s.lean, top: s.top, circles: s.circles, source: s.source.clone() }
     }
-    fn to_seed(&self, off: [f64; 3]) -> Seed {
+    pub(super) fn to_seed(&self, off: [f64; 3]) -> Seed {
         Seed { id: self.id, tree: self.tree, x: self.x - off[0], y: self.y - off[1], z: self.z - off[2], r: self.r, lean: self.lean, top: self.top, circles: self.circles, source: self.source.clone() }
     }
 }
@@ -232,7 +258,7 @@ pub fn write_review(dir: &Path, review: &serde_json::Value) -> Result<(), String
 /// onto the circle's centre there. A stem the user measured by hand in
 /// the stem review (source "manual") keeps its own circle. How many were
 /// applied.
-fn apply_refits(seeds: &mut [Seed], refined: &[Option<(f64, f64, f64)>]) -> usize {
+pub(super) fn apply_refits(seeds: &mut [Seed], refined: &[Option<(f64, f64, f64)>]) -> usize {
     let h_bh = (BH_BAND.0 + BH_BAND.1) * 0.5;
     let mut n = 0;
     for (s, f) in seeds.iter_mut().zip(refined) {
@@ -282,7 +308,46 @@ fn fingerprint(dir: &str, ws: &WorkSet, req: &ForestRequest, refl: bool) -> u64 
 
 type Acc = (f64, f64, f64, u32, f64);
 
+/// Some 300 bytes a node at the peak: 32 M is about 10 GB (a 50 × 50 m
+/// MLS tile of 90 M points makes 25 M at 4 cm).
+pub(super) const MAX_NODES: usize = 32_000_000;
+
+/// The pass's settings for this dataset and request: what the reflectance,
+/// the voxel and the scanner change, then a tuning file if FOREST_TUNE names
+/// one. Also the tuning settings that change the preparation, for its
+/// cache key.
+pub(super) fn forest_params(meta: &serde_json::Value, req: &ForestRequest, used_reflectance: bool) -> Result<(Params, String), String> {
+    let mut prm = Params::default();
+    prm.wood.refl_weight = if used_reflectance { 0.3 } else { 0.0 };
+    prm.edge_buffer = req.edge_buffer;
+    prm.understory = req.understory as f32;
+    // the scale-free settings follow the voxel
+    let v = req.voxel.max(0.01) as f32;
+    prm.stems.half = (v * 1.25).max(0.04);
+    prm.stems.eps = (v * 1.75).max(0.05);
+    // a mobile scanner sees round every stem and branch (pipeline::for_mls)
+    let mls = meta.get("scannerType").and_then(|v| v.as_str()).map_or(false, |t| t.eq_ignore_ascii_case("mls"));
+    if mls { crate::commands::forest::pipeline::for_mls(&mut prm); }
+    // tuning runs: settings from the JSON file FOREST_TUNE names
+    let mut tune_prep = String::new();
+    if let Ok(path) = std::env::var("FOREST_TUNE") {
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("FOREST_TUNE {path}: {e}"))?;
+        let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("FOREST_TUNE {path}: {e}"))?;
+        crate::commands::forest::pipeline::apply_tune(&mut prm, &v)?;
+        if let Some(o) = v.as_object() {
+            for (k, val) in o {
+                if !["stems.", "instance.", "merge.", "attach_"].iter().any(|p| k.starts_with(p)) { tune_prep.push_str(&format!("{k}={val};")); }
+            }
+        }
+    }
+    Ok((prm, tune_prep))
+}
+
 pub fn run_segment_forest(progress: &Progress, octree_dir: &str, req: &ForestRequest) -> Result<ForestResult, String> {
+    // Blocks asked for, or a region of the dataset (forest_blocks.rs)
+    if req.region.is_some() || req.block_size.is_some() {
+        return super::forest_blocks::run(progress, octree_dir, req);
+    }
     let t0 = std::time::Instant::now();
     let cancel = crate::commands::cancel::token("forest");
     let dir = Path::new(octree_dir);
@@ -300,9 +365,7 @@ pub fn run_segment_forest(progress: &Progress, octree_dir: &str, req: &ForestReq
     let inv = 1.0 / voxel;
     let cut = req.cut.max(0.0) as f32;
     let vkey = |x: f64, y: f64, z: f64| -> (i32, i32, i32) { ((x * inv).floor() as i32, (y * inv).floor() as i32, (z * inv).floor() as i32) };
-    // some 300 bytes a node at the peak: 32 M is about 10 GB (a 50 × 50 m
-    // MLS tile of 90 M points makes 25 M at 4 cm)
-    const MAX_NODES: usize = 32_000_000;
+    let max_nodes = req.max_working.unwrap_or(MAX_NODES);
 
     // ---- 1. the working set ----
     let mut vox: FxHashMap<(i32, i32, i32), Acc> = FxHashMap::default();
@@ -338,8 +401,10 @@ pub fn run_segment_forest(progress: &Progress, octree_dir: &str, req: &ForestReq
                 let e = vox.entry(vkey(rx, ry, rz)).or_insert((0.0, 0.0, 0.0, 0, 0.0));
                 e.0 += rx; e.1 += ry; e.2 += rz; e.3 += 1; e.4 += refl;
             }
-            if vox.len() > MAX_NODES {
-                return Err(format!("a {voxel:.3} m voxel makes more than {MAX_NODES} working points here — use a larger voxel (e.g. {:.2} m)", voxel * 1.5));
+            if vox.len() > max_nodes {
+                // More than one run holds — the pass goes in blocks
+                drop(vox);
+                return super::forest_blocks::run(progress, octree_dir, req);
             }
             if rec_idx % 256 == 0 {
                 if crate::commands::cancel::stopped(&cancel) { return Err("Stopped — nothing was changed.".to_string()); }
@@ -371,29 +436,7 @@ pub fn run_segment_forest(progress: &Progress, octree_dir: &str, req: &ForestReq
     emit_progress(progress, "forest", 0.15);
 
     // ---- 2. the preparation, kept between runs ----
-    let mut prm = Params::default();
-    prm.wood.refl_weight = if used_reflectance { 0.3 } else { 0.0 };
-    prm.edge_buffer = req.edge_buffer;
-    prm.understory = req.understory as f32;
-    // the scale-free settings follow the voxel
-    let v = voxel as f32;
-    prm.stems.half = (v * 1.25).max(0.04);
-    prm.stems.eps = (v * 1.75).max(0.05);
-    // a mobile scanner sees round every stem and branch (pipeline::for_mls)
-    let mls = meta.get("scannerType").and_then(|v| v.as_str()).is_some_and(|t| t.eq_ignore_ascii_case("mls"));
-    if mls { crate::commands::forest::pipeline::for_mls(&mut prm); }
-    // tuning runs: settings from the JSON file FOREST_TUNE names
-    let mut tune_prep = String::new();
-    if let Ok(path) = std::env::var("FOREST_TUNE") {
-        let text = std::fs::read_to_string(&path).map_err(|e| format!("FOREST_TUNE {path}: {e}"))?;
-        let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("FOREST_TUNE {path}: {e}"))?;
-        crate::commands::forest::pipeline::apply_tune(&mut prm, &v)?;
-        if let Some(o) = v.as_object() {
-            for (k, val) in o {
-                if !["stems.", "instance.", "merge.", "attach_"].iter().any(|p| k.starts_with(p)) { tune_prep.push_str(&format!("{k}={val};")); }
-            }
-        }
-    }
+    let (prm, tune_prep) = forest_params(&meta, req, used_reflectance)?;
     let key = fingerprint(octree_dir, &ws, req, used_reflectance) ^ {
         use std::hash::{Hash, Hasher};
         let mut h = rustc_hash::FxHasher::default();
@@ -564,6 +607,18 @@ pub fn run_segment_forest(progress: &Progress, octree_dir: &str, req: &ForestReq
     })).collect();
     write_file_atomic(&fd.join("suggestions.json"), &serde_json::to_vec_pretty(&serde_json::json!({ "version": 1, "suggestions": sugg })).map_err(|e| e.to_string())?, "suggestions.json")?;
     write_near_ties(&fd, &ws, &index, &out, voxel, off)?;
+    // Every tree is numbered anew (unless the saved stems were grown): the
+    // merges of the old numbers (by hand, or a tiled import's seams) would
+    // join other trees now. They go aside, not away.
+    let merges_cleared = if req.use_saved_seeds { false } else {
+        let tm = dir.join("treemap.json");
+        let had = std::fs::read(&tm).map(|b| !b.iter().all(|c| c.is_ascii_whitespace()) && b != b"{}").unwrap_or(false);
+        if had {
+            std::fs::copy(&tm, fd.join("treemap_before.json")).map_err(|e| format!("keep treemap.json: {e}"))?;
+            write_file_atomic(&tm, b"{}", "treemap.json")?;
+        }
+        had
+    };
     let mut timings = if reused { vec![("reused".to_string(), 0.0)] } else { prep.timings.clone() };
     timings.extend(out.timings.iter().cloned());
     let result = ForestResult {
@@ -584,6 +639,8 @@ pub fn run_segment_forest(progress: &Progress, octree_dir: &str, req: &ForestReq
         used_reflectance,
         seconds: t0.elapsed().as_secs_f64(),
         timings,
+        merges_cleared,
+        blocks: 0,
     };
     write_file_atomic(&fd.join("report.json"), &serde_json::to_vec_pretty(&serde_json::json!({ "request": req, "result": result })).map_err(|e| e.to_string())?, "report.json")?;
     emit_progress(progress, "forest", 1.0);
@@ -594,6 +651,34 @@ pub fn run_segment_forest(progress: &Progress, octree_dir: &str, req: &ForestReq
 /// largest first) and each one's voxels (near_ties.bin: i32 x, y, z of the
 /// working set's keys — point coordinates less the offset, over the voxel).
 fn write_near_ties(fd: &Path, ws: &WorkSet, index: &FxHashMap<(i32, i32, i32), u32>, out: &crate::commands::forest::pipeline::Outcome, voxel: f64, off: [f64; 3]) -> Result<(), String> {
+    let (rows, bin) = near_tie_rows(ws, index, out, voxel, off, &|_| true, &|t| t as i64, 0, 0);
+    write_near_tie_files(fd, voxel, rows, &bin)
+}
+
+/// near_ties.json and near_ties.bin from their rows and keys.
+pub(super) fn write_near_tie_files(fd: &Path, voxel: f64, rows: Vec<serde_json::Value>, bin: &[u8]) -> Result<(), String> {
+    // which run the list is of: the review's marks hold only for it
+    let run = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    write_file_atomic(&fd.join("near_ties.bin"), bin, "near_ties.bin")?;
+    let json = serde_json::json!({ "version": 1, "voxel": voxel, "run": run, "branches": rows });
+    write_file_atomic(&fd.join("near_ties.json"), &serde_json::to_vec_pretty(&json).map_err(|e| e.to_string())?, "near_ties.json")
+}
+
+/// The near-tie branches of one run as near_ties.json rows and their voxel
+/// keys: those `keep` takes, trees named by `id_of`, ids from `first_id` + 1
+/// and keys from `first_key` on (a blocked pass gathers them block by block).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn near_tie_rows(
+    ws: &WorkSet,
+    index: &FxHashMap<(i32, i32, i32), u32>,
+    out: &crate::commands::forest::pipeline::Outcome,
+    voxel: f64,
+    off: [f64; 3],
+    keep: &dyn Fn(&TieBranch) -> bool,
+    id_of: &dyn Fn(u32) -> i64,
+    first_id: usize,
+    first_key: usize,
+) -> (Vec<serde_json::Value>, Vec<u8>) {
     let ties: &[TieBranch] = &out.ties;
     let mut of = vec![u32::MAX; ws.len()];
     for (k, b) in ties.iter().enumerate() { for &i in &b.nodes { of[i as usize] = k as u32; } }
@@ -603,7 +688,7 @@ fn write_near_ties(fd: &Path, ws: &WorkSet, index: &FxHashMap<(i32, i32, i32), u
         if b != u32::MAX { keys_of[b as usize].push([k.0, k.1, k.2]); }
     }
     let points = |b: &TieBranch| b.nodes.iter().map(|&i| ws.n[i as usize] as u64).sum::<u64>();
-    let mut order: Vec<usize> = (0..ties.len()).collect();
+    let mut order: Vec<usize> = (0..ties.len()).filter(|&k| keep(&ties[k])).collect();
     order.sort_by_key(|&k| (std::cmp::Reverse(points(&ties[k])), k));
     let mut bin: Vec<u8> = Vec::new();
     let mut rows = Vec::new();
@@ -613,7 +698,7 @@ fn write_near_ties(fd: &Path, ws: &WorkSet, index: &FxHashMap<(i32, i32, i32), u
         let b = &ties[k];
         let keys = &mut keys_of[k];
         keys.sort_unstable();
-        let first = bin.len() / 12;
+        let first = first_key + bin.len() / 12;
         for q in keys.iter() { for v in q { bin.extend_from_slice(&v.to_le_bytes()); } }
         let (mut lo, mut hi, mut c, mut w) = ([f64::MAX; 3], [f64::MIN; 3], [0.0f64; 3], 0.0f64);
         for &i in &b.nodes {
@@ -627,7 +712,7 @@ fn write_near_ties(fd: &Path, ws: &WorkSet, index: &FxHashMap<(i32, i32, i32), u
             w += m;
         }
         rows.push(serde_json::json!({
-            "id": id + 1, "tree": b.tree, "other": b.other, "ratio": b.ratio, "nodes": b.nodes.len(), "points": points(b),
+            "id": first_id + id + 1, "tree": id_of(b.tree), "other": id_of(b.other), "ratio": b.ratio, "nodes": b.nodes.len(), "points": points(b),
             "centre": [c[0] / w, c[1] / w, c[2] / w], "min": lo, "max": hi, "first": first, "count": keys.len(),
             "start": end(b.start), "tie": end(b.tie),
             // the owner model: its features, its belief that the branch is
@@ -636,11 +721,7 @@ fn write_near_ties(fd: &Path, ws: &WorkSet, index: &FxHashMap<(i32, i32, i32), u
             "p": out.tie_p.get(k).copied().unwrap_or(0.0), "auto": out.tie_moved.get(k).copied().unwrap_or(false),
         }));
     }
-    // which run the list is of: the review's marks hold only for it
-    let run = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-    write_file_atomic(&fd.join("near_ties.bin"), &bin, "near_ties.bin")?;
-    let json = serde_json::json!({ "version": 1, "voxel": voxel, "run": run, "branches": rows });
-    write_file_atomic(&fd.join("near_ties.json"), &serde_json::to_vec_pretty(&json).map_err(|e| e.to_string())?, "near_ties.json")
+    (rows, bin)
 }
 
 #[cfg(test)]

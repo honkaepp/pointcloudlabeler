@@ -383,6 +383,56 @@ Each tree stands for its weight divided by the plot area in hectares — its exp
 > The report states where its plot area came from — a measured boundary, a bounding box or your own figure — and every per-hectare number divides by it. With the boundary, it also counts only the trees inside it, with your edge correction. Set the boundary first.`,
   },
   {
+    id: 'workflow-tiles',
+    title: 'Tiled data: tiles as one cloud and back',
+    group: 'workflows',
+    summary: 'Import LAS/LAZ tiles as one cloud, segment and correct across the tile borders, and write the same files back with tree ids — or cut any dataset into tiles on a grid.',
+    keywords: ['tiles', 'tiled', 'tile', 'buffer', 'overlap', 'seam', 'grid', 'large area', 'blocks', 'block size', 'source tiles', 'tile map', 'export tiles', 'tiilet', 'tiili'],
+    related: ['opening-data', 'segment', 'review', 'layers', 'workflow-export', 'tst', 'file-formats'],
+    body: `Large areas are often delivered as square tiles, each with a buffer that reaches into its neighbours. On a tile border a branch can be in one file and its stem in the next, so a segmentation is hard to correct one tile at a time. PointCloudLabeler imports the tiles as **one cloud**: segmentation, Tree review, edits and the label transfer see one cloud, and a branch keeps its stem's tree id whichever tile it is in. Export writes the same files back.
+
+## Import the tiles as one cloud
+
+1. Open several LAS/LAZ files, or a folder of them ([Opening data](help:opening-data)). PointCloudLabeler asks: **One cloud from the tiles** or **Each on its own**.
+2. Choose **One cloud from the tiles**. The import dialog shows how many tiles become one cloud; the columns are read from the first file, and every tile must have each column you pick (their order in the files may differ).
+3. **Overlapping buffers**:
+
+| Choice | Use it when |
+|---|---|
+| **one copy of a point both tiles have** (default) | the buffers are exact copies of the neighbour's points: a point at exactly the same place is kept once, and the copy is remembered so the export writes it back |
+| **each tile's own square** | the buffers are not exact copies (normalised or thinned tile by tile): each tile keeps only its own square. Give the **Tile size** the tiles were cut on, or leave it empty to use the middle of each overlap as the border |
+| **keep every copy** | you want every point of every file, copies included |
+
+4. Tick **Each tile was segmented on its own** when the tiles already carry tree ids from another program that numbered each tile from 1: the ids are made distinct, and trees cut at a seam are joined (as merges you can see and undo in [Tree review](help:review)).
+5. Press **Import**. One dataset is made, on the grid of the first file.
+
+A single LAS/LAZ can be imported the same way: tick **Keep as a tile — export it back as this same file**.
+
+Each point remembers its tile and its place in its file (12 bytes a point), as the columns \`source_tile\` and \`source_index\`. Colour by \`source_tile\` in [Display](help:display) to see the tile borders.
+
+## Work across the borders
+
+- **Layers** shows **Source tiles (N)**: the tile map, each file's extent drawn over the cloud with its number and name (**tile names on the map** hides them). With **each tile's own square** the extents are dim and the squares bright.
+- [Segment](help:segment) runs over the whole cloud, so a tree on a border gets one id. For an area too large for one run, **Block size** splits it into blocks with a **Block margin** around each (at least the widest crown); a tree belongs to the block its stem stands in, so it keeps one id across the block borders. With 0 the program chooses blocks only when one run would not fit.
+- The **tile chips** under the block settings grow only the chosen tiles again: their trees are found with the points around them as the margin, a tree found where it was keeps its id, and the rest of the cloud is not touched.
+- Tree review, the editing tools and [Tree Skeleton Transfer](help:tst) work as on any dataset. The target of a transfer may be tiled differently from the source.
+
+## Write the tiles back
+
+**File → Export…** shows **Source tiles** for a dataset imported from tiles. Tick the tiles to write (**all** / **none**), the format (**as each source**, LAS or LAZ) and **classification**, and press **Export … tiles…**, which asks for a folder.
+
+- Each file is written under its own name: the same points in the same order, every field as it was, with \`tree_id\` and \`semantic_class\` added as Extra Bytes. A file that already has those columns gets the values in its own columns.
+- Points deleted in the editor are left out. A buffer copy left out at the import gets what its twin got.
+- Nothing is cut to fit a file. When a file's own \`tree_id\` column is too narrow for the dataset's ids, it stays in the file, byte for byte, as \`tree_id_in_file\`, and the ids go in a new \`tree_id\`. A LAS 1.2 tile whose points the editor gave a class above 31 is written as LAS 1.4. The export says when either happened.
+- The export reads the saved dataset — save first. It never writes into the folder of the source files, and never over a file unless asked. If the source files moved, the command line takes their new folder (\`sourceDir\`).
+
+## Cut any dataset into tiles
+
+The **Export cloud** dialog's **Tiles → Split into tiles on a grid** writes one file for every grid cell with points: give the **size**, a **buffer** (points that far past a square go into that file too), an **origin** (empty: a multiple of the size) and the **names** pattern — \`{name}\`, \`{x}\` \`{y}\` (lower-left corner, metres), \`{col}\` \`{row}\`. Every other option of the dialog applies to each file. This works for any dataset, not only one imported from tiles.
+
+From the command line or a script these are \`dataset.importTiles\`, \`export.tiles\` and \`export.grid\` ([Command line](help:command-line)).`,
+  },
+  {
     id: 'workflow-export',
     title: 'Exporting everything',
     group: 'workflows',
@@ -406,13 +456,13 @@ The cloud with every edit — tree ids, stem / branch / leaf labels, classes, de
 
 | Choice | What you get |
 |---|---|
-| **LAS 1.2** | point formats 0–3; the coordinate system as GeoTIFF keys; classification has five bits, so codes above 31 become 0; class names for codes 0–31 |
+| **LAS 1.2** | point formats 0–3; the coordinate system as GeoTIFF keys; class names for codes 0–31. Classification has five bits and the scan angle whole degrees, so a cloud with a class above 31, a finer scan angle, near-infrared, the overlap flag or a scanner channel is written as LAS 1.4 instead — nothing is lost — and the export says so |
 | **LAS 1.4** | point formats 6–8; the coordinate system as OGC WKT, with the vertical datum joined when one is recorded (systems WKT cannot express keep GeoTIFF keys); class names for every code |
 | **TXT** | one row per point: x y z, intensity, returns, class, then every column by name; **delimiter** space, tab, comma or semicolon; optional **header line** |
 | **PLY** | one typed vertex property per column; binary little-endian, or **ascii** |
 | **E57** | one point cloud: position, intensity, colour, time and returns as standard attributes, every other column under an extension a reader may ignore |
 
-The tree id and the semantic label travel as Extra Bytes columns named \`tree_id\` and \`semantic_class\`, so reading the file back into PointCloudLabeler restores them. Other programs see them as extra scalar fields.
+The tree id and the semantic label travel as Extra Bytes columns named \`tree_id\` and \`semantic_class\`, so reading the file back into PointCloudLabeler restores them. Other programs see them as extra scalar fields. Every other column goes out in the type the dataset keeps it in — a float, or a double for times, ids and other values a float cannot hold exactly — so no value is rounded on the way out.
 
 ## Rasters
 
@@ -448,6 +498,10 @@ The tree id and the semantic label travel as Extra Bytes columns named \`tree_id
 ## New datasets
 
 [Subset / extract](help:subset) and Fine registration's moved copy write new datasets inside the project rather than files: open them like any other, or export them as above.
+
+## Tiles
+
+The dialog's **Tiles → Split into tiles on a grid** writes one file for every grid cell with points, with a buffer if you want one. A dataset imported from tiles also shows **Source tiles**, which writes the same files back with the tree ids. See [Tiled data](help:workflow-tiles).
 
 > A file you send on contains whatever the export put in it — the coordinates, the tree ids, any extra columns. Untick what the recipient should not get.`,
   },

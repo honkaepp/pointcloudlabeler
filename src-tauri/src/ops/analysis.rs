@@ -478,6 +478,18 @@ pub struct ForestParams {
     /// Also write stem / branch / leaf into the semantic column (default true).
     #[serde(default = "forest_true")]
     pub write_semantic: bool,
+    /// Run in square blocks of this side, metres, each with `margin` around it. Without it the pass runs once over the dataset, or in blocks of a size the data allow when one run would not hold it.
+    #[serde(default)]
+    pub block_size: Option<f64>,
+    /// The margin around each block or around the region, metres (default 10): at least the widest crown.
+    #[serde(default)]
+    pub margin: Option<f64>,
+    /// Only these source tiles (numbers or file names, of a dataset imported from tiles): their trees are grown again with the points around as margin, the rest of the dataset as it is.
+    #[serde(default)]
+    pub tiles: Vec<String>,
+    /// Only these rectangles [xmin, ymin, xmax, ymax] (world coordinates), as `tiles`.
+    #[serde(default)]
+    pub region: Option<Vec<[f64; 4]>>,
 }
 
 fn forest_voxel() -> f64 { 0.04 }
@@ -495,14 +507,26 @@ pub struct ForestOutcome {
 fn segment_forest(ctx: &OpContext, p: ForestParams) -> Result<ForestOutcome, String> {
     non_empty(&p.octree_dir, "octreeDir")?;
     let _guard = lock_dataset(&p.octree_dir)?;
+    // A region (rectangles, or source tiles) and blocks
+    let mut region = p.region.clone().filter(|r| !r.is_empty());
+    if !p.tiles.iter().all(|t| t.trim().is_empty()) {
+        let mut r = crate::commands::octree::forest_blocks::tile_region(std::path::Path::new(&p.octree_dir), &p.tiles)?;
+        r.extend(region.unwrap_or_default());
+        region = Some(r);
+    }
     let req = ForestRequest {
         voxel: p.voxel, cut: p.cut, dtm_cell: p.dtm_cell, use_reflectance: p.use_reflectance,
         edge_buffer: p.edge_buffer, understory: p.understory, use_saved_seeds: p.use_saved_seeds,
         write_semantic: p.write_semantic,
+        block_size: p.block_size, margin: p.margin, region: region.clone(), max_working: None,
     };
     let result = run_segment_forest(&ctx.progress, &p.octree_dir, &req)?;
     let cols = if p.write_semantic { PatchColumns::TREE_ID_AND_SEMANTIC } else { PatchColumns::TREE_ID };
-    let overrides_cleared = clear_patch_columns(&p.octree_dir, cols)?;
+    // a region: only the edits there go (the rest of the dataset is as it was)
+    let overrides_cleared = match &region {
+        Some(r) => crate::commands::octree::forest_blocks::clear_patches_in(&p.octree_dir, r, p.write_semantic)?,
+        None => clear_patch_columns(&p.octree_dir, cols)?,
+    };
     Ok(ForestOutcome { result, overrides_cleared })
 }
 

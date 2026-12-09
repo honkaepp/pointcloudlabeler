@@ -18,6 +18,7 @@ import { formatBytes } from '../../utils/format';
 import { confirmDialog } from '../../ui/dialogs';
 import { describePayload, type AnalysisLayer } from '../../layers/analysisLayers';
 import { removeTrajectory, updateTrajectory, useSurveyStore } from './surveyStore';
+import { loadTileMap, setTileMap, useTileMap } from '../../state/tileMap';
 import ProjectFiles, { FileLayerRows, pickFileLayer } from './ProjectFiles';
 import { useOptionalProject } from '../../context/ProjectContext';
 import { effectiveCrs } from '../../persistence/effectiveCrs';
@@ -133,6 +134,10 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
   const { trajectories, meshes, features } = useSurveyStore();
   const project = useOptionalProject()?.project ?? null;
   const projectEpsg = project?.meta.coordinateSystem?.epsg ?? null;
+  // The source tiles of a dataset imported from tiles.
+  const tileMap = useTileMap();
+  useEffect(() => { void loadTileMap(octree?.dir ?? null); }, [octree?.dir]);
+  const tileList = tileMap.dir === octree?.dir ? tileMap.tiles?.tiles ?? [] : [];
 
   // What a layer action could not do, said where the row is.
   const [layerError, setLayerError] = useState<string | null>(null);
@@ -560,6 +565,23 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
           {/* trajectories — the path a mobile scanner walked
               (surveyStore), drawn over the cloud; hidden or taken off here
               like any other layer. */}
+          {/* The tile map — where the source tiles of a tiled dataset
+              lie, their borders and names drawn over the cloud. */}
+          {tileList.length > 0 && (
+            <Row
+              swatch="#f2b33d"
+              title={`Source tiles (${tileList.length})`}
+              sub={tileList.some(t => t.core) ? 'tile map · squares bright, file extents dim' : 'tile map · file extents'}
+              visible={tileMap.visible}
+              onToggle={() => setTileMap({ visible: !tileMap.visible })}
+            />
+          )}
+          {tileList.length > 0 && tileMap.visible && (
+            <label className="flex items-center gap-1.5 mono text-[9.5px] px-2 select-none cursor-pointer" style={{ color: 'var(--text-mute)' }}>
+              <input type="checkbox" checked={tileMap.labels} onChange={e => setTileMap({ labels: e.target.checked })} />
+              tile names on the map
+            </label>
+          )}
           {trajectories.map(t => (
             <Row
               key={t.id}
@@ -577,7 +599,7 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
               {layerError}
             </div>
           )}
-          {rasterLayers.length === 0 && secondaryClouds.length === 0 && analysisLayers.length === 0 && trajectories.length === 0 && meshes.length === 0 && features.length === 0 && (
+          {rasterLayers.length === 0 && secondaryClouds.length === 0 && analysisLayers.length === 0 && trajectories.length === 0 && meshes.length === 0 && features.length === 0 && tileList.length === 0 && (
             <div className="mono text-[9.5px] px-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
               Compute DTM / DSM / CHM in the Terrain panel to add raster surfaces, run an analysis (M3C2, stem
               centrelines, stem taper, click-to-measure, skeletons) to add its layer here, or add another dataset to

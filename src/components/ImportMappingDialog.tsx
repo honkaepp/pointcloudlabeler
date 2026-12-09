@@ -18,6 +18,7 @@ import {
   POINT_FILE_KIND_LABELS, POINT_FILE_ROLES, type PointFileKind, type PointFileMapping, type PointFileProbe,
 } from '../io/pointFile';
 import { formatChord } from '../state/keybindings'; // This platform's shortcut
+import type { TileOverlap } from '../io/sourceTiles';
 
 interface Props {
   /** The scanner, when the source says it: preselected. */
@@ -55,8 +56,14 @@ interface Props {
     /** For the pointFile route only — which column of the text, PLY or
      *  E57 file fills which field, and which others ride along. */
     fileMapping?: PointFileMapping,
+    /** Import as tiles of one cloud (io/sourceTiles.ts): asTiles
+     *  for several files always, for one file when the user ticks it. */
+    tileOpts?: { asTiles: boolean; overlap: TileOverlap; tileSize?: number; treeIdsPerTile?: boolean },
   ) => void;
   onCancel: () => void;
+  /** The LAS/LAZ files of this import (this one first). Several:
+   *  they become one cloud. One: it may be kept exportable as itself. */
+  tiles?: string[];
   /** 'full' (default) shows scanner type + vertical axis + column
    *  mapping for the in-memory parser. 'scannerOnly' is used by the
    *  octree route, where X/Y/Z/intensity/class/return are read straight
@@ -101,7 +108,13 @@ function detectRole(columns: string[], names: string[]): string {
   return '';
 }
 
-export default function ImportMappingDialog({ initialScanner, fileName, isLas, columns, suggested, onConfirm, onCancel, mode = 'full', pointFormat = null, pointFile }: Props) {
+export default function ImportMappingDialog({ initialScanner, fileName, isLas, columns, suggested, onConfirm, onCancel, mode = 'full', pointFormat = null, pointFile, tiles }: Props) {
+  // Tiles — several files as one cloud, or one kept exportable as itself.
+  const manyTiles = (tiles?.length ?? 0) > 1;
+  const [keepAsTile, setKeepAsTile] = useState(false);
+  const [overlap, setOverlap] = useState<TileOverlap>('dedupe');
+  const [tileSize, setTileSize] = useState('');
+  const [idsPerTile, setIdsPerTile] = useState(false);
   // Standard LAS fields this file has that the octree cannot carry.
   const dropped = unsupportedLasFields(pointFormat);
 
@@ -271,6 +284,12 @@ export default function ImportMappingDialog({ initialScanner, fileName, isLas, c
       : undefined,
     scannerOnly ? effectiveExtras : undefined,
     scannerOnly ? includeDeadwoodCols : undefined,
+    undefined,
+    scannerOnly && tiles && tiles.length > 0 && (manyTiles || keepAsTile) ? {
+      asTiles: true, overlap,
+      tileSize: overlap === 'core' && Number(tileSize) > 0 ? Number(tileSize) : undefined,
+      treeIdsPerTile: manyTiles && preSegmented && !!treeIdExtra && idsPerTile,
+    } : undefined,
   );
 
   useEffect(() => {
@@ -281,7 +300,7 @@ export default function ImportMappingDialog({ initialScanner, fileName, isLas, c
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scannerType, mapping, verticalAxis, canConfirm, scannerOnly, preSegmented, treeIdExtra, semanticExtra, standingDeadwoodExtra, layingDeadwoodExtra, includeExtras, includeDeadwoodCols, fileMapping, isPointFile]);
+  }, [scannerType, mapping, verticalAxis, canConfirm, scannerOnly, preSegmented, treeIdExtra, semanticExtra, standingDeadwoodExtra, layingDeadwoodExtra, includeExtras, includeDeadwoodCols, fileMapping, isPointFile, keepAsTile, overlap, manyTiles, tileSize, idsPerTile]);
 
   return (
     <div
@@ -324,6 +343,12 @@ export default function ImportMappingDialog({ initialScanner, fileName, isLas, c
               {SCANNER_TYPE_LABELS[scannerType].sub}
             </div>
           </Field>
+
+          {scannerOnly && tiles && tiles.length > 0 && (
+            <TilesField tiles={tiles} keepAsTile={keepAsTile} setKeepAsTile={setKeepAsTile} overlap={overlap} setOverlap={setOverlap}
+              tileSize={tileSize} setTileSize={setTileSize}
+              idsPerTile={idsPerTile} setIdsPerTile={setIdsPerTile} hasTreeIds={preSegmented && !!treeIdExtra} />
+          )}
 
           {scannerOnly && (
             <Field label="Pre-segmented columns" optional>
@@ -733,6 +758,75 @@ function ColumnPick({ label, hint, value, options, onChange, required }: {
         {options.map(c => <option key={c} value={c}>{c}</option>)}
       </select>
     </div>
+  );
+}
+
+/** The tiles of this import. Several files become one cloud —
+ *  one grid, every point's tile and place in its file kept, so trees and
+ *  edits cross the borders and the export writes the same files back. One
+ *  file can be kept the same way, to be exported back as itself. */
+function TilesField({ tiles, keepAsTile, setKeepAsTile, overlap, setOverlap, tileSize, setTileSize, idsPerTile, setIdsPerTile, hasTreeIds }: {
+  tiles: string[];
+  keepAsTile: boolean;
+  setKeepAsTile: (b: boolean) => void;
+  overlap: TileOverlap;
+  setOverlap: (o: TileOverlap) => void;
+  tileSize: string;
+  setTileSize: (s: string) => void;
+  idsPerTile: boolean;
+  setIdsPerTile: (b: boolean) => void;
+  /** A tree id column is chosen (pre-segmented). */
+  hasTreeIds: boolean;
+}) {
+  const many = tiles.length > 1;
+  const names = tiles.map(t => t.split(/[\\/]/).pop() ?? t);
+  const shown = names.slice(0, 4).join(', ') + (names.length > 4 ? `, … (${names.length - 4} more)` : '');
+  return (
+    <Field label="Tiles" optional={!many}>
+      {many ? (
+        <div className="mono text-[11.5px]" style={{ color: 'var(--text)' }}>
+          {tiles.length} tiles become one cloud
+          <div className="text-[10px] mt-0.5 truncate" style={{ color: 'var(--text-mute)' }} title={names.join('\n')}>{shown}</div>
+        </div>
+      ) : (
+        <label className="flex items-center gap-2 cursor-pointer select-none">
+          <Checkbox checked={keepAsTile} onChange={setKeepAsTile} />
+          <span className="mono text-[11.5px]" style={{ color: 'var(--text)' }}>Keep as a tile — export it back as this same file</span>
+        </label>
+      )}
+      <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
+        {many
+          ? 'One grid for all: segmentation, Tree review and the label transfer see one cloud, so a branch in the next tile keeps its stem\u2019s tree id. Each point keeps its tile and its place in the file (12 bytes a point), and Export \u2192 Source tiles writes the same files back with tree_id and semantic_class.'
+          : 'Keeps the point\u2019s place in the file (12 bytes a point), so Export \u2192 Source tiles writes this file back, point for point, with tree_id and semantic_class.'}
+      </div>
+      {(many || keepAsTile) && (
+        <div className="flex items-center gap-2 mt-2">
+          <span className="mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>Overlapping buffers</span>
+          <select value={overlap} onChange={e => setOverlap(e.target.value as TileOverlap)}
+            className="px-2 py-1 mono text-[11px] rounded-md outline-none" style={inputStyle}>
+            <option value="dedupe">one copy of a point both tiles have</option>
+            <option value="core">each tile's own square (buffers not copies)</option>
+            <option value="keep">keep every copy</option>
+          </select>
+        </div>
+      )}
+      {(many || keepAsTile) && overlap === 'core' && (
+        <div className="flex items-center gap-2 mt-1.5">
+          <span className="mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>Tile size</span>
+          <input value={tileSize} onChange={e => setTileSize(e.target.value)} placeholder="from the buffers"
+            className="w-28 px-2 py-1 mono text-[11px] rounded-md outline-none" style={inputStyle} />
+          <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>m — empty: the border is the middle of each overlap</span>
+        </div>
+      )}
+      {many && hasTreeIds && (
+        <label className="flex items-center gap-2 cursor-pointer select-none mt-2">
+          <Checkbox checked={idsPerTile} onChange={setIdsPerTile} />
+          <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>
+            Each tile was segmented on its own — make the tree ids distinct and join trees cut at the seams
+          </span>
+        </label>
+      )}
+    </Field>
   );
 }
 

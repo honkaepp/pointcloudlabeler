@@ -44,6 +44,7 @@ import { useHeightDisplay } from './useTerrain';
 import SurveyOverlay from './SurveyOverlay';
 import { occupiedZSpan } from '../layers/fileLayers';
 import ForestOverlay from './ForestOverlay';
+import TileMapOverlay from './TileMapOverlay'; // where the source tiles lie
 import { pickOnPlane, viewRay, type WorldPicker } from './planePick';
 import type { ZAdjust } from './skeletonAlign';
 import { pointInPolygon, flattenRemap, applyRemapInPlace } from './selectionMath';
@@ -1487,6 +1488,15 @@ export default function OctreeView({
     if (!d?.octreeSegmentForest) throw new Error('The forest pass needs the desktop build.');
     await onSave();
     const res = await d.octreeSegmentForest(octree.dir, params);
+    // A region — the edits there are gone, the rest stay: read them back
+    if (params.region && params.region.length > 0) {
+      storeRef.current.loadFrom(await loadPatches(octree.dir));
+      setStoreVersion(storeRef.current.version);
+      editApiRef.current?.reloadNodes();
+      return res;
+    }
+    // A run that numbers every tree anew set the old merges aside
+    if ((res as { mergesCleared?: boolean }).mergesCleared) await editApiRef.current?.clearMerges();
     storeRef.current.clearAttribute('tree_id');
     if (params.writeSemantic) storeRef.current.clearAttribute('semantic');
     setStoreVersion(storeRef.current.version);
@@ -1514,7 +1524,20 @@ export default function OctreeView({
       getMerges: () => editApiRef.current?.getMerges() ?? [],
       countSelected: () => editApiRef.current?.countSelected() ?? 0,
       maxTreeId: () => editApiRef.current?.maxTreeId() ?? 0,
-      applyToSelection: (a) => editApiRef.current?.applyToSelection(a) ?? 0,
+      // A panel's edit of the selection (Tree review's Assign and split,
+      // the Branches and Stems panels' labels) is an edit like the
+      // toolbar's: it bumps the store version, so the view redraws the
+      // points with their new labels, and marks the dataset unsaved.
+      // Without that the points kept their old colour and the edit was
+      // not offered for saving.
+      applyToSelection: (a) => {
+        const n = editApiRef.current?.applyToSelection(a) ?? 0;
+        if (n > 0) {
+          setStoreVersion(storeRef.current.version);
+          setDirty(true);
+        }
+        return n;
+      },
       // Points named by record, loaded or not, as one undo step (the
       // branch review moves a branch to the other tree with it).
       applyToRecords: (groups, action) => {
@@ -1733,6 +1756,7 @@ export default function OctreeView({
         <M3C2PointsOverlay overlay={m3c2Overlay} offset={octree.meta.offset} terrain={heights.flattenWith} />
         <SurveyOverlay offset={octree.meta.offset} terrain={heights.flattenWith} zSpan={layerZSpan} />
         <ForestOverlay offset={octree.meta.offset} terrain={heights.flattenWith} />
+        <TileMapOverlay dir={octree.dir} offset={octree.meta.offset} terrain={heights.flattenWith} />
         <AxisGizmoUpdater dirsRef={gizmoDirsRef} />
         <EdlPass
           enabled={display.edlEnabled}

@@ -14,6 +14,9 @@ export interface ImportRequest {
   /** Convert without the dialog, every attribute carried (a LAZ this
    *  program wrote: nothing to ask). */
   auto?: boolean;
+  /** Tiles of one cloud — every file, this one first — imported as one
+   *  dataset (io/sourceTiles.ts). */
+  tiles?: string[];
 }
 
 interface StatDesktop {
@@ -38,7 +41,7 @@ export function joinPath(dir: string, name: string): string {
 }
 
 /** Ask the editor to import the cloud at `path`. */
-export async function requestEditorImport(path: string, opts?: Pick<ImportRequest, 'scannerType' | 'auto'>): Promise<void> {
+export async function requestEditorImport(path: string, opts?: Pick<ImportRequest, 'scannerType' | 'auto' | 'tiles'>): Promise<void> {
   let size = 0;
   try {
     const d = (window as unknown as { desktop?: StatDesktop }).desktop;

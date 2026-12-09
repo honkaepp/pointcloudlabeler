@@ -17,6 +17,7 @@ import {
 } from './forestStore';
 import StemReview, { startStemReview } from './StemReview';
 import BranchReview, { startBranchReview } from './BranchReview';
+import { sourceTilesOf, type SourceTile } from '../../io/sourceTiles';
 
 export default function ForestSection({ canRun }: { canRun: boolean }) {
   const { api, octree, setDisplay, setFilters } = useOctreeShell();
@@ -27,6 +28,18 @@ export default function ForestSection({ canRun }: { canRun: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<ForestParams>) => setParams((p) => ({ ...p, ...patch }));
   const hasReflectance = (octree?.meta.extras ?? []).some((e) => e.name.toLowerCase() === 'reflectance');
+  // Large areas and tiles — blocks, their margin, and the tiles to grow again
+  const [blockSize, setBlockSize] = useState('');
+  const [margin, setMargin] = useState(10);
+  const [tiles, setTiles] = useState<SourceTile[]>([]);
+  const [chosen, setChosen] = useState<Set<number>>(new Set());
+  useEffect(() => {
+    let alive = true;
+    setChosen(new Set());
+    if (octree?.dir) void sourceTilesOf(octree.dir).then((t) => { if (alive) setTiles(t?.tiles ?? []); });
+    return () => { alive = false; };
+  }, [octree?.dir]);
+  const region = tiles.filter((t) => chosen.has(t.tile)).map((t): [number, number, number, number] => t.core ?? [t.min[0], t.min[1], t.max[0], t.max[1]]);
 
   useEffect(() => {
     if (!busy) return;
@@ -39,8 +52,15 @@ export default function ForestSection({ canRun }: { canRun: boolean }) {
 
   const run = useCallback(async (overrides?: Partial<ForestParams>) => {
     if (!api) return;
-    const p = { ...params, ...overrides };
-    const msg = `The forest pass writes fresh tree ids${p.writeSemantic ? ' and stem / branch / leaf labels' : ''} for the whole cloud, replacing what is there. This is saved immediately and can't be undone with ${nameWithKey('edit.undo')}.\n\nContinue?`;
+    const p: ForestParams = {
+      ...params,
+      blockSize: Number(blockSize) > 0 ? Number(blockSize) : undefined,
+      margin,
+      region: region.length > 0 ? region : undefined,
+      ...overrides,
+    };
+    const where = p.region ? `for the ${region.length} chosen tile${region.length === 1 ? '' : 's'} (the trees whose stems stand there; the rest of the cloud stays as it is)` : 'for the whole cloud';
+    const msg = `The forest pass writes fresh tree ids${p.writeSemantic ? ' and stem / branch / leaf labels' : ''} ${where}, replacing what is there. This is saved immediately and can't be undone with ${nameWithKey('edit.undo')}.\n\nContinue?`;
     if (!await confirmDialog(msg)) return;
     setBusy(true); setPct(0); setError(null); setResult(null);
     try {
@@ -55,7 +75,7 @@ export default function ForestSection({ canRun }: { canRun: boolean }) {
     } finally {
       setBusy(false);
     }
-  }, [api, params, setDisplay, setFilters, octree?.dir]);
+  }, [api, params, setDisplay, setFilters, octree?.dir, blockSize, margin, region.length, chosen, tiles]);
 
   return (
     <Drawer title="🌲 Forest — stems to trees" sub="recommended" defaultOpen>
@@ -87,14 +107,37 @@ export default function ForestSection({ canRun }: { canRun: boolean }) {
         <span>Write stem / branch / leaf</span>
         <input type="checkbox" checked={params.writeSemantic} onChange={(e) => set({ writeSemantic: e.target.checked })} />
       </label>
+      {/* Large areas in blocks, and only the chosen tiles */}
+      <Num label="Block size" unit="m" value={Number(blockSize) || 0} min={0} step={10} onChange={(v) => setBlockSize(v > 0 ? String(v) : '')}
+        hint="0: one run over the cloud, or blocks of a size the data allow when one run would not hold it. A block grows the trees whose stems stand in it, with the margin around it, so a branch over the border keeps its stem's tree id." />
+      <Num label="Block margin" unit="m" value={margin} min={0} step={1} onChange={(v) => setMargin(v)}
+        hint="The points around a block (or the chosen tiles) the run sees: at least the widest crown." />
+      {tiles.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <div className="mono text-[10px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
+            Only these tiles{chosen.size > 0 ? ` (${chosen.size})` : ' — none: the whole cloud'}: their trees are grown again with the points around them as margin; a tree found where it was keeps its id; the rest of the cloud is not touched.
+          </div>
+          <div className="flex flex-wrap gap-1" style={{ maxHeight: 90, overflowY: 'auto' }}>
+            {tiles.map((t) => {
+              const on = chosen.has(t.tile);
+              return (
+                <button key={t.tile} className="btn !h-6 mono text-[10px]" style={{ opacity: on ? 1 : 0.5, borderColor: on ? 'var(--accent)' : undefined }}
+                  onClick={() => setChosen((s) => { const c = new Set(s); if (c.has(t.tile)) c.delete(t.tile); else c.add(t.tile); return c; })}
+                  title={t.path}>{t.tile}. {t.name.replace(/\.(las|laz)$/i, '')}</button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <RunButton busy={busy} disabled={!canRun} onClick={() => void run({ useSavedSeeds: false })} cancelStages={['forest']}
-        label="Find stems and trees" busyLabel="Growing trees…" pct={pct} />
+        label={chosen.size > 0 ? `Find stems and trees in ${chosen.size} tile${chosen.size === 1 ? '' : 's'}` : 'Find stems and trees'} busyLabel="Growing trees…" pct={pct} />
       {result && (
         <>
           <Ok>{forestSummary(result)}</Ok>
           <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
             {result.edgeTrees > 0 && <>{result.edgeTrees} at the edge · </>}
             {result.understoryTrees > 0 && <>{result.understoryTrees} understory · </>}
+            {result.blocks ? <>{result.blocks} block{result.blocks === 1 ? '' : 's'} · </> : null}
             {result.workingPoints.toLocaleString()} working points · {forestTimings(result)}
           </div>
         </>

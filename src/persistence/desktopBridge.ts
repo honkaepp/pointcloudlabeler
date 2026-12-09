@@ -22,7 +22,7 @@ type ProjectChangedHandler = (action: string, payload?: unknown) => void;
  *  ground surface reaches it, and LAS stores Z as a scaled integer that
  *  cannot hold a NaN — so those points are left out. `skippedNoGround`
  *  is how the caller finds out, rather than a file that is quietly short. */
-export type ExportReport = { written: number; skippedNoGround: number };
+export type ExportReport = { written: number; skippedNoGround: number; las14Because?: string };
 
 type InvokeArgs = Record<string, unknown> | ArrayBuffer | Uint8Array;
 interface BridgeCtx {
@@ -1525,6 +1525,17 @@ function installShim(rawCtx: BridgeCtx) {
       menuHandlers.add(cb);
       return () => { menuHandlers.delete(cb); };
     },
+
+    // Tiles in as one dataset and back out as the same files
+    // (commands/octree/tiles.rs, io/sourceTiles.ts).
+    octreeImportTiles: (args: Record<string, unknown>) =>
+      ctx.invoke<unknown>('octree_import_tiles', args),
+    octreeSourceTiles: (octreeDir: string) =>
+      ctx.invoke<unknown>('octree_source_tiles', { octreeDir }),
+    octreeExportTiles: (octreeDir: string, request: Record<string, unknown>) =>
+      ctx.invoke<unknown>('octree_export_tiles', { octreeDir, request }),
+    octreeExportGrid: (octreeDir: string, grid: Record<string, unknown>, options: Record<string, unknown>) =>
+      ctx.invoke<unknown>('octree_export_grid', { octreeDir, grid, options }),
 
     // The second window — commands/compare_window.rs,
     // state/compareWindow.ts.

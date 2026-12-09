@@ -48,7 +48,7 @@ describe('the end of a run', () => {
   it('is watched from the module strip; the editor and the door report their jobs', () => {
     expect(read('./ModuleTabs.tsx')).toContain('<JobsIndicator onGo={onChange} />');
     const editor = read('../modules/EditorModule.tsx');
-    expect(editor).toContain("setJob('editor-convert', { label: `Converting ${p.fileName}`, stage, pct: pct * 100, module: 'editor' });");
+    expect(editor).toContain("setJob('editor-convert', { label: `Converting ${shownName}`, stage, pct: pct * 100, module: 'editor' });");
     expect(editor).toContain("setJob('editor-convert', null);");
     const door = read('./DataDoor.tsx');
     expect(door).toContain("setJob('data-extract', null);");

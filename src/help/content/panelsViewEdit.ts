@@ -214,6 +214,7 @@ Under **Presets**, **save** stores the current filters under a name, the list pu
 | Rasters | DTM, DSM, CHM and the terrain derivatives | eye, opacity, **wire**, **save**, ✕ |
 | Analysis layers | What tools drew: M3C2 change maps, stem centrelines, taper profiles, skeletons and so on | eye, **save**, ✕ |
 | Trajectories, meshes, feature files | Layers opened from files | eye, ✕ |
+| Source tiles (N) | The tile map of a dataset imported from tiles: each file's extent with its number and name; **tile names on the map** hides the names ([Tiled data](help:workflow-tiles)) | eye |
 
 **Coordinate system** and **Height** only *record* what the data already is. They never move a point or change a Z value — and a wrong record makes every later conversion wrong. A dataset that records no coordinate system is taken to be in the project's ([Projects](help:projects)): the row shows it, the picker starts on it, and exports, GeoTIFFs and survey files state it; **Apply** records it on the dataset. Datum-shift and geoid grids are national data products you download yourself; point **Geodetic data** at their folder and the row lists what it found.
 
@@ -604,6 +605,10 @@ The **Forest — stems to trees** drawer (open by default) finds the stems — c
 | **Understory below** | Trees lower than this are flagged *understory* | 2 m |
 | **Use reflectance** | Blends the Reflectance column into the wood call; greyed out when there is none | on |
 | **Write stem / branch / leaf** | Also writes the semantic labels, so a QSM models the wood only | on |
+| **Block size** | Splits a large area into blocks of this side, each run with **Block margin** around it; a tree belongs to the block its stem stands in, so it keeps one id across the borders. 0: one run, or blocks of a size the data allow when one run would not fit | 0 |
+| **Block margin** | The points around a block (or the chosen tiles) the run sees: at least the widest crown | 10 m |
+
+On a dataset imported from tiles, chips under the block settings name the tiles: tick some and the button becomes **Find stems and trees in N tiles**, which grows only their trees again with the points around them as margin — a tree found where it was keeps its id, and the rest of the cloud is not touched. See [Tiled data](help:workflow-tiles).
 
 The stems, the trees and the run's report are kept in the dataset's \`forest/\` folder. [Tree review](help:review) shows what the forest pass says about the selected tree: at the edge, understory, no stem circle, may be one tree with another.
 

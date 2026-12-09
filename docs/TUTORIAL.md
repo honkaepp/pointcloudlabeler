@@ -369,7 +369,10 @@ any Extra Bytes columns the dataset carries.
 Choose the LAS version in the same dialog:
 
 - **LAS 1.2** (*widest compatibility*) writes the coordinate system as
-  GeoTIFF keys. Classification is five bits, so codes above 31 become 0.
+  GeoTIFF keys. Classification is five bits and the scan angle whole
+  degrees: a cloud with a class above 31 (or a finer scan angle,
+  near-infrared, the overlap flag, a scanner channel) is written as
+  LAS 1.4 instead, so nothing is lost, and the export says so.
 - **LAS 1.4** (*full classification*) writes it as OGC WKT, as the
   standard requires for its point formats, with the vertical datum
   joined to it when the dataset records one in metres (for example

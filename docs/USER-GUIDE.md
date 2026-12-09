@@ -77,6 +77,7 @@ first walk through a plot from import to biomass, see the
   - [Stem volume, biomass and carbon](#workflow-qsm-biomass) — Per-tree metrics, a quantitative structure model (QSM) of every stem with a confidence interval, then biomass, carbon and CO₂-equivalent with their uncertainty.
   - [Two scans of one plot](#workflow-two-epochs) — Put two clouds of one plot on each other, carry the corrected segmentation across with Tree Skeleton Transfer, then measure growth and surface change.
   - [From trees to an inventory report](#workflow-inventory-report) — Plot boundary and expansion factors, the stand summary, density metrics, log bucking and a thinning plan, gathered into one self-contained report.
+  - [Tiled data: tiles as one cloud and back](#workflow-tiles) — Import LAS/LAZ tiles as one cloud, segment and correct across the tile borders, and write the same files back with tree ids — or cut any dataset into tiles on a grid.
   - [Exporting everything](#workflow-export) — Every way out of PointCloudLabeler: point clouds as LAS, LAZ, text, PLY or E57, tables as CSV, rasters as GeoTIFF, survey drawings, QSM files, reports and video.
 - **Reference**
   - [Keyboard shortcuts](#keys) — Every keyboard shortcut in the editor, and how to change one: click it in the Keyboard shortcuts panel and press the new keys.
@@ -291,7 +292,7 @@ When the project already has a dataset under the file's name, the import asks be
 
 #### Several clouds
 
-Open or drop several files, or a folder of tiles, and they are imported one after another: each shows its own dialog, and the next starts when the previous conversion is done. Each becomes a dataset of its own. To work on two of them side by side, see [The second window](#second-window); to merge or crop them, [Subset / extract](#subset).
+Open or drop several files, or a folder of them, and they are imported one after another: each shows its own dialog, and the next starts when the previous conversion is done. Each becomes a dataset of its own. Several LAS/LAZ files first ask **One cloud from the tiles** or **Each on its own**: tiles of one area can come in as one cloud and go back out as the same files — see [Tiled data](#workflow-tiles). To work on two of them side by side, see [The second window](#second-window); to merge or crop them, [Subset / extract](#subset).
 
 See also: [Projects](#projects) · [The Data tab](#data-tab) · [Layers](#layers) · [File formats](#file-formats) · [An import fails or looks wrong](#trouble-import) · [The editor window](#editor-layout)
 
@@ -861,6 +862,7 @@ The **Layers** panel lists everything drawn in the view and every dataset of the
 | Rasters | DTM, DSM, CHM and the terrain derivatives | eye, opacity, **wire**, **save**, ✕ |
 | Analysis layers | What tools drew: M3C2 change maps, stem centrelines, taper profiles, skeletons and so on | eye, **save**, ✕ |
 | Trajectories, meshes, feature files | Layers opened from files | eye, ✕ |
+| Source tiles (N) | The tile map of a dataset imported from tiles: each file's extent with its number and name; **tile names on the map** hides the names ([Tiled data](#workflow-tiles)) | eye |
 
 **Coordinate system** and **Height** only *record* what the data already is. They never move a point or change a Z value — and a wrong record makes every later conversion wrong. A dataset that records no coordinate system is taken to be in the project's ([Projects](#projects)): the row shows it, the picker starts on it, and exports, GeoTIFFs and survey files state it; **Apply** records it on the dataset. Datum-shift and geoid grids are national data products you download yourself; point **Geodetic data** at their folder and the row lists what it found.
 
@@ -1225,6 +1227,10 @@ The **Forest — stems to trees** drawer (open by default) finds the stems — c
 | **Understory below** | Trees lower than this are flagged *understory* | 2 m |
 | **Use reflectance** | Blends the Reflectance column into the wood call; greyed out when there is none | on |
 | **Write stem / branch / leaf** | Also writes the semantic labels, so a QSM models the wood only | on |
+| **Block size** | Splits a large area into blocks of this side, each run with **Block margin** around it; a tree belongs to the block its stem stands in, so it keeps one id across the borders. 0: one run, or blocks of a size the data allow when one run would not fit | 0 |
+| **Block margin** | The points around a block (or the chosen tiles) the run sees: at least the widest crown | 10 m |
+
+On a dataset imported from tiles, chips under the block settings name the tiles: tick some and the button becomes **Find stems and trees in N tiles**, which grows only their trees again with the points around them as margin — a tree found where it was keeps its id, and the rest of the cloud is not touched. See [Tiled data](#workflow-tiles).
 
 The stems, the trees and the run's report are kept in the dataset's `forest/` folder. [Tree review](#review) shows what the forest pass says about the selected tree: at the edge, understory, no stem circle, may be one tree with another.
 
@@ -2493,10 +2499,10 @@ You need two datasets of one plot in the project, and a start close enough for t
 - **Constraint**: green "every direction constrained"; yellow "weakly constrained along …"; red "unconstrained — … was chosen, not measured". A flat field without stems fixes height and tilt and nothing else.
 - For the searching starts: what the feature search, the stem maps (stems paired, the runner-up and a verdict) or the coarse search found.
 - A histogram of the final residuals with zero marked, and under **levels** the figures of each pyramid level.
-- After **Write**: a new dataset beside the source with every point moved onto a fresh millimetre grid. Deleted points are left out; tree ids, labels and every extra column are kept; the coordinate system, species and review are copied; the transform and the fit's figures are recorded under `registration` in its metadata. It appears in [Layers](#layers), and removing it undoes the move.
+- After **Write**: a new dataset beside the source with every point moved onto a fresh grid a tenth of the source's own step. Deleted points are left out; tree ids, labels and every extra column are kept; the coordinate system, species and review are copied; the transform and the fit's figures are recorded under `registration` in its metadata. It appears in [Layers](#layers), and removing it undoes the move.
 
 #### Tips and pitfalls
-- The moved copy is a rewrite: each coordinate lands on a new millimetre grid, which is the only loss.
+- The moved copy is a rewrite: a moved point is off every grid, so each coordinate lands on a new one, a tenth of the source's step (0.1 mm for a millimetre cloud) — well inside what the source resolves.
 - "Nothing to move — under half a millimetre": the two already agree.
 - With **Stem maps**, a runner-up close to the number of stems paired (a planted grid, rows) means the positions alone did not decide; check the result by eye.
 - Clouds from above the canopy see few stems: start them with the automatic coarse search instead.
@@ -3381,6 +3387,57 @@ Each tree stands for its weight divided by the plot area in hectares — its exp
 
 See also: [Plot boundary](#plotbound) · [The Inventory tab](#inventory-module) · [Density metrics](#density) · [Stem bucking](#bucking) · [Thinning simulator](#thinning) · [One-click report](#report) · [Stem volume, biomass and carbon](#workflow-qsm-biomass) · [Command line and automation](#command-line)
 
+<a id="workflow-tiles"></a>
+
+### Tiled data: tiles as one cloud and back
+
+*Import LAS/LAZ tiles as one cloud, segment and correct across the tile borders, and write the same files back with tree ids — or cut any dataset into tiles on a grid.*
+
+Large areas are often delivered as square tiles, each with a buffer that reaches into its neighbours. On a tile border a branch can be in one file and its stem in the next, so a segmentation is hard to correct one tile at a time. PointCloudLabeler imports the tiles as **one cloud**: segmentation, Tree review, edits and the label transfer see one cloud, and a branch keeps its stem's tree id whichever tile it is in. Export writes the same files back.
+
+#### Import the tiles as one cloud
+
+1. Open several LAS/LAZ files, or a folder of them ([Opening data](#opening-data)). PointCloudLabeler asks: **One cloud from the tiles** or **Each on its own**.
+2. Choose **One cloud from the tiles**. The import dialog shows how many tiles become one cloud; the columns are read from the first file, and every tile must have each column you pick (their order in the files may differ).
+3. **Overlapping buffers**:
+
+| Choice | Use it when |
+|---|---|
+| **one copy of a point both tiles have** (default) | the buffers are exact copies of the neighbour's points: a point at exactly the same place is kept once, and the copy is remembered so the export writes it back |
+| **each tile's own square** | the buffers are not exact copies (normalised or thinned tile by tile): each tile keeps only its own square. Give the **Tile size** the tiles were cut on, or leave it empty to use the middle of each overlap as the border |
+| **keep every copy** | you want every point of every file, copies included |
+
+4. Tick **Each tile was segmented on its own** when the tiles already carry tree ids from another program that numbered each tile from 1: the ids are made distinct, and trees cut at a seam are joined (as merges you can see and undo in [Tree review](#review)).
+5. Press **Import**. One dataset is made, on the grid of the first file.
+
+A single LAS/LAZ can be imported the same way: tick **Keep as a tile — export it back as this same file**.
+
+Each point remembers its tile and its place in its file (12 bytes a point), as the columns `source_tile` and `source_index`. Colour by `source_tile` in [Display](#display) to see the tile borders.
+
+#### Work across the borders
+
+- **Layers** shows **Source tiles (N)**: the tile map, each file's extent drawn over the cloud with its number and name (**tile names on the map** hides them). With **each tile's own square** the extents are dim and the squares bright.
+- [Segment](#segment) runs over the whole cloud, so a tree on a border gets one id. For an area too large for one run, **Block size** splits it into blocks with a **Block margin** around each (at least the widest crown); a tree belongs to the block its stem stands in, so it keeps one id across the block borders. With 0 the program chooses blocks only when one run would not fit.
+- The **tile chips** under the block settings grow only the chosen tiles again: their trees are found with the points around them as the margin, a tree found where it was keeps its id, and the rest of the cloud is not touched.
+- Tree review, the editing tools and [Tree Skeleton Transfer](#tst) work as on any dataset. The target of a transfer may be tiled differently from the source.
+
+#### Write the tiles back
+
+**File → Export…** shows **Source tiles** for a dataset imported from tiles. Tick the tiles to write (**all** / **none**), the format (**as each source**, LAS or LAZ) and **classification**, and press **Export … tiles…**, which asks for a folder.
+
+- Each file is written under its own name: the same points in the same order, every field as it was, with `tree_id` and `semantic_class` added as Extra Bytes. A file that already has those columns gets the values in its own columns.
+- Points deleted in the editor are left out. A buffer copy left out at the import gets what its twin got.
+- Nothing is cut to fit a file. When a file's own `tree_id` column is too narrow for the dataset's ids, it stays in the file, byte for byte, as `tree_id_in_file`, and the ids go in a new `tree_id`. A LAS 1.2 tile whose points the editor gave a class above 31 is written as LAS 1.4. The export says when either happened.
+- The export reads the saved dataset — save first. It never writes into the folder of the source files, and never over a file unless asked. If the source files moved, the command line takes their new folder (`sourceDir`).
+
+#### Cut any dataset into tiles
+
+The **Export cloud** dialog's **Tiles → Split into tiles on a grid** writes one file for every grid cell with points: give the **size**, a **buffer** (points that far past a square go into that file too), an **origin** (empty: a multiple of the size) and the **names** pattern — `{name}`, `{x}` `{y}` (lower-left corner, metres), `{col}` `{row}`. Every other option of the dialog applies to each file. This works for any dataset, not only one imported from tiles.
+
+From the command line or a script these are `dataset.importTiles`, `export.tiles` and `export.grid` ([Command line](#command-line)).
+
+See also: [Opening data](#opening-data) · [Auto-segment](#segment) · [Tree review](#review) · [Layers](#layers) · [Exporting everything](#workflow-export) · [Tree Skeleton Transfer](#tst) · [File formats](#file-formats)
+
 <a id="workflow-export"></a>
 
 ### Exporting everything
@@ -3404,13 +3461,13 @@ The cloud with every edit — tree ids, stem / branch / leaf labels, classes, de
 
 | Choice | What you get |
 |---|---|
-| **LAS 1.2** | point formats 0–3; the coordinate system as GeoTIFF keys; classification has five bits, so codes above 31 become 0; class names for codes 0–31 |
+| **LAS 1.2** | point formats 0–3; the coordinate system as GeoTIFF keys; class names for codes 0–31. Classification has five bits and the scan angle whole degrees, so a cloud with a class above 31, a finer scan angle, near-infrared, the overlap flag or a scanner channel is written as LAS 1.4 instead — nothing is lost — and the export says so |
 | **LAS 1.4** | point formats 6–8; the coordinate system as OGC WKT, with the vertical datum joined when one is recorded (systems WKT cannot express keep GeoTIFF keys); class names for every code |
 | **TXT** | one row per point: x y z, intensity, returns, class, then every column by name; **delimiter** space, tab, comma or semicolon; optional **header line** |
 | **PLY** | one typed vertex property per column; binary little-endian, or **ascii** |
 | **E57** | one point cloud: position, intensity, colour, time and returns as standard attributes, every other column under an extension a reader may ignore |
 
-The tree id and the semantic label travel as Extra Bytes columns named `tree_id` and `semantic_class`, so reading the file back into PointCloudLabeler restores them. Other programs see them as extra scalar fields.
+The tree id and the semantic label travel as Extra Bytes columns named `tree_id` and `semantic_class`, so reading the file back into PointCloudLabeler restores them. Other programs see them as extra scalar fields. Every other column goes out in the type the dataset keeps it in — a float, or a double for times, ids and other values a float cannot hold exactly — so no value is rounded on the way out.
 
 #### Rasters
 
@@ -3446,6 +3503,10 @@ The tree id and the semantic label travel as Extra Bytes columns named `tree_id`
 #### New datasets
 
 [Subset / extract](#subset) and Fine registration's moved copy write new datasets inside the project rather than files: open them like any other, or export them as above.
+
+#### Tiles
+
+The dialog's **Tiles → Split into tiles on a grid** writes one file for every grid cell with points, with a buffer if you want one. A dataset imported from tiles also shows **Source tiles**, which writes the same files back with the tree ids. See [Tiled data](#workflow-tiles).
 
 > A file you send on contains whatever the export put in it — the coordinates, the tree ids, any extra columns. Untick what the recipient should not get.
 
@@ -3608,9 +3669,9 @@ Everything you open goes through one door — **File → Open Data…**, the **O
 | PTX | `.ptx` | in the Data tab's PTX importer | — |
 | Archive | `.zip` | unpacked into the project's `imports/` folder, then opened | — |
 
-**LAS and LAZ.** The record's own fields come in as columns under reserved names where the point format carries them: `gps_time` (kept as a 64-bit number, so a pulse's time survives to the microsecond), `red`, `green`, `blue`, `nir`, `point_source_id`, `scan_angle`, `user_data` and the flags. Every scalar **Extra Bytes** dimension comes in as a column under its own name; columns already holding tree ids, semantic labels or deadwood ids can be mapped to those in the import dialog. The coordinate system is read from GeoTIFF keys or OGC WKT, with a vertical part kept as the dataset's vertical datum. Class names from the file's Classification Lookup record are kept and shown in the legend and filters.
+**LAS and LAZ.** The record's own fields come in as columns under reserved names where the point format carries them: `gps_time` (kept as a 64-bit number, so a pulse's time survives to the microsecond), `red`, `green`, `blue`, `nir`, `point_source_id`, `scan_angle`, `user_data` and the flags. Every scalar **Extra Bytes** dimension comes in as a column under its own name, kept exactly: as a float when every value of it is one (8- and 16-bit integers, floats), otherwise — 32- and 64-bit integers, doubles, scaled values — as a double; columns already holding tree ids, semantic labels or deadwood ids can be mapped to those in the import dialog. The coordinate system is read from GeoTIFF keys or OGC WKT, with a vertical part kept as the dataset's vertical datum. Class names from the file's Classification Lookup record are kept and shown in the legend and filters.
 
-On export, the tree id, the semantic label, the deadwood ids and every ticked numeric column go out as Extra Bytes under their names (`tree_id`, `semantic_class`, …), and the standard fields back into the record, in a point format with room for them. LAS 1.2 writes the coordinate system as GeoTIFF keys and keeps class codes 0–31 (higher codes become 0); LAS 1.4 writes it as OGC WKT and keeps every class code. Class names are written back.
+On export, the tree id, the semantic label, the deadwood ids and every ticked numeric column go out as Extra Bytes under their names (`tree_id`, `semantic_class`, …), and the standard fields back into the record, in a point format with room for them. LAS 1.2 writes the coordinate system as GeoTIFF keys and holds class codes 0–31; a cloud with a higher code, a scan angle between whole degrees, near-infrared, the overlap flag or a scanner channel is written as LAS 1.4 instead, so nothing is lost. LAS 1.4 writes the coordinate system as OGC WKT and keeps every class code. Class names are written back.
 
 **E57.** The editor's import reads every scan of the file in the world frame (poses applied), cartesian or spherical, with intensity and colour as recorded and each scan's index as `point_source_id`. To pick scans, crop or register scan positions first, use the E57 importer of the [Data tab](#data-tab). An exported E57 is one point cloud with position, intensity, colour, time and returns as standard attributes and every other column in an extension other readers may ignore.
 

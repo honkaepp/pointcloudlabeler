@@ -42,7 +42,10 @@ describe('importing over a dataset', () => {
   it('asks in the editor before converting, and sends the answer', () => {
     const editor = read('src/modules/EditorModule.tsx');
     expect(editor).toMatch(/findDir\(await listOctrees\(project\.folder\), outDir\)/);
-    expect(editor).toMatch(/await askConflict\(p\.fileName, datasetName\)/);
+    // the name shown: the file, or "N tiles" for a tiled import
+    expect(editor).toMatch(/await askConflict\(shownName, takenName\)/);
+    // the tiles' import asks the same way
+    expect(editor).toMatch(/const tilesImport = \(\) => importTiles\(\{[^}]*ifExists,\n\s*\}\);/);
     expect(editor).toMatch(/ifExists,\n\s*\}\);/);
     expect(editor).toMatch(/if \(!isDatasetExists\(e\) \|\| ifExists !== 'refuse'\) throw e;/);
     expect(editor).toContain('<DatasetExistsDialog');

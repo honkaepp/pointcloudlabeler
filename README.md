@@ -33,7 +33,7 @@ source.
 
 ## Status
 
-Version 0.1.6 is the current release: a Windows installer and Linux
+Version 0.1.7 is the current release: a Windows installer and Linux
 packages on the [Releases](https://github.com/honkaepp/pointcloudlabeler/releases)
 page, built from this repository. Development continues here. A scientific
 article describing PointCloudLabeler is in preparation; a preprint is
@@ -225,6 +225,15 @@ Where to start in the guide:
   columns under their reserved names, coloured and filtered in the
   viewport, and written back where the record keeps them on export, in
   a point format with room for them — as imported, or as edited
+- **Tiled data as one cloud**: LAS/LAZ tiles of one area imported as
+  one dataset on one grid — the copies in overlapping buffers kept
+  once, or each tile cut to its own square — so segmentation, Tree
+  review and the label transfer see one cloud and a branch keeps its
+  stem's tree id across a tile border; the forest pass in blocks for
+  areas too large for one run, or again in chosen tiles only; the tile
+  map drawn over the cloud; and the same files written back, point for
+  point in their own order, with `tree_id` and `semantic_class`. Any
+  dataset can also be cut into tiles on a grid, with a buffer
 - **Text, PLY and E57 in and out**: the Editor imports a TXT / XYZ /
   CSV file (columns mapped by name, or by hand in the import dialog,
   every other column carried exact under its own name), a PLY (its

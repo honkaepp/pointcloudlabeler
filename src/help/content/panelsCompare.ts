@@ -115,10 +115,10 @@ You need two datasets of one plot in the project, and a start close enough for t
 - **Constraint**: green "every direction constrained"; yellow "weakly constrained along …"; red "unconstrained — … was chosen, not measured". A flat field without stems fixes height and tilt and nothing else.
 - For the searching starts: what the feature search, the stem maps (stems paired, the runner-up and a verdict) or the coarse search found.
 - A histogram of the final residuals with zero marked, and under **levels** the figures of each pyramid level.
-- After **Write**: a new dataset beside the source with every point moved onto a fresh millimetre grid. Deleted points are left out; tree ids, labels and every extra column are kept; the coordinate system, species and review are copied; the transform and the fit's figures are recorded under \`registration\` in its metadata. It appears in [Layers](help:layers), and removing it undoes the move.
+- After **Write**: a new dataset beside the source with every point moved onto a fresh grid a tenth of the source's own step. Deleted points are left out; tree ids, labels and every extra column are kept; the coordinate system, species and review are copied; the transform and the fit's figures are recorded under \`registration\` in its metadata. It appears in [Layers](help:layers), and removing it undoes the move.
 
 ## Tips and pitfalls
-- The moved copy is a rewrite: each coordinate lands on a new millimetre grid, which is the only loss.
+- The moved copy is a rewrite: a moved point is off every grid, so each coordinate lands on a new one, a tenth of the source's step (0.1 mm for a millimetre cloud) — well inside what the source resolves.
 - "Nothing to move — under half a millimetre": the two already agree.
 - With **Stem maps**, a runner-up close to the number of stems paired (a planted grid, rows) means the positions alone did not decide; check the result by eye.
 - Clouds from above the canopy see few stems: start them with the automatic coarse search instead.

@@ -40,6 +40,7 @@ import { setJob } from '../state/jobs';
 import { compareBridge } from '../components/CompareWindowControls';
 import { getCompare, initialDataset, setCompare } from '../state/compareWindow';
 import { setEditorSession } from '../state/editorSession';
+import { describeGridExport, describeTileImport, exportGrid, importTiles, pickTileFolder, tilesDatasetName, type TileOverlap } from '../io/sourceTiles';
 
 interface FileLike { name: string; size: number; path?: string }
 
@@ -58,6 +59,8 @@ interface PendingImport {
    *  without asking (a LAZ this program wrote). */
   scannerType?: ScannerType;
   auto?: boolean;
+  /** Tiles of one cloud (this file first), imported as one dataset. */
+  tiles?: string[];
 }
 
 export default function EditorModule() {
@@ -117,7 +120,7 @@ export default function EditorModule() {
 
   // Open a LAS/LAZ via the OS file dialog → show the import-mapping
   // dialog → convert via the Rust pipeline → list refresh.
-  const triggerImport = useCallback(async (preset?: FileLike, hint?: Pick<ImportRequest, 'scannerType' | 'auto'>) => {
+  const triggerImport = useCallback(async (preset?: FileLike, hint?: Pick<ImportRequest, 'scannerType' | 'auto' | 'tiles'>) => {
     if (!project?.folder) {
       setStatus({ kind: 'warn', msg: 'Open or create a project first.' });
       return;
@@ -201,6 +204,7 @@ export default function EditorModule() {
       pointFile: null,
       scannerType: hint?.scannerType,
       auto: hint?.auto,
+      tiles: hint?.tiles,
     });
   }, [project?.folder]);
   // Clouds from the data door (several, one after another) come in the
@@ -229,24 +233,32 @@ export default function EditorModule() {
     mapping?: PointFileMapping,
     /** False converts without opening (edits in the open cloud are not saved). */
     openAfter = true,
+    /** Import as tiles (io/sourceTiles.ts) — the files of p.tiles, or
+     *  this one file kept exportable as itself. */
+    tileOpts?: { asTiles: boolean; overlap: TileOverlap; tileSize?: number; treeIdsPerTile?: boolean },
   ) => {
     if (!project?.folder) return;
-    const outDir = `${project.folder}/octrees/${safeOutputName(p.fileName)}`;
+    // Tiles: the files of p.tiles, or this one file kept exportable as
+    // itself (io/sourceTiles.ts).
+    const tileList = tileOpts?.asTiles ? (p.tiles && p.tiles.length > 0 ? p.tiles : [p.srcPath]) : null;
+    const shownName = tileList && tileList.length > 1 ? `${tileList.length} tiles` : p.fileName;
+    const datasetName = tileList ? tilesDatasetName(tileList) : p.fileName;
+    const outDir = `${project.folder}/octrees/${safeOutputName(datasetName)}`;
     // The folder comes from the file name alone: a dataset already
     // there is never written over without asking. Keep both is the
     // default; the backend refuses on its own as well (DATASET_EXISTS),
     // which covers a folder the list does not show.
     let ifExists: 'refuse' | 'keep' | 'replace' = 'refuse';
-    const resolveConflict = async (datasetName: string): Promise<boolean> => {
-      const choice = await askConflict(p.fileName, datasetName);
+    const resolveConflict = async (takenName: string): Promise<boolean> => {
+      const choice = await askConflict(shownName, takenName);
       if (choice === 'cancel') {
-        setStatus({ kind: 'info', msg: `Not imported: ${p.fileName} — a dataset of that name is already in the project.` });
+        setStatus({ kind: 'info', msg: `Not imported: ${shownName} — a dataset of that name is already in the project.` });
         return false;
       }
       // Not the dataset on screen: the viewer streams from the files the
       // rebuild truncates, and its edits would be saved into the new one.
       if (choice === 'replace' && viewingRef.current && sameDir(viewingRef.current.dir, outDir)) {
-        setStatus({ kind: 'warn', msg: `Not imported: ${datasetName} is open in the editor. Open another dataset first, then import ${p.fileName} again to replace it.` });
+        setStatus({ kind: 'warn', msg: `Not imported: ${takenName} is open in the editor. Open another dataset first, then import ${shownName} again to replace it.` });
         return false;
       }
       ifExists = choice;
@@ -262,13 +274,48 @@ export default function EditorModule() {
       try { taken = findDir(await listOctrees(project.folder), outDir); }
       catch { /* no list: the backend's refusal asks instead */ }
       if (taken && !await resolveConflict(taken.name)) return;
-      setStatus({ kind: 'info', msg: `Converting ${p.fileName} → octree…` });
-      setJob('editor-convert', { label: `Converting ${p.fileName}`, stage: 'starting', pct: 0, module: 'editor' });
+      setStatus({ kind: 'info', msg: `Converting ${shownName} → octree…` });
+      setJob('editor-convert', { label: `Converting ${shownName}`, stage: 'starting', pct: 0, module: 'editor' });
       unlisten = await onOctreeProgress((stage, pct) => {
         setProgress(pct);
         setStatus({ kind: 'info', msg: `Octree · ${stage} · ${Math.round(pct * 100)}%` });
-        setJob('editor-convert', { label: `Converting ${p.fileName}`, stage, pct: pct * 100, module: 'editor' });
+        setJob('editor-convert', { label: `Converting ${shownName}`, stage, pct: pct * 100, module: 'editor' });
       });
+      if (tileList) {
+        const tilesImport = () => importTiles({
+          srcPaths: tileList, outDir, name: tilesDatasetName(tileList), scannerType,
+          treeIdExtraName: preSegmented?.treeIdExtra || undefined,
+          semanticExtraName: preSegmented?.semanticExtra || undefined,
+          standingDeadwoodExtraName: preSegmented?.standingDeadwoodExtra || undefined,
+          layingDeadwoodExtraName: preSegmented?.layingDeadwoodExtra || undefined,
+          extraNames: extraNames && extraNames.length > 0 ? extraNames : undefined,
+          includeDeadwood,
+          overlap: tileOpts?.overlap ?? 'dedupe',
+          tileSize: tileOpts?.tileSize,
+          treeIdsPerTile: tileOpts?.treeIdsPerTile,
+          ifExists,
+        });
+        let tres;
+        try {
+          tres = await tilesImport();
+        } catch (e) {
+          // Taken after all: ask, then once more with the answer.
+          if (!isDatasetExists(e) || ifExists !== 'refuse') throw e;
+          if (!await resolveConflict(safeOutputName(datasetName))) return;
+          tres = await tilesImport();
+        }
+        setStatus({ kind: 'ok', msg: `Imported ${describeTileImport(tres)} in ${(tres.durationMs / 1000).toFixed(1)}s` });
+        if (tres.warnings.length > 0) pushNotice({ kind: 'warn', title: 'Tiles imported with notes', text: tres.warnings.join(' ') });
+        await refreshList();
+        if (!openAfter) {
+          pushNotice({ kind: 'ok', title: `${shownName} ready`, text: 'Not opened: the open cloud has unsaved edits. Save them, then open it from the datasets list.' });
+          return;
+        }
+        const listedT = findDir(await listOctrees(project.folder), tres.outDir);
+        try { setViewingOctree(await openOctree(listedT?.dir ?? tres.outDir)); }
+        catch (e) { setStatus({ kind: 'err', msg: `Open after convert failed: ${(e as Error).message}` }); }
+        return;
+      }
       const convert = () => importLazAsOctree({
         srcPath: p.srcPath, outDir, name: p.fileName,
         scannerType,
@@ -369,6 +416,32 @@ export default function EditorModule() {
       return;
     }
     const ext = opts.format;
+    // Tiles on a grid go into a folder, every option for each.
+    if (opts.grid) {
+      const folder = await pickTileFolder('Folder for the tiles');
+      if (!folder) return;
+      let unlistenGrid: (() => void) | null = null;
+      try {
+        setOperation('Exporting');
+        setLoading(true);
+        setProgress(0);
+        setStatus({ kind: 'info', msg: `Exporting tiles of ${opts.grid.tileSize} m to ${ext.toUpperCase()}…` });
+        unlistenGrid = await onOctreeProgress((_stage, pct) => setProgress(pct));
+        const { grid, format: _f, ...rest } = opts;
+        const rep = await exportGrid(octreeDir, {
+          outDir: folder, tileSize: grid.tileSize, buffer: grid.buffer, origin: grid.origin, namePattern: grid.namePattern, format: ext,
+        }, { ...rest, targetCrs: rest.targetCrs?.spec });
+        setStatus({ kind: 'ok', msg: `Exported ${describeGridExport(rep)}` });
+      } catch (e) {
+        setStatus({ kind: 'err', msg: `Tile export failed: ${e instanceof Error ? e.message : String(e)}` });
+      } finally {
+        unlistenGrid?.();
+        setLoading(false);
+        setOperation(null);
+        setProgress(0);
+      }
+      return;
+    }
     const picked = await api.saveCloudDialog(`${safeOutputName(name) || 'octree'}.${ext}`, cloudSaveFilter(ext));
     if (!picked) return;
     // The Rust writer dispatches on the path's extension — LAS, LAZ,
@@ -420,9 +493,9 @@ export default function EditorModule() {
       // it — it has no height above ground, and LAS cannot store a NaN Z.
       // Say so: a file quietly short of points is the thing worth
       // noticing, not the thing to hide.
-      const dropped = report.skippedNoGround > 0
+      const dropped = (report.skippedNoGround > 0
         ? ` — ${report.skippedNoGround.toLocaleString()} points left out, no ground surface beneath them`
-        : '';
+        : '') + (report.las14Because ? ` — ${report.las14Because}` : '');
       setStatus({
         kind: report.skippedNoGround > 0 ? 'warn' : 'ok',
         msg: transforms.length
@@ -609,6 +682,7 @@ export default function EditorModule() {
             void handleExport(t.dir, t.name, opts);
           }}
           octreeDir={exportTarget.dir}
+          unsavedEdits={dirty && viewingOctree?.dir === exportTarget.dir}
           onRealigned={() => {
             // The offset on disk moved; the open view still holds the
             // old one. Reopen when nothing unsaved would be lost — the
@@ -639,10 +713,11 @@ export default function EditorModule() {
           mode={pendingImport.pointFile ? 'pointFile' : 'scannerOnly'}
           pointFile={pendingImport.pointFile ?? undefined}
           onCancel={() => setPendingImport(null)}
-          onConfirm={(scannerType, _mapping, _verticalAxis, preSegmented, extraNames, includeDeadwood, fileMapping) => {
+          tiles={pendingImport.pointFile ? undefined : (pendingImport.tiles ?? [pendingImport.srcPath])}
+          onConfirm={(scannerType, _mapping, _verticalAxis, preSegmented, extraNames, includeDeadwood, fileMapping, tileOpts) => {
             const p = pendingImport;
             setPendingImport(null);
-            void runConvert(p, scannerType, preSegmented, extraNames, includeDeadwood, fileMapping);
+            void runConvert(p, scannerType, preSegmented, extraNames, includeDeadwood, fileMapping, true, tileOpts);
           }}
         />
       )}

@@ -95,6 +95,7 @@ pub mod report;
 pub mod review;
 pub mod survey;
 pub mod thinning;
+pub mod tiles; // Tiled point clouds
 pub mod transfer;
 pub mod validation;
 
@@ -226,6 +227,7 @@ pub fn catalogue() -> &'static [OpDef] {
         v.extend(review::ops());
         v.extend(transfer::ops());
         v.extend(export::ops());
+        v.extend(tiles::ops());
         v.extend(metricscsv::ops());
         v.extend(report::ops());
         v.extend(growth::ops());

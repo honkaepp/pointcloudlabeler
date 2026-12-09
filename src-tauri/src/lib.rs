@@ -274,6 +274,12 @@ pub fn run() {
             commands::compare_window::compare_window_close,
             commands::compare_window::window_claim_dataset,
             commands::compare_window::window_release_dataset,
+            // Tiles in as one dataset and back out — see
+            // commands/octree/tiles.rs and commands/octree/tile_grid.rs.
+            commands::octree::tiles::octree_import_tiles,
+            commands::octree::tiles::octree_source_tiles,
+            commands::octree::tiles::octree_export_tiles,
+            commands::octree::tile_grid::octree_export_grid,
             // Survey analyses and meshes — see commands/octree/survey.rs
             // and commands/octree/mesh.rs.
             commands::octree::survey::survey_contours,

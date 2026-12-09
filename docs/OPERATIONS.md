@@ -599,9 +599,13 @@ writes · stage `forest` · command line `pointcloudlabeler segment forest` · M
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `octreeDir` | string | *required* | The dataset directory (`<project>/octrees/<name>`). |
+| `blockSize` | number, nullable | `null` | Run in square blocks of this side, metres, each with `margin` around it. Without it the pass runs once over the dataset, or in blocks of a size the data allow when one run would not hold it. |
 | `cut` | number | `0.25` | Points lower than this above the ground stay out of the graph, metres (default 0.25). |
 | `dtmCell` | number | `0.5` | Ground model cell, metres (default 0.5). |
 | `edgeBuffer` | number | `2.0` | Flag trees standing this close to the data's edge, metres (default 2). |
+| `margin` | number, nullable | `null` | The margin around each block or around the region, metres (default 10): at least the widest crown. |
+| `region` | JSON, nullable | `null` | Only these rectangles [xmin, ymin, xmax, ymax] (world coordinates), as `tiles`. |
+| `tiles` | JSON | `[]` | Only these source tiles (numbers or file names, of a dataset imported from tiles): their trees are grown again with the points around as margin, the rest of the dataset as it is. |
 | `understory` | number | `2.0` | Flag trees lower than this as understory, metres (default 2). |
 | `useReflectance` | boolean | `true` | Blend a Reflectance column (as some TLS scanners write) into the wood likelihood where present (default true). |
 | `useSavedSeeds` | boolean | `false` | Grow the trees from forest/seeds.json (stems corrected by hand). |
@@ -1224,7 +1228,99 @@ read-only · stage `m3c2` · command line `pointcloudlabeler change m3c2` · MCP
 | `voxelSize` | number | `0.1` | Voxel size, metres. |
 | `withPoints` | boolean | `false` | Return the per-core-point arrays in the result (large). |
 
+## dataset
+
+### `dataset.importTiles`
+
+Import LAS/LAZ tiles (files or a folder) as one dataset: one grid, a point's tile and its place in the file kept, the copies in overlapping buffers kept once. One file makes a dataset of that one tile.
+
+writes · stage `import` · command line `pointcloudlabeler dataset import-tiles` · MCP tool `dataset_import_tiles`.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `srcPaths` | JSON | *required* | The tiles: LAS/LAZ files, or folders of them (their LAS/LAZ files, not recursive). Numbered 1…N by file name; one file makes a dataset of that one tile. |
+| `extraNames` | JSON | `[]` | Columns to carry into the dataset, as `dataset.import` takes them; every tile must have each. |
+| `gridOrigin` | JSON, nullable | `null` | With "core" and `tileSize`: the grid's origin [x, y] (default 0, 0). |
+| `ifExists` | string, nullable | `null` | When the dataset directory is already taken: "refuse" (the default — nothing is written, and the error says so), "keep" (keep both: the new dataset goes to `<dir>_2`, `<dir>_3`, …) or "replace" (the dataset there is rebuilt, and its edits, review marks, species and branches are lost). |
+| `includeDeadwood` | boolean | `false` | Add the two deadwood columns even when no source dimension fills them. |
+| `layingDeadwoodExtraName` | string, nullable | `null` | LAS Extra Bytes dimension to read as the lying-deadwood id. |
+| `maxDepth` | integer | `14` | Octree depth limit (default 14). |
+| `name` | string, nullable | `null` | Dataset name. Defaults to the folder of the tiles (or the file's name for one tile). |
+| `outDir` | string, nullable | `null` | Where the dataset directory goes. Defaults to `<projectFolder>/octrees/<safe name>`. |
+| `overlap` | string | `dedupe` | Where tiles overlap (a buffer around each): "dedupe" (default) keeps one copy of a point two tiles both have and writes the other back from it on export; "keep" keeps every copy; "core" keeps each tile's own square only (for buffers that are not copies), and the export labels the buffer from the nearest point. One of: `dedupe`, `keep`, `core`. |
+| `projectFolder` | string, nullable | `null` | The project folder, when `outDir` is not given. Defaults to the open project. |
+| `rootSpacing` | number | `0.0` | Root node spacing in metres; 0 (the default) lets the converter choose. |
+| `scannerType` | string | `other` | "tls", "mls", "als", "uls" or "other" (default "other"). |
+| `semanticExtraName` | string, nullable | `null` | LAS Extra Bytes dimension to read as the stem/branch label. |
+| `standingDeadwoodExtraName` | string, nullable | `null` | LAS Extra Bytes dimension to read as the standing-deadwood id. |
+| `tileSize` | number, nullable | `null` | With "core": the grid the tiles were cut on (side, metres). Without it the borders are the middles of the overlapping buffers. |
+| `treeIdExtraName` | string, nullable | `null` | LAS Extra Bytes dimension to read as the tree id (every tile has it). |
+| `treeIdsPerTile` | boolean | `false` | Tiles segmented each on their own: make their tree ids distinct (each tile's above the ones before it) and join a tree a seam cut in two where the buffers show both ids on one spot (treemap.json). |
+
+### `dataset.tiles`
+
+The source tiles a dataset was imported from (source_tiles.json), or null.
+
+read-only · command line `pointcloudlabeler dataset tiles` · MCP tool `dataset_tiles`.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `octreeDir` | string | *required* | The dataset directory. |
+
 ## export
+
+### `export.tiles`
+
+Write a dataset imported from tiles back out as those tiles — all, or the ones named — each under its own name, in its own point order, every field as it was, with tree_id and semantic_class.
+
+read-only · stage `export` · command line `pointcloudlabeler export tiles` · MCP tool `export_tiles`.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `octreeDir` | string | *required* | The dataset directory (imported from tiles). |
+| `outDir` | string | *required* | The folder the tiles are written into, under their own names. Not the source files' folder. |
+| `classification` | boolean, nullable | `null` | Write the dataset's classification into the record (default true). |
+| `format` | string, nullable | `null` | "same" (default: each tile as its source was), "las" or "laz". |
+| `keepDeleted` | boolean, nullable | `null` | Keep the points deleted in the editor (default false: left out). |
+| `overwrite` | boolean, nullable | `null` | Replace files already in the folder (default false). |
+| `semantic` | boolean, nullable | `null` | Write `semantic_class` beside `tree_id` (default true). |
+| `sourceDir` | string, nullable | `null` | Where the source files are now, when they moved since the import (found there by name). |
+| `tiles` | JSON | `[]` | The tiles to write, by number (1…N) or file name (with or without the extension); all when empty. |
+
+### `export.grid`
+
+Write a dataset out as tiles on a grid: square cells of a given size, an optional buffer, one file a cell with points, each exported with the options of export.las.
+
+read-only · stage `export` · command line `pointcloudlabeler export grid` · MCP tool `export_grid`.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `octreeDir` | string | *required* | The dataset directory. |
+| `outDir` | string | *required* | The folder the tiles are written into. |
+| `tileSize` | number | *required* | The side of a cell, metres. |
+| `buffer` | number, nullable | `null` | How far past its square each file reaches, metres (default 0): points there are in both files. |
+| `cellSize` | number, nullable | `null` | DTM cell size for `normalize`, metres (default 0.5). |
+| `decimals` | integer, nullable | `null` | Decimal places for X/Y/Z. None keeps the dataset's own grid. |
+| `delimiter` | string, nullable | `null` | A text export (`.txt`, `.xyz`, `.csv`, `.asc`, `.pts`): "space" (the default), "tab", "comma" or "semicolon". |
+| `extrasToExport` | JSON, nullable | `null` | Numeric extra columns (by name) to write as Extra Bytes. |
+| `filter` | JSON, nullable | — | Export only the points this filter keeps — the Subset filter's shape. |
+| `format` | string, nullable | `null` | File type by extension: las, laz (default), txt, xyz, csv, ply or e57. |
+| `geoid` | string, nullable | `null` | Convert Z to orthometric height with this geoid grid file name. |
+| `header` | boolean, nullable | `null` | A text export: whether the first line names the columns (default true). |
+| `includeLayingDeadwood` | boolean, nullable | `null` |  |
+| `includeSemantic` | boolean, nullable | `null` |  |
+| `includeStandingDeadwood` | boolean, nullable | `null` |  |
+| `includeTreeId` | boolean, nullable | `null` |  |
+| `keepClassification` | boolean, nullable | `null` |  |
+| `keepIntensity` | boolean, nullable | `null` |  |
+| `las14` | boolean, nullable | `null` | LAS 1.4 / point format 6 instead of LAS 1.2 / format 0 (classes above 31, the coordinate system as WKT). |
+| `namePattern` | string, nullable | `null` | File names: {name}, {x}, {y} (lower-left corner, metres), {col}, {row}; default "{name}_{x}_{y}". |
+| `normalize` | boolean, nullable | `null` | Write Z as height above ground (point Z minus the DTM) with a zero Z offset. |
+| `origin` | JSON, nullable | `null` | The grid's origin [x, y]; default the multiple of the size at or below the data. |
+| `overwrite` | boolean, nullable | `null` | Replace files already in the folder (default false). |
+| `plyAscii` | boolean, nullable | `null` | A `.ply` export as ascii rather than binary little-endian (default false). |
+| `standardFields` | boolean, nullable | `null` | The standard fields carried as columns (GPS time, colour, scan angle, …) back into the record (default true). |
+| `targetCrs` | string, nullable | `null` | Reproject into this CRS ("epsg:3067" or a proj string). |
 
 ### `export.csv`
 

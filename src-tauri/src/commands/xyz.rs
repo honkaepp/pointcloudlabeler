@@ -376,6 +376,9 @@ pub fn run_xyz_export(
     // per value in the write loop.
     let mut imin = f64::INFINITY; let mut imax = f64::NEG_INFINITY;
     let mut cmax = f64::NEG_INFINITY;
+    // The most decimals X, Y or Z has anywhere: the grid the LAS needs
+    // to hold every coordinate exactly.
+    let mut decimals = 0usize;
     let mut line = String::new();
     loop {
         line.clear();
@@ -388,6 +391,12 @@ pub fn run_xyz_export(
         let Some(x) = parse_f64(cells.get(m.x as usize)) else { continue; };
         let Some(y) = parse_f64(cells.get(m.y as usize)) else { continue; };
         let Some(z) = parse_f64(cells.get(m.z as usize)) else { continue; };
+        for c in [m.x, m.y, m.z] {
+            let t = cells.get(c as usize).map(|s| s.trim()).unwrap_or("");
+            if let Some(dot) = t.find('.') {
+                if !t.contains(['e', 'E']) { decimals = decimals.max(t.len() - dot - 1); }
+            }
+        }
         xmin = xmin.min(x); xmax = xmax.max(x);
         ymin = ymin.min(y); ymax = ymax.max(y);
         zmin = zmin.min(z); zmax = zmax.max(z);
@@ -412,6 +421,12 @@ pub fn run_xyz_export(
     let oy = ((ymin + ymax) * 0.5).round();
     let oz = ((zmin + zmax) * 0.5).round();
     let total_points = seen;
+    // A millimetre at least, a nanometre at most — and coarser only when
+    // 2^30 steps would not span the cloud (the octree keeps the step
+    // up to there, so the import that follows stays exact as well).
+    let extent = (xmax - xmin).max(ymax - ymin).max(zmax - zmin);
+    let mut step = 10f64.powi(-(decimals.clamp(3, 9) as i32));
+    while extent / step > 0.9 * (1u64 << 30) as f64 { step *= 10.0; }
 
     // -- Pass 2: write LAS / LAZ. --
     // Point format by what the mapping names: colour columns ask for a
@@ -424,9 +439,9 @@ pub fn run_xyz_export(
     let fmt = (if any_time { 1 } else { 0 }) + (if any_color { 2 } else { 0 });
     builder.point_format = Format::new(fmt).map_err(|e| format!("las format: {e}"))?;
     builder.transforms = Vector {
-        x: LasTransform { scale: 0.001, offset: ox },
-        y: LasTransform { scale: 0.001, offset: oy },
-        z: LasTransform { scale: 0.001, offset: oz },
+        x: LasTransform { scale: step, offset: ox },
+        y: LasTransform { scale: step, offset: oy },
+        z: LasTransform { scale: step, offset: oz },
     };
     builder.generating_software = "PointCloudLabeler XYZ export".to_string();
     let header = builder.into_header().map_err(|e| format!("build las header: {e}"))?;
@@ -678,6 +693,40 @@ fn _seek_anchor<R: Seek>(mut r: R) {
 #[cfg(test)]
 mod xyz_tests {
     use super::*;
+
+    /// The LAS written from a text file holds every coordinate exactly:
+    /// its grid is the finest the file's X, Y and Z use anywhere, not a
+    /// fixed millimetre.
+    #[test]
+    fn the_las_grid_is_the_files_own_precision() {
+        let dir = std::env::temp_dir().join(format!("pcl-xyz-grid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("c.xyz");
+        let mut text = String::new();
+        let mut want = Vec::new();
+        for i in 0..100 {
+            let (x, y, z) = (385_000.0 + i as f64 * 0.01 + 0.00004, 6_672_000.0 + i as f64 * 0.00013, 20.5 + i as f64 * 0.0001);
+            text.push_str(&format!("{x:.5} {y:.5} {z:.5}\n"));
+            want.push((x, y, z));
+        }
+        std::fs::write(&src, text).unwrap();
+        let summary = XyzProjectSummary {
+            id: "c".into(), source_path: src.to_string_lossy().into_owned(), name: "c".into(),
+            delimiter: "space".into(), has_header: false, header_names: Vec::new(), column_count: 3,
+            preview: Vec::new(), approx_point_count: 100, file_size: 0,
+            mapping: XyzMapping { x: 0, y: 1, z: 2, ..Default::default() }, updated_at: 0,
+        };
+        let bbox = XyzExportBbox { x_min: None, x_max: None, y_min: None, y_max: None, z_min: None, z_max: None };
+        let out = dir.join("c.las");
+        run_xyz_export(&Progress::silent(), &summary, &bbox, out.to_str().unwrap()).unwrap();
+        let mut r = las::Reader::from_path(&out).unwrap();
+        assert!((r.header().transforms().x.scale - 1e-5).abs() < 1e-15);
+        for (p, w) in r.points().map(|p| p.unwrap()).zip(&want) {
+            assert!((p.x - w.0).abs() < 1e-9 && (p.y - w.1).abs() < 1e-9 && (p.z - w.2).abs() < 1e-9, "{:?} vs {w:?}", (p.x, p.y, p.z));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A cloud saved from Excel as "CSV UTF-8" starts with U+FEFF, and
     /// the first line is where every decision about the file is made.

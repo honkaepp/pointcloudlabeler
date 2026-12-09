@@ -459,14 +459,14 @@ export default function FineRegistrationPanel() {
           title="A new dataset beside the source under the project's octrees directory. The source is never touched." />
         <div className="flex gap-1.5">
           <button className="btn !h-7 mono text-[11px] justify-center flex-1" disabled={!canApply} onClick={() => void apply()}
-            title="Every point through the transform onto a fresh millimetre grid; deleted points gone, tree ids, labels and deadwood overrides baked in, every extra column kept, the CRS carried, species and review copied; the transform and the fit's figures recorded under `registration` in the copy's metadata.">
+            title="Every point through the transform onto a fresh grid a tenth of the source's step; deleted points gone, tree ids, labels and deadwood overrides baked in, every extra column kept, the CRS carried, species and review copied; the transform and the fit's figures recorded under `registration` in the copy's metadata.">
             {busy === 'apply' ? `Writing… ${Math.round(pct * 100)} %` : result ? (!resultFitsPicks ? `Measured ${result.movingName} onto ${result.referenceName} — measure this pair first` : worth ? `Write ${movingName} moved onto ${result.referenceName}` : 'Nothing to move — under half a millimetre') : 'Write the moved copy — measure first'}
           </button>
           <button className="btn !h-7 mono text-[11px] justify-center" disabled={!result || !!busy} onClick={clearAll} title="Drop the measurement.">Clear</button>
         </div>
         {busy === 'apply' && <ProgressBar pct={pct} />}
         <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          The copy is a rewrite: each coordinate lands on a new millimetre grid, which is the only loss. The source stays — removing the copy in Layers undoes the move.
+          The copy is a rewrite: each coordinate lands on a new grid a tenth of the source's step, well inside what the source resolves. The source stays — removing the copy in Layers undoes the move.
         </div>
       </Section>
 

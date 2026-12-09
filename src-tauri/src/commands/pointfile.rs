@@ -492,11 +492,12 @@ impl RowSource for TextSource {
     fn delimiter_name(&self) -> Option<&'static str> { Some(self.delim_name) }
     fn estimated_points(&self) -> u64 { self.approx }
     fn native_step(&self, xyz: [usize; 3]) -> Option<f64> {
-        // Three decimals (a millimetre) at least, six at most: finer than
-        // that is noise in any survey, and the record's i32 would not
-        // reach across a plot.
+        // The most decimals X, Y or Z has anywhere in the file (counted
+        // while the rows are read), three at least and nine at most, so
+        // every coordinate written is one the grid holds exactly. The
+        // caller coarsens it only when the i32 would not reach across.
         let d = xyz.iter().map(|&i| self.decimals.get(i).copied().unwrap_or(0)).max().unwrap_or(0);
-        Some(10f64.powi(-(d.clamp(3, 6) as i32)))
+        Some(10f64.powi(-(d.clamp(3, 9) as i32)))
     }
     fn rows(&mut self, f: &mut dyn FnMut(&[f64]) -> Result<bool, String>) -> Result<u64, String> {
         let mut file = BufReader::with_capacity(1 << 20, File::open(&self.path).map_err(|e| format!("open {}: {e}", self.path))?);
@@ -518,6 +519,15 @@ impl RowSource for TextSource {
             for v in row.iter_mut() { *v = f64::NAN; }
             for (i, cell) in split_cells(t, self.delim).into_iter().enumerate().take(n_cols) {
                 row[i] = parse_f64(Some(&cell)).unwrap_or(f64::NAN);
+                // Every row's decimals, not just the first ones': a file
+                // whose later rows are finer is not rounded to the early.
+                let c = cell.trim();
+                if let Some(dot) = c.find('.') {
+                    if !c.contains(['e', 'E']) {
+                        let d = (c.len() - dot - 1) as u32;
+                        if d > self.decimals[i] { self.decimals[i] = d; }
+                    }
+                }
             }
             n += 1;
             if !f(&row)? { break; }
@@ -712,7 +722,7 @@ impl PlySource {
 impl RowSource for PlySource {
     fn columns(&self) -> &[String] { &self.columns }
     fn estimated_points(&self) -> u64 { self.elements[self.vertex_index].count }
-    fn native_step(&self, _xyz: [usize; 3]) -> Option<f64> { Some(1e-4) }
+    fn native_step(&self, _xyz: [usize; 3]) -> Option<f64> { Some(1e-6) }
     fn rows(&mut self, f: &mut dyn FnMut(&[f64]) -> Result<bool, String>) -> Result<u64, String> {
         let mut r = BufReader::with_capacity(1 << 20, File::open(&self.path).map_err(|e| format!("open {}: {e}", self.path))?);
         r.seek(SeekFrom::Start(self.data_start)).map_err(|e| format!("seek: {e}"))?;
@@ -896,7 +906,7 @@ impl RowSource for E57Source {
     fn columns(&self) -> &[String] { &self.columns }
     fn scan_names(&self) -> Vec<String> { self.scans.clone() }
     fn estimated_points(&self) -> u64 { self.total }
-    fn native_step(&self, _xyz: [usize; 3]) -> Option<f64> { Some(1e-4) }
+    fn native_step(&self, _xyz: [usize; 3]) -> Option<f64> { Some(1e-6) }
     fn rows(&mut self, f: &mut dyn FnMut(&[f64]) -> Result<bool, String>) -> Result<u64, String> {
         use e57::RecordName as R;
         let mut reader = e57::E57Reader::from_file(Path::new(&self.path)).map_err(|e| format!("open {}: {e}", self.path))?;
@@ -1143,9 +1153,13 @@ pub fn stage_to_las_stoppable(
 
     // The grid: the file's own precision, as long as the i32 reaches
     // across the cloud; the offset at the middle, in whole metres.
-    let mut step = src.native_step([ix, iy, iz]).unwrap_or(1e-4);
+    // Binary floats (PLY, E57) have no decimal grid: a micrometre, finer
+    // than an f32 coordinate itself is anywhere a survey puts one. The
+    // octree keeps the step when 2^30 of them span the cloud, so it is
+    // coarsened only past that.
+    let mut step = src.native_step([ix, iy, iz]).unwrap_or(1e-6);
     let extent = (0..3).map(|k| hi[k] - lo[k]).fold(0.0f64, f64::max);
-    while extent / step > 2.0e9 {
+    while extent / step > 0.9 * (1u64 << 30) as f64 {
         step *= 10.0;
     }
     let offset = [((lo[0] + hi[0]) * 0.5).round(), ((lo[1] + hi[1]) * 0.5).round(), ((lo[2] + hi[2]) * 0.5).round()];
@@ -1928,6 +1942,36 @@ mod tests {
             let c = p.color.unwrap();
             assert_eq!(c.red, ColourScale::Byte255.map(want[7]));
             assert_eq!(p.intensity, IntensityScale::Legacy2047.map(want[3]));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file whose first rows have two decimals and later ones five is
+    /// staged on the five-decimal grid: the later rows are not rounded to
+    /// the early ones' precision.
+    #[test]
+    fn later_finer_rows_set_the_grid() {
+        let dir = scratch("finer");
+        let path = dir.join("cloud.txt");
+        let mut text = String::from("X Y Z\n");
+        let mut want = Vec::new();
+        for i in 0..200 {
+            let (x, y, z) = if i < 30 {
+                (500_000.0 + i as f64 * 0.25, 6_800_000.5, 100.25)
+            } else {
+                (500_000.0 + i as f64 * 0.01 + 0.00003, 6_800_000.0 + i as f64 * 0.00007, 100.0 + i as f64 * 0.00011)
+            };
+            if i < 30 { text.push_str(&format!("{x:.2} {y:.2} {z:.2}\n")); } else { text.push_str(&format!("{x:.5} {y:.5} {z:.5}\n")); }
+            want.push((x, y, z));
+        }
+        std::fs::write(&path, text).unwrap();
+        let p = probe(path.to_str().unwrap()).unwrap();
+        let out = dir.join("stage.las");
+        stage_to_las(&|_| {}, path.to_str().unwrap(), PointFileKind::Text, &p.suggested, out.to_str().unwrap()).unwrap();
+        let mut r = las::Reader::from_path(&out).unwrap();
+        assert!((r.header().transforms().x.scale - 1e-5).abs() < 1e-15, "{}", r.header().transforms().x.scale);
+        for (p, w) in r.points().map(|p| p.unwrap()).zip(&want) {
+            assert!((p.x - w.0).abs() < 1e-9 && (p.y - w.1).abs() < 1e-9 && (p.z - w.2).abs() < 1e-9, "{:?} vs {w:?}", (p.x, p.y, p.z));
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

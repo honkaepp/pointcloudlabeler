@@ -202,7 +202,7 @@ When the project already has a dataset under the file's name, the import asks be
 
 ## Several clouds
 
-Open or drop several files, or a folder of tiles, and they are imported one after another: each shows its own dialog, and the next starts when the previous conversion is done. Each becomes a dataset of its own. To work on two of them side by side, see [The second window](help:second-window); to merge or crop them, [Subset / extract](help:subset).`,
+Open or drop several files, or a folder of them, and they are imported one after another: each shows its own dialog, and the next starts when the previous conversion is done. Each becomes a dataset of its own. Several LAS/LAZ files first ask **One cloud from the tiles** or **Each on its own**: tiles of one area can come in as one cloud and go back out as the same files — see [Tiled data](help:workflow-tiles). To work on two of them side by side, see [The second window](help:second-window); to merge or crop them, [Subset / extract](help:subset).`,
   },
 
   // --------------------------------------------------------------- editor
