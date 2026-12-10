@@ -179,6 +179,13 @@ function installShim(rawCtx: BridgeCtx) {
       });
       return picked ?? null;
     },
+    // Several files at once (Ctrl/Shift-click in the dialog); [] when cancelled.
+    openFilesDialog: async (opts?: { filters?: { name: string; extensions: string[] }[] }) => {
+      const picked = await ctx.invoke<PickedFile[]>('dialog_pick_files', {
+        filters: opts?.filters ?? [{ name: 'Point Cloud', extensions: ['txt', 'xyz', 'csv', 'las', 'laz'] }],
+      });
+      return picked ?? [];
+    },
     readFile: async (path: string): Promise<ArrayBuffer> => {
       // file_read returns Response (Vec<u8>) — Tauri's invoke yields an ArrayBuffer.
       const bytes = await ctx.invoke<ArrayBuffer | Uint8Array>('file_read', { path });

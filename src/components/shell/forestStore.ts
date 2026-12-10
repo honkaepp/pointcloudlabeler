@@ -64,8 +64,11 @@ export interface ForestState {
   /** The seed picked (by id), and the seed a merge starts from. */
   selected: number | null;
   mode: SeedMode;
-  /** Draw the stems in the viewport. */
+  /** Draw the stems in the viewport (the Stems box's "show"). */
   visible: boolean;
+  /** The Segment panel's forest section is open: the stems are drawn
+   *  only then, so closing the panel takes them off the view. */
+  panelOpen: boolean;
   /** Seeds changed since they were saved. */
   dirty: boolean;
   suggestions: ForestSuggestion[];
@@ -85,7 +88,7 @@ export interface ForestState {
 }
 
 let state: ForestState = {
-  dir: '', seeds: null, selected: null, mode: 'select', visible: true, dirty: false, suggestions: [], trees: [], review: null, marks: {},
+  dir: '', seeds: null, selected: null, mode: 'select', visible: true, panelOpen: false, dirty: false, suggestions: [], trees: [], review: null, marks: {},
   ties: [], tieRun: 0, tieMarks: {}, tieReview: null,
 };
 const listeners = new Set<() => void>();
@@ -359,14 +362,19 @@ export function seedGeometry(seeds: readonly ForestSeed[], selected: number | nu
     const color = s.id === selected ? '#ff47bc'
       : sel && s.tree === sel.tree ? '#f9a8d4'
       : s.source === 'user' || s.source === 'manual' ? '#38bdf8' : s.source === 'flow' ? '#f59e0b' : '#4ade80';
-    const h = s.top + 0.3;
-    segments.push({ a: [s.x, s.y, s.z], b: [s.x + s.lean[0] * h, s.y + s.lean[1] * h, s.z + h], color });
-    // the stem review (`exact`): the circle itself, the diameter read off
-    // it, and a cross on its centre; otherwise a ring round the stem
-    const r = exact ? s.r : Math.max(s.r, 0.1) + 0.05;
-    const n = exact ? 48 : 16;
     const lh = BH;
     const [cx, cy] = axisAt(s, lh);
+    // The picked tree's stems: the axis up to the top of what each
+    // claims. Every other stem: a short pin from the ground to breast
+    // height — a line through every crown to its top hid the cloud.
+    const inPicked = sel !== null && s.tree === sel.tree;
+    const h = inPicked || exact ? s.top + 0.3 : lh;
+    segments.push({ a: [s.x, s.y, s.z], b: [s.x + s.lean[0] * h, s.y + s.lean[1] * h, s.z + h], color });
+    // The ring at breast height is the stem's own circle, so its size is
+    // the diameter (a stem without one gets a small ring). The stem
+    // review (`exact`) adds a cross on the centre.
+    const r = exact ? s.r : s.r > 0 ? s.r : 0.06;
+    const n = exact ? 48 : 16;
     if (r > 0) {
       for (let k = 0; k < n; k++) {
         const t0 = (k / n) * Math.PI * 2, t1 = ((k + 1) / n) * Math.PI * 2;

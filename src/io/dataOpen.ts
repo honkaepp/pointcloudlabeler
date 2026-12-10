@@ -168,6 +168,7 @@ interface PickedFile { name: string; size: number; path: string }
 
 interface DataDesktop {
   openFileDialog?: (opts?: { filters?: Array<{ name: string; extensions: string[] }> }) => Promise<PickedFile | null>;
+  openFilesDialog?: (opts?: { filters?: Array<{ name: string; extensions: string[] }> }) => Promise<PickedFile[]>;
   browseForFolder?: (title?: string) => Promise<string | null>;
   dataClassify?: (path: string) => Promise<unknown>;
 }
@@ -180,6 +181,21 @@ function desktop(): DataDesktop | undefined {
  *  then the door. */
 export async function pickData(mode: 'file' | 'folder'): Promise<void> {
   const d = desktop();
+  // Several files at once — tiles of one area, scans of a series — go
+  // through the door together, which asks whether tiles are one cloud.
+  if (mode === 'file' && d?.openFilesDialog) {
+    const files = await d.openFilesDialog({ filters: OPEN_DATA_FILTERS });
+    if (files.length === 0) return;
+    const entries = await Promise.all(files.map(async (f): Promise<DataEntry> => {
+      try {
+        const v = await d.dataClassify?.(f.path);
+        if (v && typeof v === 'object') return v as DataEntry;
+      } catch { /* an older backend: by the name */ }
+      return entryFromPicked(f);
+    }));
+    requestOpenData(entries);
+    return;
+  }
   let path: string | null = null;
   let picked: PickedFile | null = null;
   if (mode === 'file') {

@@ -33,7 +33,7 @@ source.
 
 ## Status
 
-Version 0.1.7 is the current release: a Windows installer and Linux
+Version 0.1.8 is the current release: a Windows installer and Linux
 packages on the [Releases](https://github.com/honkaepp/pointcloudlabeler/releases)
 page, built from this repository. Development continues here. A scientific
 article describing PointCloudLabeler is in preparation; a preprint is

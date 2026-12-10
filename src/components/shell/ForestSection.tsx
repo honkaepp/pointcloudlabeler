@@ -49,6 +49,11 @@ export default function ForestSection({ canRun }: { canRun: boolean }) {
     return () => { cancelled = true; unsub?.(); };
   }, [busy]);
   useEffect(() => { setResult(null); setError(null); if (octree?.dir) void loadForest(octree.dir); }, [octree?.dir]);
+  // The stems are drawn while this section is open, and leave with it.
+  useEffect(() => {
+    setForestState({ panelOpen: true });
+    return () => setForestState({ panelOpen: false });
+  }, []);
 
   const run = useCallback(async (overrides?: Partial<ForestParams>) => {
     if (!api) return;
@@ -206,9 +211,12 @@ function SeedEditor({ busy, onRegrow }: { busy: boolean; onRegrow: () => void })
         </label>
       </div>
       <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
-        {seeds.length.toLocaleString()} stems → {trees.toLocaleString()} trees · {fitted.toLocaleString()} fitted (green),{' '}
-        {(seeds.length - fitted - yours).toLocaleString()} from the flow (amber){yours > 0 ? `, ${yours} yours (blue)` : ''}
-        {looked > 0 ? ` · ${looked.toLocaleString()} looked at` : ''}
+        {seeds.length.toLocaleString()} stems → {trees.toLocaleString()} trees{looked > 0 ? ` · ${looked.toLocaleString()} looked at` : ''}
+      </div>
+      <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 mono text-[9.5px]" style={{ color: 'var(--text-dim)' }}>
+        <StemKey color="#4ade80" text={`${fitted.toLocaleString()} fitted`} hint="A circle fitted in the slices above the ground: the ring is its diameter." />
+        <StemKey color="#f59e0b" text={`${(seeds.length - fitted - yours).toLocaleString()} from the flow`} hint="Found from the flow of the branches only: position and diameter less certain." />
+        {yours > 0 && <StemKey color="#38bdf8" text={`${yours} yours`} hint="Added or measured by hand." />}
       </div>
       {f.review !== null ? <StemReview /> : f.tieReview !== null ? <BranchReview /> : (
         <div className="flex flex-col gap-1">
@@ -286,5 +294,15 @@ function SeedEditor({ busy, onRegrow }: { busy: boolean; onRegrow: () => void })
           onClick={onRegrow} title="Save the stems and grow every tree from them again (the graph is kept: seconds)">Re-grow trees</button>
       </div>
     </div>
+  );
+}
+
+/** One colour of the stems in the view, what it means and how many. */
+function StemKey({ color, text, hint }: { color: string; text: string; hint: string }) {
+  return (
+    <span className="flex items-center gap-1" title={hint}>
+      <span style={{ width: 8, height: 8, borderRadius: 999, border: `1.5px solid ${color}`, display: 'inline-block' }} />
+      {text}
+    </span>
   );
 }

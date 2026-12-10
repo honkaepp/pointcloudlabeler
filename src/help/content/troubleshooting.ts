@@ -117,14 +117,14 @@ Hundreds of millions of points are fine: the octree loads only what the view nee
 
 ## The columns came in wrong
 
-- **Text, PLY and E57 files:** check **Position** (which columns are X, Y and Z) and **Fields** (intensity, classification, tree id, semantic label and the others) in the import dialog. Names in a header line are matched automatically; a text file without a header has numbered columns, which you map by hand. The **First rows** preview shows what each column holds.
-- **Tree ids and labels already in a LAS or LAZ file:** under **Pre-segmented columns**, tick **This file already carries tree_id / semantic / deadwood in extra columns** and pick the columns. In a text file, map them under **Fields**.
+- **Text, PLY and E57 files:** check **Position** (which columns are X, Y and Z) and **Fields** (intensity, classification, tree id, semantic label and the others — **Change…**) in the import dialog. Names in a header line are matched automatically; a text file without a header has numbered columns, which you map by hand. **Show the first rows** shows what each column holds.
+- **Tree ids and labels already in a LAS or LAZ file:** under **Labels**, tick **Use the labels in the file** and check the columns (**Change…**). In a text file, map them under **Fields**.
 - **A suspicious tree id range.** After the import the status line gives the tree ids found. *looks saturated — check source column type* means the ids stop at 255 or 65 535: the program that wrote the file stored them in too small a number type, and many trees share one id. Export them again from that program with a wider type.
-- **Extra columns missing:** under **Extra columns**, choose **all** to carry every numeric column along.
+- **Extra columns missing:** under **Columns**, **Choose…** and **all** carry every numeric column along.
 
 ## The scanner type
 
-The **Scanner type** asked in the import dialog — **Terrestrial (TLS)**, **Mobile (MLS)**, **UAV (ULS)**, **Aerial (ALS)** or other — tunes the forest pass (mobile scans get their own branch model and the near-tie review). It is set at import and shown in the Layers panel's dataset list; to change it, import the file again and choose **Replace** (see below — what Replace deletes).
+The **Scanner** asked in the import dialog — **TLS**, **MLS**, **ULS**, **ALS** or **Other** — tunes the forest pass (mobile scans get their own branch model and the near-tie review). It is set at import and shown in the Layers panel's dataset list; to change it, import the file again and choose **Replace** (see below — what Replace deletes).
 
 ## An E57 with several scans
 

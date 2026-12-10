@@ -1895,10 +1895,16 @@ pub async fn octree_import_tiles(
     .map_err(|e| format!("join error: {e}"))?
 }
 
-/// The dataset's source tiles, or null.
+/// The dataset's source tiles, or null. Async, off the main thread: a
+/// synchronous command waits behind whatever the window's thread is
+/// doing — streaming the view — and the export dialog's choice of
+/// "back to the source tiles" came seconds after the dialog.
+#[cfg(feature = "gui")]
 #[cfg_attr(feature = "gui", tauri::command)]
-pub fn octree_source_tiles(octree_dir: String) -> Result<Option<SourceTiles>, String> {
-    read_manifest(&crate::fsgrant::os_path(&octree_dir))
+pub async fn octree_source_tiles(octree_dir: String) -> Result<Option<SourceTiles>, String> {
+    crate::rt::spawn_blocking(move || read_manifest(&crate::fsgrant::os_path(&octree_dir)))
+        .await
+        .map_err(|e| format!("join error: {e}"))?
 }
 
 /// The dataset back out as its source tiles, into a folder the user chose.

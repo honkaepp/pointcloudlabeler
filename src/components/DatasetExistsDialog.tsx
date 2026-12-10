@@ -32,7 +32,7 @@ export default function DatasetExistsDialog({ fileName, datasetName, onChoose }:
     <div className="absolute inset-0 z-[70] flex items-center justify-center pointer-events-auto"
       style={{ background: 'rgba(6,10,8,0.62)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}
       role="dialog" aria-modal="true" aria-label="A dataset with this name exists">
-      <div className="panel rounded-xl overflow-hidden" style={{ width: 520, maxWidth: '94vw' }}>
+      <div className="panel rounded-xl overflow-hidden" style={{ width: 520, maxWidth: '94vw', background: 'var(--panel-solid)' }}>
         <div className="px-5 py-4" style={{ borderBottom: '1px solid var(--line)', background: 'var(--wash-1)' }}>
           <div className="text-[14px] font-semibold" style={{ color: 'var(--text)' }}>{text.title}</div>
         </div>

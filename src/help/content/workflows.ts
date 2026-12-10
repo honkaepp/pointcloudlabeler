@@ -14,7 +14,7 @@ export const TOPICS: HelpTopic[] = [
     related: ['ground', 'segment', 'qc', 'review', 'selection', 'saving', 'workflow-measure-trees', 'workflow-qsm-biomass'],
     body: `From a freshly imported plot to trees you can trust: the ground classified, every tree given its own **tree id** (on a terrestrial or mobile scan also its stem, branches and leaves labelled), the doubtful trees checked one by one, and the result saved. Plan an hour or two for a plot of a few hundred trees; most of it goes into the review.
 
-You need a project with the plot imported — see [Opening data](help:opening-data). Choose the right **Scanner type** in the import dialog: the forest pass tunes itself to a mobile or handheld scan (**Mobile (MLS)**).
+You need a project with the plot imported — see [Opening data](help:opening-data). Choose the right **Scanner** in the import dialog: the forest pass tunes itself to a mobile or handheld scan (**MLS**).
 
 > A segmentation run writes straight to the dataset. It asks first, replaces every tree id, cannot be undone with [[edit.undo]], and drops hand edits made to the tree ids before it. So: segment first, correct by hand afterwards, and save often with [[file.save]].
 
@@ -393,8 +393,8 @@ Each tree stands for its weight divided by the plot area in hectares — its exp
 
 ## Import the tiles as one cloud
 
-1. Open several LAS/LAZ files, or a folder of them ([Opening data](help:opening-data)). PointCloudLabeler asks: **One cloud from the tiles** or **Each on its own**.
-2. Choose **One cloud from the tiles**. The import dialog shows how many tiles become one cloud; the columns are read from the first file, and every tile must have each column you pick (their order in the files may differ).
+1. Open several LAS/LAZ files — Ctrl- or Shift-click them in the **File…** dialog, or drop them on the window — or a folder of them ([Opening data](help:opening-data)). PointCloudLabeler asks: **One cloud from the tiles** or **Each on its own**.
+2. Choose **One cloud from the tiles**. The import dialog, **Import N tiles as one cloud**, has a **Tiles** section; the columns are read from the first file, and every tile must have each column you pick (their order in the files may differ).
 3. **Overlapping buffers**:
 
 | Choice | Use it when |
@@ -406,7 +406,7 @@ Each tree stands for its weight divided by the plot area in hectares — its exp
 4. Tick **Each tile was segmented on its own** when the tiles already carry tree ids from another program that numbered each tile from 1: the ids are made distinct, and trees cut at a seam are joined (as merges you can see and undo in [Tree review](help:review)).
 5. Press **Import**. One dataset is made, on the grid of the first file.
 
-A single LAS/LAZ can be imported the same way: tick **Keep as a tile — export it back as this same file**.
+A single LAS/LAZ can be imported the same way: tick **Keep as a tile** under **More options**.
 
 Each point remembers its tile and its place in its file (12 bytes a point), as the columns \`source_tile\` and \`source_index\`. Colour by \`source_tile\` in [Display](help:display) to see the tile borders.
 
@@ -419,7 +419,7 @@ Each point remembers its tile and its place in its file (12 bytes a point), as t
 
 ## Write the tiles back
 
-**File → Export…** shows **Source tiles** for a dataset imported from tiles. Tick the tiles to write (**all** / **none**), the format (**as each source**, LAS or LAZ) and **classification**, and press **Export … tiles…**, which asks for a folder.
+For a dataset imported from tiles, **File → Export…** asks what to export: **One file**, or **Back to the N source tiles**. Choose the latter, tick the tiles to write (**all** / **none**), the **Format** (**As each source**, LAS or LAZ) and whether to write **The dataset’s classification**, and press **Export … tiles…**, which asks for a folder.
 
 - Each file is written under its own name: the same points in the same order, every field as it was, with \`tree_id\` and \`semantic_class\` added as Extra Bytes. A file that already has those columns gets the values in its own columns.
 - Points deleted in the editor are left out. A buffer copy left out at the import gets what its twin got.
@@ -428,7 +428,7 @@ Each point remembers its tile and its place in its file (12 bytes a point), as t
 
 ## Cut any dataset into tiles
 
-The **Export cloud** dialog's **Tiles → Split into tiles on a grid** writes one file for every grid cell with points: give the **size**, a **buffer** (points that far past a square go into that file too), an **origin** (empty: a multiple of the size) and the **names** pattern — \`{name}\`, \`{x}\` \`{y}\` (lower-left corner, metres), \`{col}\` \`{row}\`. Every other option of the dialog applies to each file. This works for any dataset, not only one imported from tiles.
+The **Export cloud** dialog's **More options → Tiles → Split into tiles on a grid** writes one file for every grid cell with points: give the **size**, a **buffer** (points that far past a square go into that file too), an **origin** (empty: a multiple of the size) and the **names** pattern — \`{name}\`, \`{x}\` \`{y}\` (lower-left corner, metres), \`{col}\` \`{row}\`. Every other option of the dialog applies to each file. This works for any dataset, not only one imported from tiles.
 
 From the command line or a script these are \`dataset.importTiles\`, \`export.tiles\` and \`export.grid\` ([Command line](help:command-line)).`,
   },
@@ -445,14 +445,15 @@ From the command line or a script these are \`dataset.importTiles\`, \`export.ti
 
 The cloud with every edit — tree ids, stem / branch / leaf labels, classes, deadwood and any extra columns — leaves through one dialog, **Export cloud**. Open it from **File → Export…** or **Export cloud** in [History](help:history). It saves your edits first.
 
-1. **Format**: **LAS**, **LAZ** (compressed), **TXT** (text columns), **PLY** (binary or ascii) or **E57**.
-2. For LAS and LAZ, the version: **LAS 1.2** (*widest compatibility*) or **LAS 1.4** (*full classification*).
-3. **Attributes**: tick what to write — **tree_id**, **semantic**, **classification**, **intensity**, the deadwood columns, **standard fields** (GPS time, colour, scan angle and the other fields of the record), and the **Numeric extras** one by one.
-4. **Coordinate precision**: **Native** (lossless) or rounded to **1 mm**, **1 cm** or **10 cm**.
-5. **Vertical**: tick **Normalise Z to height above ground** for a cloud whose Z is the height above the terrain model (**DTM cell** sets its grid). **Height reference** converts ellipsoidal heights with a geoid.
-6. **Output coordinate system**: **Same as source**, or pick a system by EPSG code or name, or a proj4 string, to reproject. Normalising and reprojecting cannot be combined. The source is the dataset's coordinate system, or the project's when the dataset records none; a LAS or LAZ states it either way.
-7. **View filters**: tick **Apply current view filters** to export only what the Filters panel shows; the dialog lists what will apply.
-8. Press **Choose file & export**.
+1. **Format**: **LAS**, **LAZ** (compressed), **Text**, **PLY** or **E57**. For LAS and LAZ, the **Version**: **1.2** for older tools, **1.4** for every class code. A cloud LAS 1.2 cannot hold is written as 1.4 and the export says so. Text asks for the **Delimiter** and a **header line**; PLY can be **ascii**.
+2. **Columns**: the line says what goes in — X Y Z and the returns always, then tree ids, stem / branch / leaf, classification, intensity, the deadwood ids, the standard fields (GPS time, colour, scan angle and the other fields of the record) and every extra column. **Choose…** unticks any of them.
+3. **Points**: when the Filters panel has a filter on, tick **Only what the view filters show** to export just that; the dialog lists what applies.
+4. **More options**, closed until you need them:
+   - **Precision**: **Native** (exact) or rounded to **1 mm**, **1 cm** or **10 cm**.
+   - **Heights**: **Height above ground instead of elevation** (**DTM cell** sets the terrain grid), or a geoid conversion of ellipsoidal heights.
+   - **System**: **Same as source**, or a coordinate system by EPSG code or name, or a proj4 string, to reproject. Height above ground and reprojecting cannot be combined. The source is the dataset's coordinate system, or the project's when the dataset records none; a LAS or LAZ states it either way.
+   - **Tiles**: **Split into tiles on a grid** (see below).
+5. Press **Export…** and choose where to save.
 
 | Choice | What you get |
 |---|---|
@@ -501,7 +502,7 @@ The tree id and the semantic label travel as Extra Bytes columns named \`tree_id
 
 ## Tiles
 
-The dialog's **Tiles → Split into tiles on a grid** writes one file for every grid cell with points, with a buffer if you want one. A dataset imported from tiles also shows **Source tiles**, which writes the same files back with the tree ids. See [Tiled data](help:workflow-tiles).
+The dialog's **More options → Tiles → Split into tiles on a grid** writes one file for every grid cell with points, with a buffer if you want one. A dataset imported from tiles can also go **Back to the source tiles**: the same files, written again with the tree ids. See [Tiled data](help:workflow-tiles).
 
 > A file you send on contains whatever the export put in it — the coordinates, the tree ids, any extra columns. Untick what the recipient should not get.`,
   },

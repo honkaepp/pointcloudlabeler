@@ -99,6 +99,33 @@ pub async fn dialog_pick_file(
     }))
 }
 
+/// Native file picker that takes several files at once (Ctrl/Shift-click)
+/// — tiles of one area, a series of scans. Grants each file picked;
+/// an empty list when the dialog was cancelled.
+#[cfg(feature = "gui")]
+#[cfg_attr(feature = "gui", tauri::command)]
+pub async fn dialog_pick_files(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    filters: Option<Vec<DialogFilter>>,
+) -> AppResult<Vec<PickedFile>> {
+    let builder = apply_filters(app.dialog().file(), &filters.unwrap_or_default());
+    let Some(picked) = builder.blocking_pick_files() else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::with_capacity(picked.len());
+    for f in picked {
+        let path = f
+            .into_path()
+            .map_err(|e| AppError::msg(format!("dialog returned an unusable path: {e}")))?;
+        state.grants.grant_file(&path);
+        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+        let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        out.push(PickedFile { name, size, path: path.to_string_lossy().into_owned() });
+    }
+    Ok(out)
+}
+
 /// Native folder picker. Grants the folder and everything under it —
 /// picking a scan directory is consent to read the scans in it.
 #[cfg(feature = "gui")]

@@ -60,7 +60,7 @@ A demo dataset is on Zenodo: [doi.org/10.5281/zenodo.22810788](https://doi.org/1
 ## Step by step
 
 1. **Open the cloud.** On the welcome screen press **File…** under **Open data**, or drop the file anywhere on the window. With no project open, the **New project** dialog comes up, named after the file and placed where your last project was. Check the **Location** and press **Create project**. See [Projects](help:projects).
-2. **Answer the import dialog.** Set the **Scanner type**: **Terrestrial (TLS)** for a scan from a tripod, **Mobile (MLS)** for a mobile or handheld one. If a LAS or LAZ file already carries tree ids, tick **Pre-segmented columns** and check which column holds them — a column with a familiar name (\`tree_id\`, \`instance\`…) is ticked and picked for you; in a text file, pick it as **tree_id** under **Fields**. Press **Import**. See [Opening data](help:opening-data).
+2. **Answer the import dialog.** Set the **Scanner**: **TLS** for a scan from a tripod, **MLS** for a mobile or handheld one. If the file already carries tree ids, **Labels** says which column holds them — a column with a familiar name (\`tree_id\`, \`instance\`…) is found for you; in a text file it is under **Fields**. Press **Import**. See [Opening data](help:opening-data).
 3. **Wait for the conversion.** The cloud is converted once into the project — a few minutes for a typical plot — and opens in the editor. The first time a cloud opens, a short tour of the editor starts; you can stop it at any time, and **Help → Take the Tour** runs it again.
 4. **Look around.** Left-drag rotates, right-drag pans, the wheel zooms, [[view.top]] looks straight down. In the **Display** panel try a **Look** such as *Canopy height* or *Tree review*. See [Moving around the cloud](help:navigation) and [Display](help:display).
 5. **Classify the ground.** Open **Terrain** in the EDIT group, choose **PMF** for fairly flat ground or **CSF** for hilly ground, and press **Classify ground**. Press **Compute DTM · DSM · CHM** there too if you want the terrain rasters. Every height later is measured from this ground. See [Terrain](help:ground).
@@ -166,26 +166,20 @@ One kind of thing is opened at a time: a project, or an archive, or clouds, or a
 
 ## The import dialog
 
-**Import cloud** names the file, its type and how many columns it has. What it asks depends on the kind of file.
+**Import cloud** names the file, its format, how many points it has and its size. Most files need two answers — the scanner, and whether to use labels already in the file — and the rest starts at a sensible choice, one click away.
 
-**Every file**
-
-- **Scanner type** — **Terrestrial (TLS)**, **Mobile (MLS)**, **UAV (ULS)**, **Aerial (ALS)** or **Other** (the default, unless the file says). It is stored with the dataset. Choose **Mobile (MLS)** for a mobile or handheld scan: the forest pass in [Auto-segment](help:segment) tunes itself to it.
-- **Deadwood labelling** — **Create standing & laying deadwood columns**, on by default. It adds two id columns (8 bytes a point) for labelling dead trees and logs; turn it off on a big cloud you will not label deadwood on. They can be added later in **Auto-segment**.
-
-**LAS and LAZ**
-
-- X, Y, Z, intensity, classification, return number and number of returns are read from the point record itself.
-- **Pre-segmented columns** — tick **This file already carries tree_id / semantic / deadwood in extra columns** and pick which column holds each. A column whose name matches (\`tree_id\`, \`instance\`, \`semantic\`, \`classification\`, \`standing_deadwood\`…) is ticked and picked for you; check the picks, and leave *— none —* for what the file lacks.
-- **Extra columns** — the file's Extra Bytes (species, amplitude, reflectance, pulse width…) and the standard LAS fields the base record does not keep: GPS time, colour, near-infrared, \`point_source_id\` (the scan position or flight line), scan angle, user data and the flags. All but the flags and the scan angle start ticked; **all** and **none** tick or clear them all. Each costs 4 bytes a point (GPS time 8). Every column carried can be coloured by, filtered on and written back on export.
+- **Scanner** — **TLS**, **MLS**, **ULS**, **ALS** or **Other** (the default, unless the file says). It is stored with the dataset. Choose **MLS** for a mobile or handheld scan: the forest pass in [Auto-segment](help:segment) tunes itself to it.
+- **Labels** (LAS and LAZ) — when the file carries tree ids, stem / branch / leaf labels or deadwood ids in its own columns, **Use the labels in the file** is ticked and the columns found by name are listed (\`tree_id\`, \`instance\`, \`semantic\`, \`classification\`, \`standing_deadwood\`…). **Change…** picks other columns, or *— none —* for what the file lacks. Untick it to import the cloud unsegmented.
+- **Columns** — how many of the file's other columns come along, and the first of them. **Choose…** shows them all, with **all** and **none**: the Extra Bytes (species, amplitude, reflectance, pulse width…) and the standard LAS fields the base record does not keep — GPS time, colour, near-infrared, \`point_source_id\` (the scan position or flight line), scan angle, user data and the flags. All but the flags and the scan angle start ticked. X, Y, Z, intensity, classification and the returns always come along. Every column carried can be coloured by, filtered on and written back on export.
+- **More options** — **Deadwood columns** (on: two id columns, 8 bytes a point, for labelling dead trees; they can be added later in Auto-segment) and, for one LAS or LAZ file, **Keep as a tile** (see [Tiled data](help:workflow-tiles)).
+- **Dataset** — the name the dataset gets: the file's, or the folder's for tiles. Change it here. Beside it, about how much disk the dataset takes.
 - A point format with waveform packets gets a warning: the waveforms are not imported.
 
-**Text, PLY and E57**
+**Text, PLY and E57** ask for two more things:
 
-- **Position** — the **X**, **Y** and **Z** columns; three different ones are required.
-- **Fields** — which column fills intensity, red, green, blue, classification, gps_time, tree_id, semantic, return_number, number_of_returns, point_source_id, scan_angle, user_data, nir, standing_deadwood and laying_deadwood. They are matched by name; leave *— none —* where the file has nothing. A file with no tree_id column imports unsegmented.
-- **Extra columns** — every ticked column is carried exactly, under its own name, to colour by, filter on and export again. A reflectance column belongs here.
-- **First rows** shows the start of the file to check the picks against.
+- **Position** — the **X**, **Y** and **Z** columns; three different ones are required. **Show the first rows** shows the start of the file to check them against.
+- **Fields** — the fields recognised by name (intensity, colour, classification, gps_time, tree_id, semantic, the returns, point_source_id, scan_angle, user_data, nir and the deadwood ids). **Change…** picks other columns. A file with no tree_id column imports unsegmented.
+- **Columns** — the columns no field uses, carried exactly under their own names. A reflectance column belongs here. A column that fills a field can be ticked as well, to keep it exact beside the scaled one.
 - An E57 file is read whole: every scan with its pose applied, in one dataset, the **scan** column numbering the scans. To choose scans or crop first, use [The Data tab](help:data-tab).
 
 Press **Import** to convert, or **Cancel**.
@@ -202,7 +196,7 @@ When the project already has a dataset under the file's name, the import asks be
 
 ## Several clouds
 
-Open or drop several files, or a folder of them, and they are imported one after another: each shows its own dialog, and the next starts when the previous conversion is done. Each becomes a dataset of its own. Several LAS/LAZ files first ask **One cloud from the tiles** or **Each on its own**: tiles of one area can come in as one cloud and go back out as the same files — see [Tiled data](help:workflow-tiles). To work on two of them side by side, see [The second window](help:second-window); to merge or crop them, [Subset / extract](help:subset).`,
+Pick several files in the file dialog (Ctrl- or Shift-click), drop several, or open a folder of them, and they are imported one after another: each shows its own dialog, and the next starts when the previous conversion is done. Each becomes a dataset of its own. Several LAS/LAZ files first ask **One cloud from the tiles** or **Each on its own**: tiles of one area can come in as one cloud and go back out as the same files — see [Tiled data](help:workflow-tiles). To work on two of them side by side, see [The second window](help:second-window); to merge or crop them, [Subset / extract](help:subset).`,
   },
 
   // --------------------------------------------------------------- editor

@@ -1509,6 +1509,23 @@ fn out_value(p: &las::Point, dims: &[LasExtraDim], src: &OutSrc) -> f64 {
     }
 }
 
+/// The decimals a coordinate grid of step `scale` needs, when the step
+/// is a power of ten (0.001 → 3): a coordinate on that grid printed with
+/// them is the same number, without the binary noise of its last digits
+/// (147.53699999999998 for 147.537).
+fn grid_decimals(scale: f64) -> Option<u32> {
+    if !(scale > 0.0 && scale.is_finite()) { return None; }
+    let d = -scale.log10();
+    let r = d.round();
+    ((d - r).abs() < 1e-9 && (0.0..=12.0).contains(&r)).then_some(r as u32)
+}
+
+/// A coordinate on a grid of `d` decimals: that many, trailing zeros off.
+fn fmt_on_grid(v: f64, d: u32) -> String {
+    let s = format!("{v:.*}", d as usize);
+    if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
+}
+
 /// A value as text: integers as integers, floats as the shortest text
 /// that reads back to the same number — the value as it was.
 fn fmt_value(v: f64, ty: OutType, decimals: Option<u32>) -> String {
@@ -1589,12 +1606,18 @@ fn write_text(
     }
     let mut n = 0u64;
     let mut line = String::new();
+    let tr = reader.header().transforms();
+    let grid = [grid_decimals(tr.x.scale), grid_decimals(tr.y.scale), grid_decimals(tr.z.scale)];
     for p in reader.points() {
         let p = p.map_err(|e| format!("read point: {e}"))?;
         line.clear();
         for (k, c) in cols.iter().enumerate() {
             if k > 0 { line.push_str(&d); }
             let v = out_value(&p, dims, &c.src);
+            let on_grid = match c.src { OutSrc::X => grid[0], OutSrc::Y => grid[1], OutSrc::Z => grid[2], _ => None };
+            if text.decimals.is_none() {
+                if let Some(g) = on_grid { line.push_str(&fmt_on_grid(v, g)); continue; }
+            }
             let dec = if matches!(c.src, OutSrc::X | OutSrc::Y | OutSrc::Z) { text.decimals } else { None };
             line.push_str(&fmt_value(v, c.ty, dec));
         }
@@ -1640,13 +1663,19 @@ fn write_ply(
     let mut n = 0u64;
     let mut buf: Vec<u8> = Vec::with_capacity(cols.len() * 8);
     let mut line = String::new();
+    let tr = reader.header().transforms();
+    let grid = [grid_decimals(tr.x.scale), grid_decimals(tr.y.scale), grid_decimals(tr.z.scale)];
     for p in reader.points() {
         let p = p.map_err(|e| format!("read point: {e}"))?;
         if ascii {
             line.clear();
             for (k, c) in cols.iter().enumerate() {
                 if k > 0 { line.push(' '); }
-                line.push_str(&fmt_value(out_value(&p, dims, &c.src), c.ty, None));
+                let v = out_value(&p, dims, &c.src);
+                match match c.src { OutSrc::X => grid[0], OutSrc::Y => grid[1], OutSrc::Z => grid[2], _ => None } {
+                    Some(g) => line.push_str(&fmt_on_grid(v, g)),
+                    None => line.push_str(&fmt_value(v, c.ty, None)),
+                }
             }
             line.push('\n');
             w.write_all(line.as_bytes()).map_err(|e| format!("write {out_path}: {e}"))?;
@@ -1972,6 +2001,33 @@ mod tests {
         assert!((r.header().transforms().x.scale - 1e-5).abs() < 1e-15, "{}", r.header().transforms().x.scale);
         for (p, w) in r.points().map(|p| p.unwrap()).zip(&want) {
             assert!((p.x - w.0).abs() < 1e-9 && (p.y - w.1).abs() < 1e-9 && (p.z - w.2).abs() < 1e-9, "{:?} vs {w:?}", (p.x, p.y, p.z));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A coordinate on a millimetre grid goes out as text with three
+    /// decimals — the same number, without binary noise in its tail.
+    #[test]
+    fn text_coordinates_have_the_grids_decimals() {
+        assert_eq!(grid_decimals(0.001), Some(3));
+        assert_eq!(grid_decimals(1e-5), Some(5));
+        assert_eq!(grid_decimals(0.0025), None);
+        let dir = scratch("griddec");
+        let path = dir.join("cloud.txt");
+        let rows = write_text_fixture(&path);
+        let p = probe(path.to_str().unwrap()).unwrap();
+        let las = dir.join("stage.las");
+        stage_to_las(&|_| {}, path.to_str().unwrap(), PointFileKind::Text, &p.suggested, las.to_str().unwrap()).unwrap();
+        let out = dir.join("out.txt");
+        write_from_las(&|_| {}, PointFileKind::Text, las.to_str().unwrap(), out.to_str().unwrap(), &[], &TextOptions::default(), false).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        for (line, want) in text.lines().skip(1).zip(&rows) {
+            let cells: Vec<&str> = line.split(' ').collect();
+            for k in 0..3 {
+                let dec = cells[k].split('.').nth(1).map(|d| d.len()).unwrap_or(0);
+                assert!(dec <= 3, "{} has {dec} decimals", cells[k]);
+                assert!((cells[k].parse::<f64>().unwrap() - want[k]).abs() < 1e-9);
+            }
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

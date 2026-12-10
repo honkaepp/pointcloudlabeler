@@ -274,11 +274,11 @@ function TileChoice({ entries, onOne, onEach, onCancel }: { entries: DataEntry[]
   }, [onCancel]);
   return (
     <div className="fixed inset-0 flex items-center justify-center" style={{ zIndex: 95, background: 'rgba(6,10,8,0.62)', backdropFilter: 'blur(6px)' }} role="dialog" aria-label="Tiles">
-      <div className="panel rounded-xl px-5 py-4 flex flex-col gap-3" style={{ width: 480, maxWidth: '94vw' }}>
+      <div className="panel rounded-xl px-5 py-4 flex flex-col gap-3" style={{ width: 480, maxWidth: '94vw', background: 'var(--panel-solid)' }}>
         <div className="text-[14px] font-semibold" style={{ color: 'var(--text)' }}>{tiles.length} LAS/LAZ files</div>
-        <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          Tiles of one area can come in as <b>one cloud</b>: one grid, segmentation and Tree review across the tile borders,
-          and the same files written back by Export → Source tiles. Or import each file as a cloud of its own.
+        <div className="text-[12px]" style={{ color: 'var(--text-dim)', lineHeight: 1.5 }}>
+          Tiles of one area come in as <b style={{ color: 'var(--text)' }}>one cloud</b>: segmentation and Tree review see across the tile borders,
+          and Export → Source tiles writes the same files back. Separate plots or scans: import each on its own.
         </div>
         <div className="mono text-[10px] truncate" style={{ color: 'var(--text-dim)' }} title={entries.map(e => e.name).join('\n')}>
           {entries.slice(0, 5).map(e => e.name).join(', ')}{entries.length > 5 ? `, … (${entries.length - 5} more)` : ''}

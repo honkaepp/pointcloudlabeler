@@ -12,7 +12,8 @@ import type { CrsListEntry, EpsgLookupEntry, GeoidStatus, OctreeCrs, VerticalCrs
 import type { FilterConfig } from './shell/OctreeShellContext';
 import type { CloudExportFormat } from '../io/pointFile';
 import { formatChord } from '../state/keybindings'; // This platform's shortcut
-import SourceTilesExport from './SourceTilesExport';
+import SourceTilesExport, { useSourceTiles } from './SourceTilesExport';
+import { Box, Checkbox, Disclosure, Hint, Link, Row, Segmented, Summary, inputStyle } from './dialogParts';
 
 export interface OctreeExportOptions {
   /** LAS and LAZ are written directly; text, PLY and E57 are transcoded
@@ -304,6 +305,12 @@ export default function OctreeExportDialog({ datasetName, availableExtras = [], 
   const [keepIntensity, setKeepIntensity] = useState(true);
   const [normalize, setNormalize] = useState(false);
   const [cellSize, setCellSize] = useState(0.5);
+  const [showColumns, setShowColumns] = useState(false);
+  // A dataset imported from tiles can go out as one file or as its tiles.
+  const sourceTiles = useSourceTiles(octreeDir);
+  const [what, setWhat] = useState<'file' | 'tiles'>('file');
+  const asTiles = what === 'tiles' && !!sourceTiles && !!octreeDir;
+  const [showMore, setShowMore] = useState(false);
 
   // --- Output coordinate system --------------------------------------
   //
@@ -488,21 +495,61 @@ export default function OctreeExportDialog({ datasetName, availableExtras = [], 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
-      else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
+      else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!asTiles) submit(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [format, precision, includeTreeId, includeSemantic, includeStandingDeadwood, includeLayingDeadwood, keepClassification, keepIntensity, normalize, cellSize, extraOn, applyFilters, filters, canSubmit, resolvedTargetCrs, standardFields, delimiter, header, plyAscii, gridOn, gridSize, gridBuffer, gridOrigin, gridPattern]);
+  }, [format, precision, includeTreeId, includeSemantic, includeStandingDeadwood, includeLayingDeadwood, keepClassification, keepIntensity, normalize, cellSize, extraOn, applyFilters, filters, canSubmit, resolvedTargetCrs, standardFields, delimiter, header, plyAscii, gridOn, gridSize, gridBuffer, gridOrigin, gridPattern, asTiles]);
+
+  // What goes into the file, in one line.
+  const extrasChosen = numericExtras.filter(e => extraOn[e.name]);
+  const contentParts = [
+    includeTreeId && 'tree ids',
+    includeSemantic && 'stem / branch / leaf',
+    keepClassification && 'classification',
+    keepIntensity && 'intensity',
+    ((hasStandingDeadwood && includeStandingDeadwood) || (hasLayingDeadwood && includeLayingDeadwood)) && 'deadwood ids',
+    standardCarried.length > 0 && standardFields && standardCarried.map(e => e.name).join(', '),
+    extrasChosen.length > 0 && extrasChosen.map(e => e.name).join(', '),
+  ].filter(Boolean) as string[];
+  const leftOut = [
+    !includeTreeId && 'tree ids', !includeSemantic && 'stem / branch / leaf',
+    !keepClassification && 'classification', !keepIntensity && 'intensity',
+  ].filter(Boolean) as string[];
+  const contentsText = `X Y Z, returns, ${contentParts.join(', ')}` + (leftOut.length > 0 ? ` · not: ${leftOut.join(', ')}` : '');
+  // What the rarely changed settings are, in one line.
+  const precisionLabel = PRECISION.find(p => p.key === precision)?.label ?? 'Native';
+  const moreSummary = [
+    precision === 'native' ? 'exact coordinates' : `rounded to ${precisionLabel}`,
+    normalize ? 'height above ground' : geoid ? 'orthometric heights' : null,
+    resolvedTargetCrs ? `→ ${resolvedTargetCrs.label}` : null,
+    gridOn ? `tiles of ${gridSize} m` : null,
+  ].filter(Boolean).join(' · ');
+  const problem = crsNormalizeConflict
+    ? 'Height above ground and an output coordinate system cannot both be set.'
+    : geoidNormalizeConflict
+      ? 'Height above ground and a geoid conversion cannot both be set.'
+      : targetCrsPending
+        ? 'Finish choosing the output coordinate system, or set it back to the same as the source.'
+        : gridProblem;
+  const FORMAT_HINT: Record<CloudExportFormat, string> = {
+    las: 'Uncompressed LAS.',
+    laz: 'Compressed LAS — the same content, a fraction of the size.',
+    txt: 'One row per point: x y z, intensity, returns, class, then every column by name, each value exact.',
+    ply: 'One typed vertex property per column: x y z as doubles, every column in its own width.',
+    e57: 'Position, intensity, colour, time and returns as E57 attributes; the other columns under a "pcl" extension.',
+  };
 
   return (
     <div
-      className="absolute inset-0 z-[60] flex items-center justify-center pointer-events-auto"
+      className="absolute inset-0 z-[60] flex items-start justify-center pointer-events-auto overflow-y-auto"
       style={{ background: 'rgba(6,10,8,0.62)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}
       role="dialog"
       aria-label="Export options"
     >
-      <div className="panel rounded-xl overflow-hidden" style={{ width: 560, maxWidth: '94vw', maxHeight: '92vh', display: 'flex', flexDirection: 'column' }}>
+      {/* Anchored near the top, opaque: opening a section grows it downwards. */}
+      <div className="panel rounded-xl overflow-hidden" style={{ marginTop: '8vh', width: 580, maxWidth: '94vw', maxHeight: '86vh', display: 'flex', flexDirection: 'column', background: 'var(--panel-solid)' }}>
         {/* Header */}
         <div className="flex items-center gap-3 px-5 py-4" style={{ borderBottom: '1px solid var(--line)', background: 'var(--wash-1)' }}>
           <div className="rounded-md flex items-center justify-center" style={{ width: 30, height: 30, background: 'color-mix(in oklch, var(--accent) 18%, transparent)', border: '1px solid color-mix(in oklch, var(--accent) 45%, transparent)' }}>
@@ -510,354 +557,218 @@ export default function OctreeExportDialog({ datasetName, availableExtras = [], 
           </div>
           <div className="flex-1 min-w-0">
             <div className="text-[14px] font-semibold" style={{ color: 'var(--text)' }}>Export cloud</div>
-            <div className="mono text-[10.5px] truncate" style={{ color: 'var(--text-mute)' }}>{datasetName} · all edits + merges applied</div>
+            <div className="mono text-[10.5px] truncate" style={{ color: 'var(--text-mute)' }}>{datasetName} · every edit and merge applied</div>
           </div>
           <button className="btn btn-ghost !h-7 !w-7 !p-0 justify-center" onClick={onCancel} title="Cancel (Esc)">✕</button>
         </div>
 
         {/* Body */}
         <div className="px-5 py-4 flex flex-col gap-4 overflow-y-auto">
-          {octreeDir && <SourceTilesExport octreeDir={octreeDir} unsavedEdits={unsavedEdits} />}
-          <Field label="Format">
-            <div className="flex gap-1 p-0.5 rounded-md" style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)' }}>
-              {([
-                { v: 'las', label: 'LAS', sub: 'uncompressed' },
-                { v: 'laz', label: 'LAZ', sub: 'compressed' },
-                { v: 'txt', label: 'TXT', sub: 'text columns' },
-                { v: 'ply', label: 'PLY', sub: 'binary / ascii' },
-                { v: 'e57', label: 'E57', sub: 'ASTM E2807' },
-              ] as const).map(o => {
-                const active = format === o.v;
-                return (
-                  <button
-                    key={o.v}
-                    onClick={() => setFormat(o.v)}
-                    className="flex-1 flex flex-col items-center rounded py-1.5 transition-all"
-                    style={{
-                      background: active ? 'color-mix(in oklch, var(--accent) 20%, transparent)' : 'transparent',
-                      color: active ? 'var(--accent)' : 'var(--text-dim)',
-                    }}
-                  >
-                    <span className="mono text-[12px]">{o.label}</span>
-                    <span className="mono text-[9px]" style={{ color: 'var(--text-mute)' }}>{o.sub}</span>
-                  </button>
-                );
-              })}
-            </div>
-            {isLas && <div className="flex gap-1 p-0.5 rounded-md mt-1.5" style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)' }}>
-              {([
-                { v: false, label: 'LAS 1.2', sub: 'widest compatibility' },
-                { v: true, label: 'LAS 1.4', sub: 'full classification' },
-              ] as const).map(o => {
-                const active = las14 === o.v;
-                return (
-                  <button
-                    key={String(o.v)}
-                    onClick={() => setLas14(o.v)}
-                    className="flex-1 flex flex-col items-center rounded py-1.5 transition-all"
-                    style={{
-                      background: active ? 'color-mix(in oklch, var(--accent) 20%, transparent)' : 'transparent',
-                      color: active ? 'var(--accent)' : 'var(--text-dim)',
-                    }}
-                  >
-                    <span className="mono text-[12px]">{o.label}</span>
-                    <span className="mono text-[9px]" style={{ color: 'var(--text-mute)' }}>{o.sub}</span>
-                  </button>
-                );
-              })}
-            </div>}
+          {sourceTiles && (
+            <Row label="Export">
+              <Segmented<'file' | 'tiles'> label="What to export" value={what} onChange={setWhat} options={[
+                { v: 'file', label: 'One file' }, { v: 'tiles', label: `Back to the ${sourceTiles.tiles.length} source tiles` },
+              ]} />
+              <Hint>{what === 'file' ? 'The whole cloud in one file, any format.' : 'The files the dataset was imported from, written again with the labels.'}</Hint>
+            </Row>
+          )}
+          {!asTiles && (<>
+          <Row label="Format">
+            <Segmented<CloudExportFormat> label="Format" value={format} onChange={setFormat} options={[
+              { v: 'las', label: 'LAS' }, { v: 'laz', label: 'LAZ' }, { v: 'txt', label: 'Text' }, { v: 'ply', label: 'PLY' }, { v: 'e57', label: 'E57' },
+            ]} />
+            <Hint>{FORMAT_HINT[format]}</Hint>
+            {isLas && (
+              <div className="flex items-center gap-3 mt-2">
+                <span className="text-[11.5px] shrink-0" style={{ color: 'var(--text-dim)' }}>Version</span>
+                <div className="w-48">
+                  <Segmented<boolean> label="LAS version" value={las14} onChange={setLas14} options={[
+                    { v: false, label: '1.2', title: 'What every older tool reads' }, { v: true, label: '1.4', title: 'Every class code, 15 returns' },
+                  ]} />
+                </div>
+              </div>
+            )}
+            {isLas && (
+              <Hint>{las14
+                ? 'LAS 1.4 keeps every class code and up to 15 returns.'
+                : 'LAS 1.2 for older tools. A cloud it cannot hold (classes above 31, finer scan angles, near-infrared) is written as 1.4 instead, and the export says so.'}</Hint>
+            )}
             {format === 'txt' && (
-              <div className="flex items-center gap-2 mt-1.5">
-                <span className="mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>delimiter</span>
-                <select
-                  value={delimiter}
-                  onChange={e => setDelimiter(e.target.value)}
-                  className="px-2 py-1 mono text-[11px] rounded-md outline-none"
-                  style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
-                >
+              <div className="flex items-center gap-3 mt-2">
+                <span className="text-[11.5px]" style={{ color: 'var(--text-dim)' }}>Delimiter</span>
+                <select value={delimiter} onChange={e => setDelimiter(e.target.value)} className="px-2 py-1 mono text-[11px] rounded-md outline-none" style={inputStyle}>
                   <option value="space">space</option>
                   <option value="tab">tab</option>
                   <option value="comma">comma</option>
                   <option value="semicolon">semicolon</option>
                 </select>
-                <label className="flex items-center gap-1.5 ml-2 cursor-pointer select-none mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>
+                <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
                   <Checkbox checked={header} onChange={setHeader} /> header line
                 </label>
               </div>
             )}
             {format === 'ply' && (
-              <label className="flex items-center gap-1.5 mt-1.5 cursor-pointer select-none mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>
-                <Checkbox checked={plyAscii} onChange={setPlyAscii} /> ascii (readable, larger) instead of binary little-endian
+              <label className="flex items-center gap-1.5 mt-2 cursor-pointer select-none text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
+                <Checkbox checked={plyAscii} onChange={setPlyAscii} /> ascii (readable, larger) instead of binary
               </label>
             )}
-            {!isLas && (
-              <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-                {format === 'txt'
-                  ? 'One row per point: x y z, intensity, return number and count, classification, then every column the dataset carries — GPS time, colour, scan angle and the rest where it has them, tree_id, semantic and every numeric extra — under its own name, each value written exactly.'
-                  : format === 'ply'
-                    ? 'A vertex element with one typed property per column: x y z as doubles, the record\'s fields in their own widths, every extra as it is stored.'
-                    : 'One point cloud with x y z, intensity, colour, the time stamp and the returns as standard E57 attributes, and every other column under a "pcl" extension namespace, so an E57 reader that knows no extensions still gets the geometry.'}
-                {' '}Filters, normalisation, reprojection and the attribute choices below apply the same way.
-              </div>
-            )}
-            {isLas && <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-              {las14
-                ? `Point format 6${standardCarried.some(e => e.name.toLowerCase() === 'nir') ? ', 7 or 8' : standardCarried.some(e => ['red', 'green', 'blue'].includes(e.name.toLowerCase())) ? ' or 7' : ''}: classification keeps its full 0–255 range and returns go to 15. GPS time is part of the record: the dataset's gps_time column when it has one, zero otherwise.`
-                : `Point format 0${standardCarried.length > 0 ? ' — 1 with GPS time, 2 with colour, 3 with both —' : ':'} classification is five bits and the scan angle whole degrees. Nothing is lost for it: when a point has a class above 31, a scan angle between whole degrees, near-infrared, the overlap flag or a scanner channel, the file is written as LAS 1.4 instead, and the export says so.`}
-            </div>}
-          </Field>
+          </Row>
 
-          <Field label="Attributes">
-            <div className="grid grid-cols-2 gap-1.5">
-              <Check label="tree_id" sub="instance segmentation" checked={includeTreeId} onChange={setIncludeTreeId} />
-              <Check label="semantic" sub="stem / branch / leaf" checked={includeSemantic} onChange={setIncludeSemantic} />
-              <Check label="classification" sub="ASPRS / ground" checked={keepClassification} onChange={setKeepClassification} />
-              <Check label="intensity" sub="return strength" checked={keepIntensity} onChange={setKeepIntensity} />
-              {hasStandingDeadwood && (
-                <Check label="standing_deadwood" sub="standing dead trees" checked={includeStandingDeadwood} onChange={setIncludeStandingDeadwood} />
-              )}
-              {hasLayingDeadwood && (
-                <Check label="laying_deadwood" sub="fallen dead trees" checked={includeLayingDeadwood} onChange={setIncludeLayingDeadwood} />
-              )}
-              {standardCarried.length > 0 && (
-                <Check label="standard fields" sub={`${standardCarried.map(e => e.name).join(', ')} → the LAS record`} checked={standardFields} onChange={setStandardFields} />
-              )}
-            </div>
-            {standardCarried.length > 0 && (
-              <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-                {standardFields
-                  ? 'The standard fields this dataset carries as columns go back where the record keeps them — GPS time, colour, scan angle, user data, the scan position, the flags — exactly as imported, and the point format is chosen to hold them. Unticked, they are written as zero and offered as Extra Bytes below instead.'
-                  : 'Unticked: the standard fields are written as zero in the record; each can still go out as an Extra Bytes column below.'}
-              </div>
+          <Row label="Columns">
+            <Summary text={contentsText} action={showColumns ? 'Done' : 'Choose…'} onAction={() => setShowColumns(!showColumns)} />
+            {showColumns && (
+              <Box>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Check label="tree_id" sub="tree ids" checked={includeTreeId} onChange={setIncludeTreeId} />
+                  <Check label="semantic" sub="stem / branch / leaf" checked={includeSemantic} onChange={setIncludeSemantic} />
+                  <Check label="classification" sub="ASPRS classes, ground" checked={keepClassification} onChange={setKeepClassification} />
+                  <Check label="intensity" sub="return strength" checked={keepIntensity} onChange={setKeepIntensity} />
+                  {hasStandingDeadwood && <Check label="standing_deadwood" sub="standing dead trees" checked={includeStandingDeadwood} onChange={setIncludeStandingDeadwood} />}
+                  {hasLayingDeadwood && <Check label="laying_deadwood" sub="fallen dead trees" checked={includeLayingDeadwood} onChange={setIncludeLayingDeadwood} />}
+                  {standardCarried.length > 0 && (
+                    <Check label="standard fields" sub={standardCarried.map(e => e.name).join(', ')} checked={standardFields} onChange={setStandardFields} />
+                  )}
+                  {numericExtras.map(e => (
+                    <Check key={e.name} label={e.name} sub={`${formatRange(e.min)} … ${formatRange(e.max)}`} checked={!!extraOn[e.name]} onChange={(b) => setExtraOn(m => ({ ...m, [e.name]: b }))} />
+                  ))}
+                </div>
+                <Hint>
+                  X Y Z and the returns are always written; an unticked field is written as zero. The ids and labels go out as Extra Bytes columns under their names, every other column in the type the dataset keeps it in, so each value comes out exactly.
+                  {standardCarried.length > 0 && (standardFields
+                    ? ' The standard fields go back where the LAS record keeps them, in a point format with room for them.'
+                    : ' Standard fields unticked: zero in the record, and offered as Extra Bytes columns instead.')}
+                </Hint>
+              </Box>
             )}
-            <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-              X / Y / Z and return number are always written. tree_id, semantic and the deadwood id channels ride in Extra-Bytes; unchecked fields are written as zero.
-            </div>
-          </Field>
+          </Row>
 
-          {numericExtras.length > 0 && (
-            <Field label="Numeric extras">
-              <div className="grid grid-cols-2 gap-1.5">
-                {numericExtras.map(e => (
-                  <Check
-                    key={e.name}
-                    label={e.name}
-                    sub={`${formatRange(e.min)} … ${formatRange(e.max)}`}
-                    checked={!!extraOn[e.name]}
-                    onChange={(b) => setExtraOn(m => ({ ...m, [e.name]: b }))}
-                  />
-                ))}
-              </div>
-              <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-                Each ticked column is written in the file's Extra-Bytes in the type the dataset keeps it in — a float (4 B / point) or a double (8 B / point), so every value comes out exactly as it is stored — under its original name — so a re-import or any reader that honours the Extra-Bytes VLR picks it up. A computed <span style={{ color: 'var(--text-dim)' }}>height_above_ground</span> rides along here so the LAZ keeps the absolute Z while still carrying the normalised height.
-              </div>
-            </Field>
+          {activeFilterDescriptions.length > 0 && (
+            <Row label="Points">
+              <label className="flex items-start gap-2 cursor-pointer select-none pt-1">
+                <Checkbox checked={applyFilters} onChange={setApplyFilters} />
+                <span className="text-[12px]" style={{ color: 'var(--text)' }}>Only what the view filters show</span>
+              </label>
+              <Hint>
+                {applyFilters ? 'Applies: ' : 'Active now: '}<span className="mono" style={{ color: 'var(--text-dim)' }}>{activeFilterDescriptions.join(' · ')}</span>.
+                {applyFilters && ' Not applied: the isolate neighbourhood and the scan-inspection viewpoint, which depend on where you look from.'}
+              </Hint>
+            </Row>
           )}
 
-          <Field label="Coordinate precision">
-            <div className="grid grid-cols-4 gap-1.5">
-              {PRECISION.map(p => {
-                const active = precision === p.key;
-                return (
-                  <button
-                    key={p.key}
-                    onClick={() => setPrecision(p.key)}
-                    className="rounded-md py-1.5 flex flex-col items-center transition-all"
-                    style={{
-                      border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
-                      background: active ? 'color-mix(in oklch, var(--accent) 12%, transparent)' : 'transparent',
-                    }}
-                  >
-                    <span className="mono text-[11.5px]" style={{ color: active ? 'var(--text)' : 'var(--text-dim)' }}>{p.label}</span>
-                    <span className="mono text-[9px]" style={{ color: 'var(--text-mute)' }}>{p.sub}</span>
-                  </button>
-                );
-              })}
-            </div>
-            {octreeDir && desktop?.octreeRealignToSource && (
-              <div className="mt-1.5 flex items-start gap-2">
-                <span className="mono text-[9.5px] flex-1 min-w-0" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
-                  Native is exact against this dataset\u2019s own grid. A dataset imported before the grid was aligned to its
-                  source file can sit up to half a millimetre off the file, every point the same way. Pick the original
-                  LAS/LAZ to move it back onto the file\u2019s grid \u2014 one metadata field, no point rewritten.
-                </span>
-                <button
-                  className="btn !h-7 mono text-[10.5px] shrink-0"
-                  disabled={aligning}
-                  onClick={() => void alignToSource()}
-                  title="Choose the LAS/LAZ this dataset was imported from"
-                >{aligning ? 'Aligning\u2026' : 'Align to source LAS\u2026'}</button>
+          <Disclosure title="More options" summary={moreSummary} open={showMore} setOpen={setShowMore}>
+            <Row label="Precision">
+              <Segmented<string> label="Coordinate precision" value={precision} onChange={setPrecision}
+                options={PRECISION.map(p => ({ v: p.key, label: p.label, title: p.sub }))} />
+              <Hint>{precision === 'native' ? 'Exact: the dataset’s own coordinate grid.' : `X, Y and Z rounded to ${precisionLabel}.`}
+                {octreeDir && desktop?.octreeRealignToSource && <> A dataset imported before its grid was aligned to the source file can sit up to half a millimetre off it. <Link onClick={() => void alignToSource()}>{aligning ? 'Aligning…' : 'Align to source LAS…'}</Link></>}
+              </Hint>
+              {alignMsg && <div className="text-[11px] mt-1" style={{ color: alignMsg.startsWith('Could not') ? '#e07a6a' : '#e6c068', lineHeight: 1.45 }}>{alignMsg}</div>}
+            </Row>
+
+            <Row label="Heights">
+              <label className="flex items-center gap-2 select-none pt-1" style={{ cursor: resolvedTargetCrs ? 'not-allowed' : 'pointer', opacity: resolvedTargetCrs ? 0.5 : 1 }}>
+                <Checkbox checked={normalize} onChange={resolvedTargetCrs ? () => {} : setNormalize} />
+                <span className="text-[12px]" style={{ color: 'var(--text)' }}>Height above ground instead of elevation</span>
+              </label>
+              {normalize && (
+                <div className="flex items-center gap-2 mt-2 pl-6">
+                  <span className="text-[11.5px]" style={{ color: 'var(--text-dim)' }}>DTM cell</span>
+                  <input type="number" min={0.1} step={0.1} value={cellSize}
+                    onChange={(e) => { const v = parseFloat(e.target.value); setCellSize(Number.isFinite(v) && v > 0 ? v : 0.5); }}
+                    className="px-2 py-1 mono text-[11.5px] rounded-md outline-none" style={{ ...inputStyle, width: 72 }} />
+                  <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>m</span>
+                </div>
+              )}
+              <div className="flex items-center gap-2 mt-2">
+                <select className="px-2 py-1 mono text-[11px] rounded-md outline-none" style={{ ...inputStyle, color: canPickGeoid ? 'var(--text)' : 'var(--text-mute)', minWidth: 240 }}
+                  value={geoid} disabled={!canPickGeoid || normalize} onChange={(e) => setGeoid(e.target.value)}>
+                  <option value="">Heights as stored{verticalCrs ? ` (${verticalCrs.label ?? verticalCrs.datum})` : ''}</option>
+                  {geoidModels.map(m => <option key={m} value={m}>Convert to orthometric · {m}</option>)}
+                </select>
               </div>
-            )}
-            {alignMsg && (
-              <div className="mono text-[9.5px] mt-1" style={{ color: alignMsg.startsWith('Could not') ? '#e07a6a' : '#e6c068', lineHeight: 1.45 }}>{alignMsg}</div>
-            )}
-          </Field>
+              <Hint>
+                {resolvedTargetCrs && 'Height above ground is off while an output coordinate system is chosen: it is not a coordinate in any system. '}
+                {normalize
+                  ? 'Z becomes the height above the bare-earth DTM. X and Y stay exact.'
+                  : geoidBlockedReason
+                    ? `No geoid conversion: ${geoidBlockedReason}`
+                    : geoid
+                      ? 'Z is written as height above the geoid (H = h − N).'
+                      : 'Z is written as stored.'}
+              </Hint>
+            </Row>
 
-          <Field label="Vertical">
-            <label
-              className="flex items-center gap-2 select-none"
-              style={{ cursor: resolvedTargetCrs ? 'not-allowed' : 'pointer', opacity: resolvedTargetCrs ? 0.5 : 1 }}
-            >
-              <Checkbox checked={normalize} onChange={resolvedTargetCrs ? () => {} : setNormalize} />
-              <span className="mono text-[11.5px]" style={{ color: 'var(--text)' }}>Normalise Z to height above ground</span>
-            </label>
-            {normalize && (
-              <div className="flex items-center gap-2 mt-2 pl-6">
-                <span className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>DTM cell</span>
-                <input
-                  type="number" min={0.1} step={0.1} value={cellSize}
-                  onChange={(e) => { const v = parseFloat(e.target.value); setCellSize(Number.isFinite(v) && v > 0 ? v : 0.5); }}
-                  className="px-2 py-1 mono text-[11.5px] rounded-md outline-none"
-                  style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', width: 72 }}
-                />
-                <span className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>m · bare-earth grid</span>
-              </div>
-            )}
-            <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-              {resolvedTargetCrs
-                ? "Disabled while an output coordinate system is chosen below — normalised Z is a height above ground, not a coordinate in any CRS, so the two can't combine."
-                : normalize
-                  ? 'Z becomes height above the bare-earth DTM (Z-offset 0). X / Y stay loss-less.'
-                  : 'Z stays at its absolute elevation.'}
-            </div>
-          </Field>
+            <Row label="System">
+              <CrsTargetRow
+                sourceCrs={sourceCrs}
+                disabledByNormalize={normalize}
+                options={crsOptions}
+                mode={targetMode}
+                onModeChange={setTargetMode}
+                otherProj={otherProj}
+                onOtherProjChange={setOtherProj}
+                otherLabel={otherLabel}
+                onOtherLabelChange={setOtherLabel}
+                lookupQuery={lookupQuery}
+                onLookupQueryChange={setLookupQuery}
+                lookupResults={lookupResults}
+                lookupExact={lookupExact}
+                lookupError={lookupError}
+                lookupPicked={lookupPicked}
+                onPick={setLookupPicked}
+                resolved={resolvedTargetCrs}
+              />
+            </Row>
 
-          <Field label="Height reference">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>Dataset:</span>
-              <span
-                className="mono text-[10.5px]"
-                style={{ color: verticalCrs ? 'var(--accent)' : '#e6c068' }}
-              >
-                {verticalCrs
-                  ? (verticalCrs.label ? `${verticalCrs.datum} (${verticalCrs.label})` : verticalCrs.datum)
-                  : 'not recorded'}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 mt-1.5">
-              <select
-                className="px-2 py-1 mono text-[11.5px] rounded-md outline-none"
-                style={{
-                  background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)',
-                  color: canPickGeoid ? 'var(--text)' : 'var(--text-mute)', minWidth: 220,
-                }}
-                value={geoid}
-                disabled={!canPickGeoid || normalize}
-                onChange={(e) => setGeoid(e.target.value)}
-              >
-                <option value="">Keep ellipsoidal (no conversion)</option>
-                {geoidModels.map(m => (
-                  <option key={m} value={m}>Convert to orthometric · {m}</option>
-                ))}
-              </select>
-            </div>
-            <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-              {normalize
-                ? "Disabled while Normalise Z is on — normalised Z is a height above ground, so there is no ellipsoidal height for the undulation to come off."
-                : geoidBlockedReason
-                  ? `Unavailable: ${geoidBlockedReason}`
-                  : geoid
-                    ? 'Z is written as height above the geoid (H = h − N), applied after any reprojection above.'
-                    : 'Z is written exactly as stored — height above the ellipsoid.'}
-            </div>
-          </Field>
-
-          <Field label="Output coordinate system">
-            <CrsTargetRow
-              sourceCrs={sourceCrs}
-              disabledByNormalize={normalize}
-              options={crsOptions}
-              mode={targetMode}
-              onModeChange={setTargetMode}
-              otherProj={otherProj}
-              onOtherProjChange={setOtherProj}
-              otherLabel={otherLabel}
-              onOtherLabelChange={setOtherLabel}
-              lookupQuery={lookupQuery}
-              onLookupQueryChange={setLookupQuery}
-              lookupResults={lookupResults}
-              lookupExact={lookupExact}
-              lookupError={lookupError}
-              lookupPicked={lookupPicked}
-              onPick={setLookupPicked}
-              resolved={resolvedTargetCrs}
-            />
-          </Field>
-
-          <Field label="View filters">
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <Checkbox checked={applyFilters} onChange={setApplyFilters} />
-              <span className="mono text-[11.5px]" style={{ color: 'var(--text)' }}>Apply current view filters</span>
-            </label>
-            {applyFilters && (
-              <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.6 }}>
-                {activeFilterDescriptions.length > 0 ? (
-                  <div>Will apply: <span style={{ color: 'var(--text-dim)' }}>{activeFilterDescriptions.join(' · ')}</span></div>
-                ) : (
-                  <div>No Filters-panel constraint is active right now, so this export won't drop any points.</div>
-                )}
-                <div className="mt-1">
-                  Not applied: isolate neighbourhood (show unassigned nearby, show other trees nearby, margin, height band) and the scan-inspection viewpoint (Hidden Point Removal) — these answer “what can I see from here”, which no file can encode. The cross-section slab IS applied.
+            <Row label="Tiles">
+              <label className="flex items-center gap-2 select-none cursor-pointer pt-1">
+                <Checkbox checked={gridOn} onChange={setGridOn} />
+                <span className="text-[12px]" style={{ color: 'var(--text)' }}>Split into tiles on a grid</span>
+              </label>
+              {gridOn && (
+                <div className="mt-2 flex flex-col gap-1.5 text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
+                  <div className="flex items-center gap-2">
+                    <span>Size</span>
+                    <input type="number" min={1} value={gridSize} onChange={e => setGridSize(Number(e.target.value))} className="w-20 px-1.5 py-0.5 rounded-sm mono" style={gridInput} /> m
+                    <span className="ml-2">Buffer</span>
+                    <input type="number" min={0} step={0.5} value={gridBuffer} onChange={e => setGridBuffer(Number(e.target.value))} className="w-16 px-1.5 py-0.5 rounded-sm mono" style={gridInput} /> m
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span>Origin</span>
+                    <input placeholder="x (auto)" value={gridOrigin[0]} onChange={e => setGridOrigin([e.target.value, gridOrigin[1]])} className="w-28 px-1.5 py-0.5 rounded-sm mono" style={gridInput} />
+                    <input placeholder="y (auto)" value={gridOrigin[1]} onChange={e => setGridOrigin([gridOrigin[0], e.target.value])} className="w-28 px-1.5 py-0.5 rounded-sm mono" style={gridInput} />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span>Names</span>
+                    <input value={gridPattern} onChange={e => setGridPattern(e.target.value)} className="flex-1 px-1.5 py-0.5 rounded-sm mono" style={gridInput} />
+                  </div>
+                  {!gridProblem && <Hint>One file for every cell with points, into a folder you choose; the buffer puts the points that far past a square into its file too. Names: {'{name}'}, {'{x}'} {'{y}'} (lower-left corner), {'{col}'} {'{row}'}. Origin empty: a multiple of the size.</Hint>}
                 </div>
-              </div>
-            )}
-          </Field>
-
-          {/* Tiles on a grid — one file a cell, every option above for each. */}
-          <Field label="Tiles">
-            <label className="flex items-center gap-2 select-none cursor-pointer">
-              <Checkbox checked={gridOn} onChange={setGridOn} />
-              <span className="mono text-[11.5px]" style={{ color: 'var(--text)' }}>Split into tiles on a grid</span>
-            </label>
-            {gridOn && (
-              <div className="mt-2 flex flex-col gap-1.5">
-                <div className="flex items-center gap-2 mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>
-                  <span>size</span>
-                  <input type="number" min={1} value={gridSize} onChange={e => setGridSize(Number(e.target.value))} className="w-20 px-1.5 py-0.5 rounded-sm" style={gridInput} /> m
-                  <span className="ml-2">buffer</span>
-                  <input type="number" min={0} step={0.5} value={gridBuffer} onChange={e => setGridBuffer(Number(e.target.value))} className="w-16 px-1.5 py-0.5 rounded-sm" style={gridInput} /> m
-                </div>
-                <div className="flex items-center gap-2 mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>
-                  <span>origin</span>
-                  <input placeholder="x (auto)" value={gridOrigin[0]} onChange={e => setGridOrigin([e.target.value, gridOrigin[1]])} className="w-28 px-1.5 py-0.5 rounded-sm" style={gridInput} />
-                  <input placeholder="y (auto)" value={gridOrigin[1]} onChange={e => setGridOrigin([gridOrigin[0], e.target.value])} className="w-28 px-1.5 py-0.5 rounded-sm" style={gridInput} />
-                </div>
-                <div className="flex items-center gap-2 mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>
-                  <span>names</span>
-                  <input value={gridPattern} onChange={e => setGridPattern(e.target.value)} className="flex-1 px-1.5 py-0.5 rounded-sm" style={gridInput} />
-                </div>
-                <div className="mono text-[9.5px]" style={{ color: gridProblem ? '#e07a6a' : 'var(--text-mute)', lineHeight: 1.45 }}>
-                  {gridProblem ?? 'One file for every cell with points in its own square, written into a folder you choose, each with the options above. The buffer puts the points that far past a square into that file too. Names: {name}, {x} {y} (lower-left corner, m), {col} {row}. Origin left empty: a multiple of the size.'}
-                </div>
-              </div>
-            )}
-          </Field>
+              )}
+            </Row>
+          </Disclosure>
+          </>)}
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-between gap-2 px-5 py-3.5" style={{ borderTop: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
-            <span className="kbd">{formatChord('mod+Enter')}</span> export · <span className="kbd">Esc</span> cancel
-          </span>
-          <div className="flex gap-1.5">
-            <button className="btn !px-3" onClick={onCancel}>Cancel</button>
-            <button
-              className="btn btn-primary !px-3"
-              onClick={submit}
-              disabled={!canSubmit}
-              title={
-                crsNormalizeConflict
-                  ? "Normalise Z and an output coordinate system can't both be set"
-                  : targetCrsPending
-                    ? 'Finish choosing an output coordinate system, or switch it back to "Same as source"'
-                    : gridProblem ?? (gridOn ? 'Choose a folder and write the tiles' : 'Choose a destination and write the file')
-              }
-            >
-              {gridOn ? 'Choose folder & export tiles' : 'Choose file & export'}
-            </button>
+        {asTiles && sourceTiles && octreeDir ? (
+          <SourceTilesExport octreeDir={octreeDir} tiles={sourceTiles} unsavedEdits={unsavedEdits} onCancel={onCancel} />
+        ) : (
+        /* Footer */
+        <div className="flex items-center gap-3 px-5 py-3" style={{ borderTop: '1px solid var(--line)', background: 'var(--wash-1)' }}>
+          <div className="flex-1 min-w-0">
+            {problem && <div className="text-[11px]" style={{ color: 'var(--danger, #e0506b)', lineHeight: 1.4 }}>{problem}</div>}
           </div>
+          <button className="btn !px-3" onClick={onCancel}>Cancel</button>
+          <button
+            className="btn btn-primary !px-3"
+            onClick={submit}
+            disabled={!canSubmit}
+            title={problem ?? `${gridOn ? 'Choose a folder and write the tiles' : 'Choose where to save'} (${formatChord('mod+Enter')})`}
+          >
+            {gridOn ? 'Export tiles…' : 'Export…'}
+          </button>
         </div>
+        )}
       </div>
     </div>
   );
@@ -870,15 +781,6 @@ function formatRange(n: number): string {
   if (a >= 100) return n.toFixed(1);
   if (a >= 1) return n.toFixed(2);
   return n.toFixed(3);
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="chip mb-1.5" style={{ width: 'fit-content' }}>{label}</div>
-      {children}
-    </div>
-  );
 }
 
 /** The "Output coordinate system" row: shows the dataset's recorded
@@ -1057,28 +959,6 @@ function Check({ label, sub, checked, onChange }: {
 
 /** The grid fields' inputs. */
 const gridInput: React.CSSProperties = { background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' };
-
-function Checkbox({ checked, onChange }: { checked: boolean; onChange: (b: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      onClick={(e) => { e.preventDefault(); onChange(!checked); }}
-      className="rounded-sm flex items-center justify-center transition-all shrink-0"
-      style={{
-        width: 14, height: 14,
-        background: checked ? 'var(--accent)' : 'rgba(0,0,0,0.3)',
-        border: `1px solid ${checked ? 'var(--accent)' : 'var(--line-strong)'}`,
-      }}
-      aria-pressed={checked}
-    >
-      {checked && (
-        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="#06140d" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 8.5L6.5 12L13 4" />
-        </svg>
-      )}
-    </button>
-  );
-}
 
 function ExportIcon() {
   return (

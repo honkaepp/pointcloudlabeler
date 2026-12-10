@@ -164,11 +164,21 @@ export async function detectLasColumns(file: File | FileLike): Promise<string[]>
 export interface LasSourceInfo {
   extraNames: string[];
   pointFormat: number | null;
+  /** The header's point count, when it could be read. */
+  pointCount?: number;
+  /** "1.2", "1.4"… */
+  version?: string;
+  /** Extra Bytes columns the dataset keeps as doubles (8 bytes a point):
+   *  32- and 64-bit integers and doubles. */
+  wideColumns?: string[];
 }
 
 export async function detectLasSource(file: File | FileLike): Promise<LasSourceInfo> {
   const names: string[] = [];
+  const wide: string[] = [];
   let pointFormat: number | null = null;
+  let pointCount: number | undefined;
+  let version: string | undefined;
   try {
     const head0 = await file.slice(0, Math.min(file.size, 65536)).arrayBuffer();
     const dv0 = new DataView(head0);
@@ -182,10 +192,22 @@ export async function detectLasSource(file: File | FileLike): Promise<LasSourceI
     // of the format number — masking it off is what makes this work for
     // a .laz as well as a .las.
     pointFormat = dv0.getUint8(104) & 0x3f;
+    const major = dv0.getUint8(24);
+    const minor = dv0.getUint8(25);
+    version = `${major}.${minor}`;
+    // LAS 1.4 keeps the full count in a u64 at 247; the legacy u32 at
+    // 107 is zero for a cloud past 4 billion points or a format above 5.
+    const legacy = dv0.getUint32(107, true);
+    const headerSize = dv0.getUint16(94, true);
+    const full = minor >= 4 && headerSize >= 255 && head0.byteLength >= 255 ? Number(dv0.getBigUint64(247, true)) : 0;
+    pointCount = full > 0 ? full : legacy;
     const dims = readExtraDims(dv, new Uint8Array(buf));
-    for (const d of dims) names.push(d.name);
+    for (const d of dims) {
+      names.push(d.name);
+      if ([5, 6, 7, 8, 10].includes(d.dataType)) wide.push(d.name);
+    }
   } catch { /* malformed / non-LAS — report nothing rather than guess */ }
-  return { extraNames: names, pointFormat };
+  return { extraNames: names, pointFormat, pointCount, version, wideColumns: wide };
 }
 
 /** A standard LAS point field the base record does not keep, importable

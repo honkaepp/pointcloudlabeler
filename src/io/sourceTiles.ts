@@ -124,14 +124,33 @@ export function tilesAvailable(): boolean {
 export async function importTiles(args: TileImportArgs): Promise<TileImportResult> {
   const d = desktop();
   if (!d?.octreeImportTiles) throw new Error('Tile import is only available in the desktop build.');
+  // A dataset (re)built from tiles has a new manifest.
+  sourceTilesCache.clear();
   return await d.octreeImportTiles({ ...args }) as TileImportResult;
 }
 
+/** Each dataset's manifest, asked once: the Layers panel, the Segment
+ *  panel and the export dialog all want it, and it changes only when the
+ *  dataset is imported again. */
+const sourceTilesCache = new Map<string, Promise<SourceTiles | null>>();
+
 /** The dataset's source tiles, or null when it was not imported from tiles. */
-export async function sourceTilesOf(octreeDir: string): Promise<SourceTiles | null> {
+export function sourceTilesOf(octreeDir: string): Promise<SourceTiles | null> {
   const d = desktop();
-  if (!d?.octreeSourceTiles) return null;
-  try { return (await d.octreeSourceTiles(octreeDir) as SourceTiles | null) ?? null; } catch { return null; }
+  if (!d?.octreeSourceTiles) return Promise.resolve(null);
+  const hit = sourceTilesCache.get(octreeDir);
+  if (hit) return hit;
+  const p = (async () => {
+    try { return (await d.octreeSourceTiles!(octreeDir) as SourceTiles | null) ?? null; }
+    catch { sourceTilesCache.delete(octreeDir); return null; }
+  })();
+  sourceTilesCache.set(octreeDir, p);
+  return p;
+}
+
+/** Forget what is known of the datasets' tiles (a dataset replaced or removed). */
+export function forgetSourceTiles(): void {
+  sourceTilesCache.clear();
 }
 
 export async function exportTiles(octreeDir: string, request: TileExportRequest): Promise<TileExportReport> {

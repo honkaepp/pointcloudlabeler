@@ -614,7 +614,7 @@ The stems, the trees and the run's report are kept in the dataset's \`forest/\` 
 
 ### Correcting the stems
 
-After a run the drawer's **Stems** box counts the stems: green fitted with a circle, amber found from the flow only, blue added by you. **show** draws them in the view. Choose a click mode and click in the view; click the mode's button again to move the view.
+After a run the drawer's **Stems** box counts the stems: green fitted with a circle, amber found from the flow only, blue added by you. While the panel is open, **show** draws each in the view as a short pin from the ground to breast height with the stem's circle there — the ring's size is its diameter; the picked tree's stems run up to the top of what each claims. Closing the panel takes the markers off the view. Choose a click mode and click in the view; click the mode's button again to move the view.
 
 - **Pick** shows a stem and the other stems of its tree. Under it, **Look** frames and isolates the tree, **Own tree** makes the stem a tree of its own, **Delete** removes it.
 - **Add** adds a stem where you click — anywhere up a missed stem.

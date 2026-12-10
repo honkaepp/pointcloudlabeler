@@ -1,9 +1,11 @@
-// The stems of the forest pass in the viewer, for the seed
-// editor: a line up each stem's axis to the top of what it claims and a
-// ring at breast height; green where circles were fitted, amber where the
-// flow alone found it, blue where the user put it, pink for the stem picked
-// and the others of its tree. Drawn over the cloud (no depth test) so a
-// stem stays visible inside the crowns. The data come from forestStore.
+// The stems of the forest pass in the viewer, for the seed editor: a pin
+// from the ground to breast height and the stem's circle there (its size
+// is the diameter); the picked tree's stems run up to the top of what each
+// claims. Green where circles were fitted, amber where the flow alone
+// found the stem, blue where the user put it, pink for the stem picked and
+// the others of its tree. Drawn over the cloud (no depth test) so a stem
+// stays visible inside the crowns — and only while the Segment panel's
+// forest section is open, so the markers leave with the panel.
 
 import { useEffect, useMemo, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
@@ -17,12 +19,13 @@ export default function ForestOverlay({ offset, terrain = null }: { offset: [num
   const s = useForestStore();
   // the stem review draws the circles themselves, to read the diameter off
   const exact = s.review !== null;
-  const data = useMemo(() => (s.visible && s.seeds ? seedGeometry(s.seeds, s.selected, exact) : null), [s.visible, s.seeds, s.selected, exact]);
+  const show = s.visible && s.panelOpen;
+  const data = useMemo(() => (show && s.seeds ? seedGeometry(s.seeds, s.selected, exact) : null), [show, s.seeds, s.selected, exact]);
   const linesRef = useRef<THREE.LineSegments | null>(null);
 
   useEffect(() => {
     const geo = new THREE.BufferGeometry();
-    const mat = new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true });
+    const mat = new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true, opacity: 0.9 });
     const lines = new THREE.LineSegments(geo, mat);
     lines.frustumCulled = false;
     lines.renderOrder = 999;

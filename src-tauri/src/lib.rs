@@ -117,6 +117,7 @@ pub fn run() {
             // file dialogs — in Rust so the grant registry learns what
             // the user chose; see fsgrant.rs
             file::dialog_pick_file,
+            file::dialog_pick_files,
             file::dialog_pick_folder,
             file::dialog_save_file,
             // message boxes — the plugin's window.confirm stand-in calls

@@ -131,7 +131,7 @@ export default function NewProjectDialog({ onClose, onCreated, initialName, init
       role="dialog"
       aria-label="New project"
     >
-      <div className="panel rounded-xl overflow-hidden" style={{ width: 560, maxWidth: '94vw', maxHeight: '92vh', display: 'flex', flexDirection: 'column' }}>
+      <div className="panel rounded-xl overflow-hidden" style={{ width: 560, maxWidth: '94vw', maxHeight: '92vh', display: 'flex', flexDirection: 'column', background: 'var(--panel-solid)' }}>
         {/* Header */}
         <div className="flex items-center gap-3 px-5 py-4" style={{ borderBottom: '1px solid var(--line)', background: 'var(--wash-1)' }}>
           <div className="rounded-md flex items-center justify-center" style={{ width: 30, height: 30, background: 'color-mix(in oklch, var(--accent) 18%, transparent)', border: '1px solid color-mix(in oklch, var(--accent) 45%, transparent)' }}>

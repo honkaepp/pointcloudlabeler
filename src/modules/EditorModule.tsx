@@ -40,7 +40,7 @@ import { setJob } from '../state/jobs';
 import { compareBridge } from '../components/CompareWindowControls';
 import { getCompare, initialDataset, setCompare } from '../state/compareWindow';
 import { setEditorSession } from '../state/editorSession';
-import { describeGridExport, describeTileImport, exportGrid, importTiles, pickTileFolder, tilesDatasetName, type TileOverlap } from '../io/sourceTiles';
+import { describeGridExport, describeTileImport, exportGrid, forgetSourceTiles, importTiles, pickTileFolder, tilesDatasetName, type TileOverlap } from '../io/sourceTiles';
 
 interface FileLike { name: string; size: number; path?: string }
 
@@ -52,6 +52,11 @@ interface PendingImport {
   /** LAS point data record format, for the dialog to disclose which
    *  standard fields the octree will not carry. null = not a LAS. */
   pointFormat: number | null;
+  /** LAS header facts the dialog shows: version, point count, and the
+   *  Extra Bytes columns kept as doubles (for the size estimate). */
+  lasVersion?: string;
+  pointCount?: number;
+  wideColumns?: string[];
   suggested: ColumnMapping;
   /** A text, PLY or E57 file: what the probe found. null = LAS/LAZ. */
   pointFile: { kind: PointFileKind; probe: PointFileProbe } | null;
@@ -161,6 +166,7 @@ export default function EditorModule() {
           columns: probe.columns,
           suggested: suggestMapping(probe.columns),
           pointFile: { kind: fileKind, probe },
+          pointCount: probe.approxPointCount,
           scannerType: hint?.scannerType,
         });
       } catch (e) {
@@ -175,6 +181,7 @@ export default function EditorModule() {
     // Blob.slice contract by wrapping each range read in a tiny Blob.
     let columns: string[] = [];
     let pointFormat: number | null = null;
+    let lasHead: { version?: string; pointCount?: number; wideColumns?: string[] } = {};
     try {
       const path = picked.path;
       const reader = (window as unknown as Record<string, unknown>).desktop as {
@@ -193,10 +200,14 @@ export default function EditorModule() {
       const info = await detectLasSource(fileLike);
       columns = info.extraNames;
       pointFormat = info.pointFormat;
+      lasHead = { version: info.version, pointCount: info.pointCount, wideColumns: info.wideColumns };
     } catch (e) { console.warn('detectLasSource failed', e); }
     setPendingImport({
       fileName: picked.name,
       pointFormat,
+      lasVersion: lasHead.version,
+      pointCount: lasHead.pointCount,
+      wideColumns: lasHead.wideColumns,
       srcPath: picked.path,
       sizeBytes: picked.size,
       columns,
@@ -236,13 +247,15 @@ export default function EditorModule() {
     /** Import as tiles (io/sourceTiles.ts) — the files of p.tiles, or
      *  this one file kept exportable as itself. */
     tileOpts?: { asTiles: boolean; overlap: TileOverlap; tileSize?: number; treeIdsPerTile?: boolean },
+    /** The dataset's name, when the dialog changed it. */
+    nameOverride?: string,
   ) => {
     if (!project?.folder) return;
     // Tiles: the files of p.tiles, or this one file kept exportable as
     // itself (io/sourceTiles.ts).
     const tileList = tileOpts?.asTiles ? (p.tiles && p.tiles.length > 0 ? p.tiles : [p.srcPath]) : null;
     const shownName = tileList && tileList.length > 1 ? `${tileList.length} tiles` : p.fileName;
-    const datasetName = tileList ? tilesDatasetName(tileList) : p.fileName;
+    const datasetName = nameOverride || (tileList ? tilesDatasetName(tileList) : p.fileName);
     const outDir = `${project.folder}/octrees/${safeOutputName(datasetName)}`;
     // The folder comes from the file name alone: a dataset already
     // there is never written over without asking. Keep both is the
@@ -264,6 +277,8 @@ export default function EditorModule() {
       ifExists = choice;
       return true;
     };
+    // A dataset replaced by this import may have had source tiles.
+    forgetSourceTiles();
     // Busy from the question on, so the next queued import waits for it.
     setOperation('Converting');
     setLoading(true);
@@ -283,7 +298,7 @@ export default function EditorModule() {
       });
       if (tileList) {
         const tilesImport = () => importTiles({
-          srcPaths: tileList, outDir, name: tilesDatasetName(tileList), scannerType,
+          srcPaths: tileList, outDir, name: nameOverride || tilesDatasetName(tileList), scannerType,
           treeIdExtraName: preSegmented?.treeIdExtra || undefined,
           semanticExtraName: preSegmented?.semanticExtra || undefined,
           standingDeadwoodExtraName: preSegmented?.standingDeadwoodExtra || undefined,
@@ -317,7 +332,7 @@ export default function EditorModule() {
         return;
       }
       const convert = () => importLazAsOctree({
-        srcPath: p.srcPath, outDir, name: p.fileName,
+        srcPath: p.srcPath, outDir, name: nameOverride || p.fileName,
         scannerType,
         rootSpacing: 0,
         maxDepth: 14,
@@ -337,7 +352,7 @@ export default function EditorModule() {
         // Taken after all (a folder the list did not show): ask, then
         // once more with the answer.
         if (!isDatasetExists(e) || ifExists !== 'refuse') throw e;
-        if (!await resolveConflict(safeOutputName(p.fileName))) return;
+        if (!await resolveConflict(safeOutputName(datasetName))) return;
         res = await convert();
       }
       const sec = (res.durationMs / 1000).toFixed(1);
@@ -349,7 +364,9 @@ export default function EditorModule() {
       if (res.treeIdRange) {
         const [lo, hi] = res.treeIdRange;
         const range = `${lo.toLocaleString()}..${hi.toLocaleString()}`;
-        const suspicious = (lo >= 0 && hi <= 255) || (lo >= 0 && hi <= 65535 && hi - lo < 256);
+        // Saturated: the top id is exactly the largest a narrow column
+        // type holds — the writer cut wider ids to it.
+        const suspicious = [127, 255, 32767, 65535].includes(hi);
         extra = suspicious
           ? ` · tree_id: ${range} ⚠ (looks saturated — check source column type)`
           : ` · tree_id: ${range}`;
@@ -709,15 +726,18 @@ export default function EditorModule() {
           isLas={pendingImport.pointFile === null}
           columns={pendingImport.columns}
           pointFormat={pendingImport.pointFormat}
-          suggested={pendingImport.suggested}
+          lasVersion={pendingImport.lasVersion}
+          pointCount={pendingImport.pointCount}
+          sizeBytes={pendingImport.sizeBytes}
+          wideColumns={pendingImport.wideColumns}
           mode={pendingImport.pointFile ? 'pointFile' : 'scannerOnly'}
           pointFile={pendingImport.pointFile ?? undefined}
           onCancel={() => setPendingImport(null)}
           tiles={pendingImport.pointFile ? undefined : (pendingImport.tiles ?? [pendingImport.srcPath])}
-          onConfirm={(scannerType, _mapping, _verticalAxis, preSegmented, extraNames, includeDeadwood, fileMapping, tileOpts) => {
+          onConfirm={c => {
             const p = pendingImport;
             setPendingImport(null);
-            void runConvert(p, scannerType, preSegmented, extraNames, includeDeadwood, fileMapping, true, tileOpts);
+            void runConvert(p, c.scannerType, c.preSegmented, c.extraNames, c.includeDeadwood, c.fileMapping, true, c.tileOpts, c.name);
           }}
         />
       )}

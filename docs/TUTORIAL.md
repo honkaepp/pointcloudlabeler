@@ -79,9 +79,10 @@ it goes depends on what it is:
 | a folder | what it holds |
 | a trajectory, scan positions, stems CSV, a GeoJSON or shapefile region, a mesh, a QSM | a layer over the cloud (chapter 10, *Layers from files*) |
 
-The import dialog maps the file's columns and asks the **Scanner
-type**; choose **Mobile (MLS)** for a mobile or handheld scan, as the
-forest pass (chapter 5) tunes itself to it. PointCloudLabeler then
+The import dialog asks the **Scanner**; choose **MLS** for a mobile
+or handheld scan, as the forest pass (chapter 5) tunes itself to it.
+Labels already in the file (tree ids, stem / branch / leaf) are found
+by name and used; the other columns come along. PointCloudLabeler then
 builds an out-of-core octree. For a typical forestry plot (50 M to
 200 M points) this takes a few minutes.
 Running conversions and unpackings show at the right end of the module
@@ -366,14 +367,14 @@ In the Editor: **File ▶ Export…** and pick LAS or LAZ to round-trip
 back to a point cloud with tree_id, semantic, classification and
 any Extra Bytes columns the dataset carries.
 
-Choose the LAS version in the same dialog:
+Choose the LAS **Version** in the same dialog, under **Format**:
 
-- **LAS 1.2** (*widest compatibility*) writes the coordinate system as
+- **1.2** (for older tools) writes the coordinate system as
   GeoTIFF keys. Classification is five bits and the scan angle whole
   degrees: a cloud with a class above 31 (or a finer scan angle,
   near-infrared, the overlap flag, a scanner channel) is written as
   LAS 1.4 instead, so nothing is lost, and the export says so.
-- **LAS 1.4** (*full classification*) writes it as OGC WKT, as the
+- **1.4** (every class code) writes it as OGC WKT, as the
   standard requires for its point formats, with the vertical datum
   joined to it when the dataset records one in metres (for example
   ETRS-TM35FIN + N2000). The few systems that cannot be written as WKT
@@ -683,10 +684,9 @@ target is delivered without a ground classification, so classify it
 first. The baseline needs one only for its own per-tree metrics, not for
 the transfer.
 
-1. **Import both clouds** (chapter 2). For the terrestrial cloud, tick
-   *This file already carries tree_id / semantic / deadwood in extra
-   columns* in the import dialog and check that `tree_id` is matched to
-   the `tree_id` column.
+1. **Import both clouds** (chapter 2). For the terrestrial cloud, check
+   that **Labels** in the import dialog has *Use the labels in the file*
+   ticked and lists `tree_id` as the tree ids.
 2. **Open the airborne cloud and classify its ground** (chapter 3).
 3. Open **Tree Skeleton Transfer** from the activity bar.
 4. **1. Build skeletons.** Choose the terrestrial cloud as *Baseline
