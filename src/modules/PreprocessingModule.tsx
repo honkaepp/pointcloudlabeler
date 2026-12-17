@@ -2,8 +2,11 @@
 // a cloud lands in the Editor.
 //
 // Importers: E57 (every major TLS / MLS vendor exports it), PTX / PTS
-// and XYZ / ASCII. Which edition this is, and everything that follows
-// from it, is decided in src/build/edition.ts and nowhere else.
+// and XYZ / ASCII, then co-registration of their scan positions. The
+// page says what it is for in its header, and each importer is a card
+// that keeps its own messages under its own buttons. Which edition
+// this is, and everything that follows from it, is decided in
+// src/build/edition.ts and nowhere else.
 //
 // Future home for other sensor-side preprocessing (ULS trajectories,
 // FARO SCENE…) — anything that gates the raw scanner data into
@@ -19,13 +22,13 @@ import CoregisterPanel from '../components/preprocessing/CoregisterPanel';
 import ProjectCrs from '../components/preprocessing/ProjectCrs';
 import { pickData, useDataHubFocus } from '../io/dataOpen';
 import { EDITION, preprocessingSources } from '../build/edition';
+import { Lead, Note } from '../components/shell/panelUi';
 
 export default function PreprocessingModule() {
   const { project } = useProject();
   const [e57Projects, setE57Projects] = useState<E57ProjectSummary[]>([]);
   const [ptxProjects, setPtxProjects] = useState<PtxProjectSummary[]>([]);
   const [xyzProjects, setXyzProjects] = useState<XyzProjectSummary[]>([]);
-  const [status, setStatus] = useState<{ kind: 'ok' | 'err' | 'info'; msg: string } | null>(null);
 
   // Re-list whenever the active project changes — registrations for each
   // importer live under <projectFolder>/preprocessing/<kind>/ so they're
@@ -69,7 +72,7 @@ export default function PreprocessingModule() {
 
   if (!project) {
     return (
-      <div className="absolute left-0 right-0 bottom-0 flex items-center justify-center mono text-[12px]"
+      <div className="absolute left-0 right-0 bottom-0 flex items-center justify-center text-[12.5px]"
            style={{ top: 52, color: 'var(--text-mute)', background: 'var(--viewport-bg)' }}>
         Open a project, or open data from the welcome screen: a project is made for it.
       </div>
@@ -77,40 +80,33 @@ export default function PreprocessingModule() {
   }
 
   return (
-    <div className="absolute left-0 right-0 bottom-0 flex flex-col" style={{ top: 52, background: '#0a110d' }}>
-      <div className="px-5 py-3 hairline-b flex items-center gap-3" style={{ background: 'var(--wash-1)' }}>
-        <div className="flex-1 min-w-0">
-          <div className="text-[13.5px]" style={{ color: 'var(--text)' }}>Data</div>
-          <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>
-            Sensor-native data into editor-ready point clouds — {preprocessingSources(EDITION).join(', ')}.
+    <div className="absolute left-0 right-0 bottom-0 flex flex-col" style={{ top: 52, background: 'var(--bg)' }}>
+      <div className="px-5 py-3 hairline-b" style={{ background: 'var(--wash-1)' }}>
+        <div className="max-w-[1100px] mx-auto flex items-start gap-4">
+          <div className="flex-1 min-w-0 flex flex-col gap-1">
+            <div className="text-[15px] font-semibold" style={{ color: 'var(--text)' }}>Data</div>
+            <Lead>
+              Scanner files that are not one cloud yet: pick their scans, crop them, align them and merge them into one
+              LAS or LAZ for the Editor. A cloud you can use as it is does not need this tab — open it
+              with <b>Open data…</b> and it goes straight to the Editor.
+            </Lead>
+            <Note>
+              Reads {preprocessingSources(EDITION).join(', ')}. Start with the Import button on the card of your file's format below.
+            </Note>
+            <div className="mt-0.5"><ProjectCrs /></div>
           </div>
-          <div className="mt-1"><ProjectCrs /></div>
-        </div>
-        {/* the one door (a drop anywhere does the same) */}
-        <div className="flex gap-1.5 shrink-0">
-          <button className="btn btn-primary !h-8 !px-3 mono text-[11px]" onClick={() => void pickData('file')}
-            title="A point cloud, a .zip of clouds or a PTX — or drop it anywhere">
-            Open data…
-          </button>
-          <button className="btn !h-8 !px-3 mono text-[11px]" onClick={() => void pickData('folder')}
-            title="A folder of point clouds or a project">
-            Folder…
-          </button>
-        </div>
-        {status && (
-          // Bounded and wrapping. A long error in this box used to take
-          // the whole header width and squeeze the title beside it to
-          // one word per line.
-          <div className="mono text-[11px] px-2.5 py-1 rounded-md min-w-0"
-               style={{
-                 flex: '0 1 60%', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.45,
-                 color: status.kind === 'err' ? '#ffb4be' : status.kind === 'ok' ? 'var(--accent)' : 'var(--text-dim)',
-                 background: status.kind === 'err' ? 'rgba(224,80,107,0.10)' : 'var(--wash-2)',
-                 border: `1px solid ${status.kind === 'err' ? 'color-mix(in oklch, var(--danger, #e0506b) 45%, transparent)' : 'var(--line)'}`,
-               }}>
-            {status.msg}
+          {/* the one door (a drop anywhere does the same) */}
+          <div className="flex gap-1.5 shrink-0">
+            <button className="btn btn-primary !h-8 !px-3 text-[12px]" onClick={() => void pickData('file')}
+              title="A point cloud, a .zip of clouds or a PTX — or drop it anywhere">
+              Open data…
+            </button>
+            <button className="btn !h-8 !px-3 text-[12px]" onClick={() => void pickData('folder')}
+              title="A folder of point clouds or a project">
+              Folder…
+            </button>
           </div>
-        )}
+        </div>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto scroll-thin p-5">
@@ -119,24 +115,21 @@ export default function PreprocessingModule() {
           <E57ProjectPanel
             projects={e57Projects}
             onChange={refresh}
-            onStatus={setStatus}
           />
 
           <div ref={ptxRef} style={{ scrollMarginTop: 12 }}>
             <PtxProjectPanel
               projects={ptxProjects}
               onChange={refresh}
-              onStatus={setStatus}
             />
           </div>
 
           <XyzProjectPanel
             projects={xyzProjects}
             onChange={refresh}
-            onStatus={setStatus}
           />
 
-          <CoregisterPanel onStatus={setStatus} />
+          <CoregisterPanel />
 
         </div>
       </div>

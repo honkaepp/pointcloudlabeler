@@ -23,9 +23,11 @@ import {
 import { setBuckingSettings, useBuckingSettings } from '../../metrics/assortmentSettings';
 import AssortmentEditor from './AssortmentEditor';
 import { panelScope, usePanelState } from './panelSession';
-import { csvNum, csvBlob } from '../../io/csv';
-import { currencyCsvSuffix, getCurrency, setCurrency, MAX_CURRENCY_LEN } from '../../metrics/currency';
+import { csvNum } from '../../io/csv';
+import { currencyCsvSuffix, getCurrency } from '../../metrics/currency';
 import { saveCsvFile } from '../../io/saveDownload';
+import { Btn, Err, Lead, Note, Num, Section, Warn } from './panelUi';
+import { CurrencyField } from './analyseParts';
 
 interface Desktop {
   octreeReadQsm?: (dir: string) => Promise<QsmResult | null>;
@@ -116,7 +118,7 @@ export default function BuckingPanel() {
     if (!selTree || !selResult) return;
     const pts = taperPoints(selTree);
     // Plot rectangle.
-    const padL = 32, padR = 12, padT = 10, padB = 22;
+    const padL = 36, padR = 12, padT = 10, padB = 22;
     const plotW = cssW - padL - padR, plotH = cssH - padT - padB;
     const maxH = selTree.height;
     // Max diameter for the X scale — include the butt slice and a
@@ -134,8 +136,8 @@ export default function BuckingPanel() {
     // Frame + gridlines.
     ctx.strokeStyle = 'rgba(255,255,255,0.08)';
     ctx.strokeRect(padL - 0.5, padT - 0.5, plotW + 1, plotH + 1);
-    ctx.font = '9px ui-monospace,monospace';
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.font = '10.5px ui-monospace,monospace';
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
     for (let h = 0; h <= maxH; h += Math.ceil(maxH / 6)) {
       const [, py] = toPx(0, h);
       ctx.strokeStyle = 'rgba(255,255,255,0.04)';
@@ -162,7 +164,7 @@ export default function BuckingPanel() {
       ctx.moveTo(xL, yBot); ctx.lineTo(xR, yBot);
       ctx.stroke();
       ctx.fillStyle = colour;
-      ctx.font = '9px ui-monospace,monospace';
+      ctx.font = '10.5px ui-monospace,monospace';
       ctx.fillText(`${(log.length).toFixed(1)} m`, cx + 4, (yTop + yBot) / 2 + 3);
     }
 
@@ -237,60 +239,53 @@ export default function BuckingPanel() {
   }, [results, assortments, currency]);
 
   // --- Render -----------------------------------------------------------
+  const isolate = (treeId: number) => {
+    setSelectedTreeId(treeId);
+    const bb = bboxes?.get(treeId);
+    if (bb) {
+      setFilters({ isolateTreeId: treeId, isolateBox: [bb.min, bb.max], isolateAnchor: null });
+      api?.frameBox(bb.min, bb.max);
+    }
+  };
+  const haveResults = !!qsm && results.length > 0;
+
   return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 480 }}>
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
-      )}
-
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Cuts every modelled stem into logs as a harvester would — sawlog, pulpwood, energy wood — by your lengths, top
+        diameters and prices, and totals the volume and the value. Reads the stem models (QSM) of the Metrics tab.
+      </Lead>
+      {error && <Err>{error}</Err>}
       {!qsm && !loading && (
-        <div className="mono text-[10.5px] px-1.5 py-2" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
-          Run the Stem QSM in the Metrics module first. The bucking panel reads the cached QSM (per-tree slice radii) to find the longest valid log at every height under each assortment's minimum-top-diameter rule.
-        </div>
+        <Warn>No stem models yet: model the stems in the Metrics tab (3 · Stem volume). The totals appear here as soon as there are some.</Warn>
       )}
 
-      {/* Stump height + assortments editor */}
-      <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}>Stump height (m)</label>
-          <input
-            type="number" step={0.05} min={0} max={1.0}
-            value={stumpHeight}
-            onChange={(e) => setStumpHeight(parseFloat(e.target.value) || 0)}
-            className="bg-transparent mono text-[10.5px] px-1 py-0.5 w-[64px]"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-          />
-          <span className="flex-1" />
-          <label className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Currency</label>
-          <input
-            type="text"
-            maxLength={MAX_CURRENCY_LEN}
-            value={currency}
-            onChange={(e) => setCurrencyState(e.target.value)}
-            onBlur={(e) => setCurrencyState(setCurrency(e.target.value))}
-            className="bg-transparent mono text-[10.5px] px-1 py-0.5 w-[52px] text-center"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-            title="Symbol or code the prices below and every revenue figure are in - EUR, USD, kr, CHF, R$. Saved for every project."
-          />
+      <Section title="1 · Your market" sub="kept for every project">
+        <div className="flex flex-col gap-2">
+          <Num label="Stump height" unit="m" value={stumpHeight} min={0} max={1} step={0.05} onChange={setStumpHeight}
+            hint="The first cut, above the ground." />
+          <CurrencyField value={currency} onChange={setCurrencyState}
+            title="A symbol or code the prices below and every revenue figure are in — EUR, USD, kr, CHF, R$. Shared with the Thinning simulator and the report, and kept for every project." />
         </div>
         <AssortmentEditor currency={currency} />
-        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-          The table and the stump height are saved for every project. Stem taper cuts its stem with the same table.
-        </div>
-      </div>
+        <Note>
+          Each log is cut to the first class in the list whose smallest top it can meet, at the longest length that meets
+          it, from the stump up. Stem taper cuts with the same table.
+        </Note>
+      </Section>
 
       {/* Plot totals */}
-      {qsm && results.length > 0 && (
-        <div className="rounded-md p-2 flex flex-col gap-2" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="flex items-baseline gap-2">
-            <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Plot totals</span>
-            <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
-              {results.length} tree{results.length === 1 ? '' : 's'} · {plotTotals.totalVol.toFixed(2)} m³ measured stem · {(plotTotals.totalVol - plotTotals.waste).toFixed(2)} m³ logged
-              {plotTotals.nPartiallyMeasured > 0 && (
-                <> · <span style={{ color: '#e6c068' }}>{plotTotals.nPartiallyMeasured} stem{plotTotals.nPartiallyMeasured === 1 ? '' : 's'} fitted below 80 % of tree height</span></>
-              )}
-            </span>
+      {haveResults && (
+        <Section title="2 · Plot totals" sub={`${results.length} tree${results.length === 1 ? '' : 's'}`}>
+          <div className="text-[12px]" style={{ color: 'var(--text-dim)' }}>
+            <span className="mono" style={{ color: 'var(--text)' }}>{plotTotals.totalVol.toFixed(2)} m³</span> of measured stem ·{' '}
+            <span className="mono" style={{ color: 'var(--text)' }}>{(plotTotals.totalVol - plotTotals.waste).toFixed(2)} m³</span> in logs
           </div>
+          {plotTotals.nPartiallyMeasured > 0 && (
+            <Warn>
+              {plotTotals.nPartiallyMeasured} stem{plotTotals.nPartiallyMeasured === 1 ? ' was' : 's were'} fitted below 80 % of the tree's height: their upper logs are missing, so their volume and value are too low.
+            </Warn>
+          )}
           {/* Stacked bar — m³ per class. */}
           <StackedBar segments={[
             ...assortments.map(a => ({ value: plotTotals.perClass[a.id] ?? 0, colour: a.colour, label: a.name })),
@@ -309,79 +304,75 @@ export default function BuckingPanel() {
                 currency={currency}
               />
             ))}
-            <ClassRow colour={WASTE_COLOUR} name="Waste" volume={plotTotals.waste} revenue={0} total={plotTotals.totalVol} currency={currency} />
+            <ClassRow colour={WASTE_COLOUR} name="Waste" volume={plotTotals.waste} revenue={0} total={plotTotals.totalVol} currency={currency}
+              title="The stump, and the measured stem above the last cut" />
           </div>
-          <div className="flex items-baseline gap-2 pt-1" style={{ borderTop: '1px solid var(--line)' }}>
-            <span className="mono text-[10.5px]" style={{ color: 'var(--text-dim)', width: 100 }}>Total revenue</span>
-            <span className="mono text-[12px]" style={{ color: 'var(--accent)' }}>{plotTotals.totalRev.toFixed(0)} {currency}</span>
-            <span className="flex-1" />
-            <button className="btn !h-6 !px-2 mono text-[10px]" onClick={exportCsv} disabled={results.length === 0}>Export CSV</button>
+          <div className="flex items-baseline gap-2 pt-1.5" style={{ borderTop: '1px solid var(--line)' }}>
+            <span className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>Total revenue</span>
+            <span className="mono text-[13px] font-semibold" style={{ color: 'var(--accent)' }}>{plotTotals.totalRev.toFixed(0)} {currency}</span>
           </div>
-        </div>
+          <Btn onClick={exportCsv} disabled={results.length === 0} title="One row per tree: its logs' volume and value in every class, stump, residue and waste">Export CSV</Btn>
+        </Section>
       )}
 
       {/* Per-tree profile + table */}
-      {qsm && results.length > 0 && (
-        <div className="grid grid-cols-2 gap-2">
-          {/* Tree picker / table */}
-          <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-            <div className="px-2 py-1 mono text-[10px]" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
-              Per tree — sorted by revenue
+      {haveResults && (
+        <Section title="3 · Per tree" sub="by value · click one to see its logs">
+          <div className="grid grid-cols-2 gap-2">
+            {/* Tree picker / table */}
+            <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
+              <div className="max-h-[260px] overflow-y-auto scroll-thin">
+                {sortedRows.map((r) => (
+                  <button
+                    key={r.treeId}
+                    className="w-full text-left px-2 py-1 flex items-baseline gap-2 hover:bg-white/[0.025]"
+                    style={{
+                      borderBottom: '1px solid var(--line)',
+                      background: r.treeId === selectedTreeId ? 'var(--wash-2)' : 'transparent',
+                    }}
+                    title={assortments.map(a => `${a.name} ${(r.perClass[a.id] ?? 0).toFixed(2)} m³`).join(' · ')}
+                    onClick={() => isolate(r.treeId)}
+                  >
+                    <span className="mono text-[12px]" style={{ color: 'var(--text)', width: 40 }}>{r.treeId}</span>
+                    <span className="mono text-[11px] flex-1 min-w-0 truncate">
+                      {assortments.map(a => (
+                        <span key={a.id} style={{ color: (r.perClass[a.id] ?? 0) > 0 ? a.colour : 'var(--text-mute)', marginRight: 6 }}>
+                          {(r.perClass[a.id] ?? 0).toFixed(2)}
+                        </span>
+                      ))}
+                    </span>
+                    <span className="mono text-[12px]" style={{ color: 'var(--accent)' }}>{r.totalRevenue.toFixed(0)}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="max-h-[260px] overflow-y-auto scroll-thin">
-              {sortedRows.map((r) => (
-                <button
-                  key={r.treeId}
-                  className="w-full text-left px-2 py-1 flex items-center gap-2 hover:bg-white/[0.025]"
-                  style={{
-                    borderBottom: '1px solid var(--line)',
-                    background: r.treeId === selectedTreeId ? 'var(--wash-2)' : 'transparent',
-                  }}
-                  onClick={() => {
-                    setSelectedTreeId(r.treeId);
-                    const bb = bboxes?.get(r.treeId);
-                    if (bb) {
-                      setFilters({ isolateTreeId: r.treeId, isolateBox: [bb.min, bb.max], isolateAnchor: null });
-                      api?.frameBox(bb.min, bb.max);
-                    }
-                  }}
-                >
-                  <span className="mono text-[10.5px]" style={{ color: 'var(--text)', width: 44 }}>#{r.treeId}</span>
-                  <span className="mono text-[10px] flex-1" style={{ color: 'var(--text-dim)' }}>
-                    {assortments.map(a => (
-                      <span key={a.id} style={{ color: (r.perClass[a.id] ?? 0) > 0 ? a.colour : 'var(--text-mute)', marginRight: 8 }}>
-                        {(r.perClass[a.id] ?? 0).toFixed(2)}
-                      </span>
-                    ))}
-                  </span>
-                  <span className="mono text-[10.5px]" style={{ color: 'var(--accent)' }}>{r.totalRevenue.toFixed(0)} {currency}</span>
-                </button>
-              ))}
+
+            {/* Stem profile canvas */}
+            <div className="rounded-md flex items-center justify-center" style={{ border: '1px solid var(--line)', background: 'rgba(0,0,0,0.18)', height: 260, position: 'relative' }}>
+              <canvas ref={profileRef} style={{ width: '100%', height: '100%' }} />
+              {!selResult && (
+                <span className="text-[11.5px] px-3 text-center" style={{ position: 'absolute', color: 'var(--text-mute)' }}>
+                  Click a tree in the list to see its stem and logs.
+                </span>
+              )}
             </div>
           </div>
+          <Note>Each row: the tree, its m³ in each class (in the class's colour), and its value in {currency}.</Note>
 
-          {/* Stem profile canvas */}
-          <div className="rounded-md" style={{ border: '1px solid var(--line)', background: 'rgba(0,0,0,0.18)', height: 260 }}>
-            <canvas ref={profileRef} style={{ width: '100%', height: '100%' }} />
-          </div>
-        </div>
-      )}
-
-      {selResult && (
-        <div className="mono text-[10px] flex items-center gap-2 flex-wrap" style={{ color: 'var(--text-dim)' }}>
-          <span style={{ color: 'var(--text)' }}>tree {selResult.treeId}</span>
-          <span style={{ color: 'var(--text-mute)' }}>·</span>
-          <span>{selResult.logs.length} log{selResult.logs.length === 1 ? '' : 's'}</span>
-          <span style={{ color: 'var(--text-mute)' }}>·</span>
-          <span>{selResult.height.toFixed(1)} m tall</span>
-          <span style={{ color: selResult.measuredTop < selResult.height * 0.8 ? '#e6c068' : undefined }}>
-            stem fitted to {selResult.measuredTop.toFixed(1)} m
-          </span>
-          <span style={{ color: 'var(--text-mute)' }}>·</span>
-          <span style={{ color: 'var(--accent)' }}>{selResult.totalRevenue.toFixed(0)} {currency}</span>
-          <span style={{ color: 'var(--text-mute)' }}>·</span>
-          <span>waste {(selResult.wasteVolume * 1000).toFixed(0)} L</span>
-        </div>
+          {selResult && (
+            <div className="text-[12px] flex items-baseline gap-x-2 gap-y-0.5 flex-wrap" style={{ color: 'var(--text-dim)' }}>
+              <span className="font-semibold" style={{ color: 'var(--text)' }}>Tree <span className="mono">{selResult.treeId}</span></span>
+              <span><span className="mono">{selResult.logs.length}</span> log{selResult.logs.length === 1 ? '' : 's'}</span>
+              <span>· <span className="mono">{selResult.height.toFixed(1)} m</span> tall</span>
+              <span style={{ color: selResult.measuredTop < selResult.height * 0.8 ? 'var(--text)' : undefined, fontWeight: selResult.measuredTop < selResult.height * 0.8 ? 600 : undefined }}
+                title={selResult.measuredTop < selResult.height * 0.8 ? 'Fitted below 80 % of the height: the upper logs are missing' : undefined}>
+                · stem fitted to <span className="mono">{selResult.measuredTop.toFixed(1)} m</span>
+              </span>
+              <span>· <span className="mono" style={{ color: 'var(--accent)' }}>{selResult.totalRevenue.toFixed(0)} {currency}</span></span>
+              <span>· waste <span className="mono">{(selResult.wasteVolume * 1000).toFixed(0)} L</span></span>
+            </div>
+          )}
+        </Section>
       )}
     </div>
   );
@@ -405,16 +396,16 @@ function StackedBar({ segments }: { segments: { value: number; colour: string; l
   );
 }
 
-function ClassRow({ colour, name, volume, revenue, total, currency }: {
-  colour: string; name: string; volume: number; revenue: number; total: number; currency: string;
+function ClassRow({ colour, name, volume, revenue, total, currency, title }: {
+  colour: string; name: string; volume: number; revenue: number; total: number; currency: string; title?: string;
 }) {
   return (
-    <div className="flex items-baseline gap-2 mono text-[10.5px]">
-      <span style={{ width: 10, height: 10, background: colour, borderRadius: 2, display: 'inline-block' }} />
-      <span style={{ color: 'var(--text-dim)', width: 84 }}>{name}</span>
-      <span style={{ color: 'var(--text)', width: 76, textAlign: 'right' }}>{volume.toFixed(2)} m³</span>
-      <span style={{ color: 'var(--text-mute)', width: 56, textAlign: 'right' }}>{total > 0 ? `${((volume / total) * 100).toFixed(0)} %` : '—'}</span>
-      <span style={{ color: 'var(--text)', textAlign: 'right' }}>{revenue.toFixed(0)} {currency}</span>
+    <div className="flex items-baseline gap-2 text-[12px]" title={title}>
+      <span aria-hidden style={{ width: 10, height: 10, background: colour, borderRadius: 2, display: 'inline-block', flexShrink: 0 }} />
+      <span className="flex-1 min-w-0 truncate" style={{ color: 'var(--text-dim)' }}>{name}</span>
+      <span className="mono" style={{ color: 'var(--text)', width: 80, textAlign: 'right' }}>{volume.toFixed(2)} m³</span>
+      <span className="mono" style={{ color: 'var(--text-mute)', width: 44, textAlign: 'right' }}>{total > 0 ? `${((volume / total) * 100).toFixed(0)} %` : '—'}</span>
+      <span className="mono" style={{ color: 'var(--text)', width: 84, textAlign: 'right' }}>{revenue.toFixed(0)} {currency}</span>
     </div>
   );
 }

@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
 import { useKeyLayer, KEY_LAYER } from '../../state/keyLayers';
-import { Btn, Check, Labeled, LinkBtn, Note, Section } from './panelUi';
+import { Btn, Check, Disclosure, Err, Lead, LinkBtn, Note, Row, Section, Segmented } from './panelUi';
+import { PickButton, Slider } from './measureUi';
 import { saveCsvFile } from '../../io/saveDownload';
 import {
   HEIGHT_COLORS, STEPS, heightCsv, heightDataset, heightReading, keepReading, pickBoth, placePoint, ringRadius, scaleStep, scaleTicks,
@@ -41,79 +42,85 @@ export default function HeightPanel() {
 
   const r = s.a && s.b ? heightReading(s.a, s.b) : null;
   const [note, setNote] = useState('');
-  const asking = s.picking === 'a' ? (s.b ? 'the first point again' : 'the first point (the root, say)')
+  const [scaleOpen, setScaleOpen] = useState(false);
+  const asking = s.picking === 'a' ? (s.b ? 'the first point again' : 'the first point (the root)')
     : s.picking === 'b' ? (s.a && !s.b ? 'the second point (the top)' : 'the second point again') : null;
+  const step = r ? scaleStep(r.height, s.step) : 0;
+  const top = r ? scaleTicks(r.height, step).slice(-1)[0] : 0;
+  const scaleSummary = [
+    s.step > 0 ? `step ${s.step} m` : r ? `step auto (${step} m)` : 'step auto',
+    s.rings ? (s.radius > 0 ? `rings ${s.radius.toFixed(1)} m` : 'rings') : 'no rings',
+    s.labels ? 'labels' : 'no labels',
+  ].join(' · ');
 
   return (
-    <div className="flex flex-col gap-2 p-1" style={{ minWidth: 0 }}>
-      {!dir && <Note>Open a dataset first.</Note>}
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Click two points in the view — a tree&rsquo;s root and its top, say — and read the height between them on a
+        scale that stands in the view. Needs no ground and no segmentation.
+      </Lead>
+      {!dir && <Err>Open a dataset first.</Err>}
 
-      <Section title="Points" sub={asking ? `click ${asking} in the view` : r ? 'two points' : s.a || s.b ? 'one point' : 'none yet'}>
-        <div className="flex gap-1.5 flex-wrap items-center">
-          <Btn primary={!s.picking} disabled={!dir} onClick={() => (s.picking ? setHeightState({ picking: null }) : pickBoth())}
-            title="Click two points in the view: the root and the top of a tree, a branch and the ground. The view cannot be turned while picking; Esc stops.">
-            {s.picking ? 'Stop picking' : r ? 'Pick two new points' : 'Pick two points'}
-          </Btn>
-          <Btn disabled={!dir || !s.a} onClick={() => setHeightState({ picking: 'a' })} title="Click the first point again, keep the second">First again</Btn>
-          <Btn disabled={!dir || !s.b} onClick={() => setHeightState({ picking: 'b' })} title="Click the second point again, keep the first">Second again</Btn>
-          <Btn disabled={!s.a && !s.b} onClick={() => setHeightState({ a: null, b: null, picking: null })}>Clear</Btn>
-        </div>
-        {r ? <Readout r={r} step={scaleStep(r.height, s.step)} /> : (
-          <Note>
-            The scale stands on the lower of the two points, whichever is clicked first, and reaches the next full step above the higher
-            one: a 27.4 m tree reads on 0–30 m with lines every 5 m.
-          </Note>
-        )}
-      </Section>
-
-      <Section title="Scale" sub={r ? `0–${tickLabel(scaleTicks(r.height, scaleStep(r.height, s.step)).slice(-1)[0], scaleStep(r.height, s.step))}` : 'ticks and helper rings'}>
-        <div className="flex gap-1.5 flex-wrap items-end">
-          <Labeled label="Step" title="The distance between the scale's lines. Auto: at most eight steps to the top.">
-            <select value={String(s.step)} onChange={(e) => setHeightState({ step: Number(e.target.value) })}
-              className="mono text-[10.5px] rounded-md px-1.5 py-1"
-              style={{ background: 'var(--wash-2)', border: '1px solid var(--line)', color: 'var(--text)' }}>
-              <option value="0">Auto{r ? ` (${scaleStep(r.height)} m)` : ''}</option>
-              {STEPS.filter((v) => v >= 0.5 && v <= 20).map((v) => <option key={v} value={String(v)}>{v} m</option>)}
-            </select>
-          </Labeled>
-          <Labeled label={`Ring radius${s.radius > 0 ? '' : r ? ` · auto ${ringRadius(scaleTicks(r.height, scaleStep(r.height, s.step)).slice(-1)[0]).toFixed(1)} m` : ' · auto'}`}
-            title="The rings drawn around the scale at each line. 0 = auto, a twentieth of the scale.">
-            <div className="flex items-center gap-1.5">
-              <input type="range" min={0} max={5} step={0.1} value={s.radius} onChange={(e) => setHeightState({ radius: Number(e.target.value) })} />
-              <span className="mono text-[10px]" style={{ color: 'var(--text)', minWidth: 36 }}>{s.radius > 0 ? `${s.radius.toFixed(1)} m` : 'auto'}</span>
-            </div>
-          </Labeled>
-        </div>
-        <div className="flex gap-3 flex-wrap">
-          <Check checked={s.rings} onChange={(v) => setHeightState({ rings: v })} title="Rings around the scale at each line: helper lines that read from any side">Helper rings</Check>
-          <Check checked={s.labels} onChange={(v) => setHeightState({ labels: v })}>Labels</Check>
-        </div>
-      </Section>
-
-      <Section title="Kept" sub={s.kept.length ? `${s.kept.length} reading${s.kept.length === 1 ? '' : 's'}` : 'readings to save as CSV'}>
-        <div className="flex gap-1.5 items-end">
-          <label className="flex flex-col gap-0.5 flex-1 min-w-0">
-            <span className="mono" style={{ fontSize: 9, color: 'var(--text-mute)' }}>Note</span>
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="tree 12, crown base…"
-              className="mono text-[11px] py-1 px-1.5 rounded-md outline-none w-full"
-              style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }} />
-          </label>
-          <Btn disabled={!r} onClick={() => { keepReading(note.trim()); setNote(''); }}>Keep</Btn>
-          <Btn disabled={s.kept.length === 0} onClick={() => void saveCsvFile(heightCsv(s.kept), 'heights.csv')}>CSV</Btn>
-        </div>
-        {s.kept.length > 0 && (
-          <div className="flex flex-col max-h-[220px] overflow-y-auto scroll-thin">
-            {s.kept.map((k, i) => (
-              <div key={k.id} className="flex items-center gap-2 mono text-[10.5px] py-0.5" style={{ borderBottom: '1px solid var(--line)' }}>
-                <span style={{ color: 'var(--text-mute)', minWidth: 18 }}>{s.kept.length - i}</span>
-                <span style={{ color: HEIGHT_COLORS.top, minWidth: 64 }}>{k.height.toFixed(2)} m</span>
-                <span style={{ color: 'var(--text-dim)' }}>{k.distance.toFixed(2)} m · ↔ {k.horizontal.toFixed(2)}</span>
-                <span className="flex-1 truncate" style={{ color: 'var(--text-mute)' }} title={k.note}>{k.note}</span>
-                <LinkBtn onClick={() => setHeightState((st) => ({ kept: st.kept.filter((x) => x.id !== k.id) }))}>✕</LinkBtn>
-              </div>
-            ))}
+      <Section title="1 · Two points" sub={r ? `0–${tickLabel(top, step)} on the scale` : s.a || s.b ? 'one point' : 'none yet'}>
+        <PickButton picking={!!s.picking} disabled={!dir} onPick={pickBoth} onCancel={() => setHeightState({ picking: null })}
+          label={r ? 'Pick two new points' : 'Pick two points'} pickingLabel={`Click ${asking ?? 'a point'}…`}
+          title="Click two points in the view: the root and the top of a tree, a branch and the ground. The view cannot be turned while picking; Esc stops." />
+        {s.picking && <Note>The view cannot be turned while picking; Esc stops. The order does not matter: the scale stands on the lower point.</Note>}
+        {(s.a || s.b) && (
+          <div className="flex gap-3 items-baseline flex-wrap">
+            <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>Click again:</span>
+            {s.a && <LinkBtn onClick={() => setHeightState({ picking: 'a' })} title="Click the first point again, keep the second">First point</LinkBtn>}
+            {s.b && <LinkBtn onClick={() => setHeightState({ picking: 'b' })} title="Click the second point again, keep the first">Second point</LinkBtn>}
+            <LinkBtn onClick={() => setHeightState({ a: null, b: null, picking: null })} title="Remove both points">Clear</LinkBtn>
           </div>
         )}
+        {r ? <Readout r={r} step={step} /> : !s.picking && (
+          <Note>
+            The scale stands on the lower of the two points and reaches the next full step above the higher one: a
+            27.4 m tree reads on 0–30 m with lines every 5 m.
+          </Note>
+        )}
+        <Disclosure title="The scale in the view" open={scaleOpen} setOpen={setScaleOpen} summary={scaleSummary}>
+          <Row label="Step" title="The distance between the scale's lines. Auto: at most eight steps to the top.">
+            <Segmented value={String(s.step)} onChange={(v) => setHeightState({ step: Number(v) })} label="Step" options={[
+              { v: '0', label: 'Auto', title: r ? `Now ${scaleStep(r.height)} m: at most eight steps to the top` : 'At most eight steps to the top' },
+              ...STEPS.filter((v) => v >= 0.5 && v <= 20).map((v) => ({ v: String(v), label: String(v), title: `${v} m` })),
+            ]} />
+          </Row>
+          <Slider label="Ring radius" value={s.radius} min={0} max={5} step={0.1} unit="m"
+            valueText={s.radius > 0 ? `${s.radius.toFixed(1)} m` : 'auto'}
+            onChange={(v) => setHeightState({ radius: v })}
+            hint={`0 is auto: a twentieth of the scale${r ? `, now ${ringRadius(top).toFixed(1)} m` : ''}.`} />
+          <Check checked={s.rings} onChange={(v) => setHeightState({ rings: v })} title="Rings around the scale at each line: helper lines that read from any side">Helper rings at every line</Check>
+          <Check checked={s.labels} onChange={(v) => setHeightState({ labels: v })}>Labels on the lines</Check>
+        </Disclosure>
+      </Section>
+
+      <Section title="2 · Keep the reading" sub={s.kept.length ? `${s.kept.length} kept` : 'to save as CSV'}>
+        <div className="flex gap-1.5 items-center">
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note: tree 12, crown base…" aria-label="Note"
+            className="text-[12px] py-1.5 px-2 rounded-md outline-none flex-1 min-w-0"
+            onKeyDown={(e) => { if (e.key === 'Enter' && r) { keepReading(note.trim()); setNote(''); } }}
+            style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }} />
+          <Btn disabled={!r} onClick={() => { keepReading(note.trim()); setNote(''); }} title="Add the reading and the note to the list">Keep</Btn>
+        </div>
+        {s.kept.length > 0 && (
+          <>
+            <div className="flex flex-col max-h-[220px] overflow-y-auto scroll-thin">
+              {s.kept.map((k, i) => (
+                <div key={k.id} className="flex items-center gap-2 text-[11.5px] py-1" style={{ borderBottom: '1px solid var(--line)' }}>
+                  <span className="mono" style={{ color: 'var(--text-mute)', minWidth: 18 }}>{s.kept.length - i}</span>
+                  <span className="mono" style={{ color: HEIGHT_COLORS.top, minWidth: 64 }}>{k.height.toFixed(2)} m</span>
+                  <span className="mono" style={{ color: 'var(--text-dim)' }}>{k.distance.toFixed(2)} m · ↔ {k.horizontal.toFixed(2)}</span>
+                  <span className="flex-1 truncate" style={{ color: 'var(--text-mute)' }} title={k.note}>{k.note}</span>
+                  <LinkBtn onClick={() => setHeightState((st) => ({ kept: st.kept.filter((x) => x.id !== k.id) }))} title="Remove this reading">✕</LinkBtn>
+                </div>
+              ))}
+            </div>
+            <LinkBtn onClick={() => void saveCsvFile(heightCsv(s.kept), 'heights.csv')} title="heights.csv, one row per kept reading">Save as CSV</LinkBtn>
+          </>
+        )}
+        <Note>Kept readings stay while the dataset is open, not after: save them as CSV.</Note>
       </Section>
     </div>
   );
@@ -123,25 +130,25 @@ export default function HeightPanel() {
 function Readout({ r, step }: { r: HeightReading; step: number }) {
   return (
     <div className="flex gap-3 items-stretch">
-      <div className="flex flex-col gap-0.5 flex-1">
-        <div className="mono" style={{ fontSize: 20, fontWeight: 700, color: HEIGHT_COLORS.top, lineHeight: 1.2 }}>{r.height.toFixed(2)} m</div>
-        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>height between the points</div>
-        <Row label="Straight line" value={`${r.distance.toFixed(2)} m`} />
-        <Row label="Horizontal" value={`${r.horizontal.toFixed(2)} m`} />
-        <Row label="Angle from level" value={`${r.slopeDeg.toFixed(1)}°`} />
-        <Row label="Lower z" value={r.low[2].toFixed(2)} />
-        <Row label="Higher z" value={r.high[2].toFixed(2)} />
+      <div className="flex flex-col gap-0.5 flex-1 min-w-0">
+        <div className="mono" style={{ fontSize: 22, fontWeight: 700, color: HEIGHT_COLORS.top, lineHeight: 1.2 }}>{r.height.toFixed(2)} m</div>
+        <div className="text-[11px] mb-1" style={{ color: 'var(--text-mute)' }}>height between the points</div>
+        <Line label="Straight line" value={`${r.distance.toFixed(2)} m`} />
+        <Line label="Horizontal" value={`${r.horizontal.toFixed(2)} m`} />
+        <Line label="Angle from level" value={`${r.slopeDeg.toFixed(1)}°`} />
+        <Line label="Lower z" value={r.low[2].toFixed(2)} />
+        <Line label="Higher z" value={r.high[2].toFixed(2)} />
       </div>
       <ScaleBar height={r.height} step={step} />
     </div>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Line({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex justify-between mono text-[10.5px]">
+    <div className="flex justify-between gap-2 text-[11.5px]">
       <span style={{ color: 'var(--text-dim)' }}>{label}</span>
-      <span style={{ color: 'var(--text)' }}>{value}</span>
+      <span className="mono" style={{ color: 'var(--text)' }}>{value}</span>
     </div>
   );
 }
@@ -162,7 +169,7 @@ export function ScaleBar({ height, step }: { height: number; step: number }) {
       {ticks.map((v) => (
         <g key={v}>
           <line x1={x - 7} x2={x + 7} y1={y(v)} y2={y(v)} stroke={HEIGHT_COLORS.tick} strokeWidth={1.5} />
-          <text x={x - 10} y={y(v) + 3} textAnchor="end" fontSize={9} fill={HEIGHT_COLORS.tick} className="mono">{tickLabel(v, step)}</text>
+          <text x={x - 10} y={y(v) + 3.5} textAnchor="end" fontSize={10.5} fill={HEIGHT_COLORS.tick} className="mono">{tickLabel(v, step)}</text>
         </g>
       ))}
       <line x1={x - 2} x2={x + 22} y1={y(height)} y2={y(height)} stroke={HEIGHT_COLORS.top} strokeWidth={2} />

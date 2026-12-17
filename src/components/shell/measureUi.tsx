@@ -1,8 +1,11 @@
-// The pieces the Branches and Stems panels share, so a diameter is read,
-// a length drafted and a saved reading listed the same way on a branch
-// and on a stem: the section reader (the view looking along the part,
-// the jaws' direction, moving the section, the readings), the length
-// draft with its save buttons, and the list of saved measurements.
+// The pieces the measuring panels share. The Branches and Stems panels
+// read a diameter, draft a length and list a saved reading the same way
+// on a branch and on a stem: the section reader (the view looking along
+// the part, the jaws' direction, moving the section, the readings), the
+// length draft with its save buttons, and the list of saved
+// measurements. The click-to-measure panels (Virtual caliper,
+// Click-to-measure-tree, Stem taper) share the slider and the button
+// that waits for a click in the view.
 
 import type { ReactNode } from 'react';
 import { minWidthAngle, readSection, type Section, type SectionReading, type Vec3 } from '../../metrics/branchMeasure';
@@ -64,16 +67,23 @@ export function diameterFrom(
   };
 }
 
-export function Slider({ label, value, min, max, step, unit, onChange, disabled }: {
+export function Slider({ label, value, min, max, step, unit, onChange, disabled, hint, valueText }: {
   label: string; value: number; min: number; max: number; step: number; unit: string;
   onChange: (v: number) => void; disabled?: boolean;
+  /** A line under the slider: what the setting does. */
+  hint?: string;
+  /** What the value reads as, when not `value unit`. */
+  valueText?: string;
 }) {
   return (
-    <div className="flex items-center gap-1.5">
-      <label className="mono text-[10px] w-[118px]" style={{ color: 'var(--text-dim)' }}>{label}</label>
-      <input type="range" min={min} max={max} step={step} value={value} disabled={disabled}
-        onChange={(e) => onChange(parseFloat(e.target.value))} className="flex-1" />
-      <span className="mono text-[10px] w-[52px] text-right" style={{ color: 'var(--text)' }}>{value} {unit}</span>
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <label className="text-[12px] w-[118px] shrink-0" style={{ color: disabled ? 'var(--text-mute)' : 'var(--text)' }}>{label}</label>
+        <input type="range" min={min} max={max} step={step} value={value} disabled={disabled} aria-label={label}
+          onChange={(e) => onChange(parseFloat(e.target.value))} className="flex-1 min-w-0" />
+        <span className="mono text-[11.5px] w-[60px] text-right shrink-0" style={{ color: 'var(--text)' }}>{valueText ?? `${value} ${unit}`}</span>
+      </div>
+      {hint && <div className="text-[11px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>{hint}</div>}
     </div>
   );
 }
@@ -82,13 +92,15 @@ export function Seg<T extends string>({ value, options, onChange }: {
   value: T; options: Array<{ v: T; label: string; title?: string }>; onChange: (v: T) => void;
 }) {
   return (
-    <div className="flex rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-      {options.map(o => (
-        <button key={o.v} title={o.title}
-          className="mono text-[10px] px-2 py-0.5"
+    <div className="flex rounded-md overflow-hidden shrink-0" role="radiogroup" style={{ border: '1px solid var(--line)' }}>
+      {options.map((o, i) => (
+        <button key={o.v} type="button" role="radio" aria-checked={value === o.v} title={o.title}
+          className="text-[11.5px] px-2.5 py-1"
           style={{
-            background: value === o.v ? 'color-mix(in oklch, var(--accent) 22%, transparent)' : 'transparent',
-            color: value === o.v ? 'var(--accent)' : 'var(--text-dim)',
+            borderLeft: i > 0 ? '1px solid var(--line)' : undefined,
+            background: value === o.v ? 'color-mix(in oklch, var(--accent) 20%, transparent)' : 'transparent',
+            color: value === o.v ? 'var(--text)' : 'var(--text-dim)',
+            fontWeight: value === o.v ? 600 : 400,
           }}
           onClick={() => onChange(o.v)}
         >{o.label}</button>
@@ -103,6 +115,37 @@ export function ModeSeg({ mode, setMode }: { mode: 'cross' | 'single'; setMode: 
       { v: 'cross', label: 'cross', title: 'Two readings at right angles and their mean' },
       { v: 'single', label: 'single', title: 'One reading' },
     ]} />
+  );
+}
+
+/** A small button beside a reading or in a list row. */
+const SMALL_BTN = 'btn !h-6 !px-2 text-[11px]';
+
+/** The button that waits for a click in the view: the panel's first
+ *  thing to do, so primary. While it waits it says what to click, and a
+ *  Cancel stands beside it (the button itself cancels too); while the
+ *  measurement runs it says that. */
+export function PickButton({ picking, busy, disabled, onPick, onCancel, label, pickingLabel, busyLabel, title, secondary }: {
+  picking: boolean; busy?: boolean; disabled?: boolean;
+  onPick: () => void; onCancel: () => void;
+  label: string; pickingLabel: string; busyLabel?: string; title?: string;
+  /** A later step's button: outlined. */
+  secondary?: boolean;
+}) {
+  const waiting = picking && !busy;
+  return (
+    <div className="flex gap-1.5">
+      <button
+        className={`btn ${secondary || waiting ? '' : 'btn-primary'} !h-9 flex-1 justify-center text-[12.5px] font-semibold`}
+        disabled={disabled || busy}
+        onClick={waiting ? onCancel : onPick}
+        title={title}
+        style={waiting ? { borderColor: 'var(--accent)', color: 'var(--accent)', background: 'color-mix(in oklch, var(--accent) 14%, transparent)' } : undefined}
+      >
+        {busy ? (busyLabel ?? 'Measuring…') : waiting ? pickingLabel : label}
+      </button>
+      {waiting && <button className="btn !h-9 text-[12px] !px-3" onClick={onCancel} title="Stop waiting for the click">Cancel</button>}
+    </div>
   );
 }
 
@@ -130,39 +173,39 @@ export function SectionReader({ read, setRead, reading, mode, trim, onNudge, alo
     setRead({ ...read, manual });
   };
   return (
-    <div className="flex flex-col gap-1.5 items-center">
+    <div className="flex flex-col gap-2 items-center">
+      <div className="text-[12.5px] w-full flex flex-wrap gap-x-3 gap-y-0.5 items-baseline" style={{ color: 'var(--text)' }}>
+        <span className="mono" style={{ color: 'var(--accent)', fontWeight: 600, fontSize: 15 }}>Ø {mm(reading.diameter)}</span>
+        <span className="mono" style={{ color: JAW1_COLOR }}>d1 {mm(reading.widths[0])}</span>
+        {mode === 'cross' && <span className="mono" style={{ color: JAW2_COLOR }}>d2 {mm(reading.widths[1])}</span>}
+        {read.heightAboveGround != null && <span style={{ color: 'var(--text-dim)' }}>at <span className="mono">{read.heightAboveGround.toFixed(2)} m</span></span>}
+        {reading.manual && <span className="text-[11.5px]" style={{ color: '#e6c068' }}>jaws set by hand</span>}
+      </div>
       <BranchSectionView pts={read.section.pts} jaws={reading.jaws} circle={reading.circle} onJawDrag={onJawDrag} />
-      <div className="flex items-center gap-1.5 w-full">
-        <label className="mono text-[10px] w-[60px]" style={{ color: 'var(--text-dim)' }}>Direction</label>
-        <input type="range" min={0} max={179} step={1} className="flex-1" value={deg}
+      <div className="flex items-center gap-2 w-full">
+        <label className="text-[12px] w-[70px] shrink-0" style={{ color: 'var(--text)' }}>Direction</label>
+        <input type="range" min={0} max={179} step={1} className="flex-1 min-w-0" value={deg} aria-label="Direction"
           onChange={(e) => setRead({ ...read, theta: (parseFloat(e.target.value) * Math.PI) / 180, manual: [null, null] })} />
-        <span className="mono text-[10px] w-[34px] text-right">{deg}°</span>
-        <button className="btn !h-5 !px-1.5 mono text-[9.5px]" title="Turn the jaws to where the section is narrowest"
+        <span className="mono text-[11.5px] w-[34px] text-right">{deg}°</span>
+        <button className={SMALL_BTN} title="Turn the jaws to where the section is narrowest"
           onClick={() => setRead({ ...read, theta: minWidthAngle(read.section.pts, trim), manual: [null, null] })}>narrowest</button>
       </div>
-      <div className="flex items-center gap-1 w-full">
-        <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Move along {along}</span>
+      <div className="flex items-center gap-1 w-full flex-wrap">
+        <span className="text-[12px]" style={{ color: 'var(--text)' }}>Move along {along}</span>
         <span className="flex-1" />
         {[-10, -2, 2, 10].map(d => (
-          <button key={d} className="btn !h-5 !px-1.5 mono text-[9.5px]" onClick={() => onNudge(d)}>{d > 0 ? `+${d}` : d} mm</button>
+          <button key={d} className={`${SMALL_BTN} mono`} onClick={() => onNudge(d)}>{d > 0 ? `+${d}` : d} mm</button>
         ))}
         {reading.manual && (
-          <button className="btn !h-5 !px-1.5 mono text-[9.5px]" title="Close the jaws on the points again"
+          <button className={SMALL_BTN} title="Close the jaws on the points again"
             onClick={() => setRead({ ...read, manual: [null, null] })}>snap jaws</button>
         )}
       </div>
-      <div className="mono text-[11px] w-full flex flex-wrap gap-x-3" style={{ color: 'var(--text)' }}>
-        {read.heightAboveGround != null && <span style={{ color: 'var(--text-dim)' }}>at {read.heightAboveGround.toFixed(2)} m</span>}
-        <span style={{ color: JAW1_COLOR }}>d1 {mm(reading.widths[0])}</span>
-        {mode === 'cross' && <span style={{ color: JAW2_COLOR }}>d2 {mm(reading.widths[1])}</span>}
-        <span style={{ color: 'var(--accent)' }}>Ø {mm(reading.diameter)}</span>
-        {reading.manual && <span style={{ color: '#e6c068' }}>jaws set by hand</span>}
+      <div className="text-[11px] w-full" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
+        Circle fit <span className="mono">{reading.circle ? mm(reading.circle.r * 2) : '—'}</span> · coverage <span className="mono">{reading.coverage == null ? '—' : `${Math.round(reading.coverage * 100)} %`}</span> · <span className="mono">{read.section.count}</span> section points
+        {reading.coverage != null && reading.coverage < 0.5 && '. Seen from one side: a reading across the seen side is sound, the one along it is not.'}
       </div>
-      <div className="mono text-[9.5px] w-full" style={{ color: 'var(--text-mute)' }}>
-        circle fit {reading.circle ? mm(reading.circle.r * 2) : '—'} · coverage {reading.coverage == null ? '—' : `${Math.round(reading.coverage * 100)} %`} · {read.section.count} section points
-        {reading.coverage != null && reading.coverage < 0.5 && ' · seen from one side: a reading across the seen side is sound, the one along it is not'}
-      </div>
-      <div className="flex gap-1 w-full flex-wrap">{children}</div>
+      <div className="flex gap-1.5 w-full flex-wrap">{children}</div>
     </div>
   );
 }
@@ -176,15 +219,15 @@ export function LengthDraftView({ draft, primaryLabel, onSave }: {
   draft: LengthDraft; primaryLabel: string; onSave: (primary: boolean) => void;
 }) {
   return (
-    <div className="flex flex-col gap-1">
-      <div className="mono text-[11px]" style={{ color: 'var(--text)' }}>
-        {METHOD_LABEL[draft.method]}: <span style={{ color: 'var(--accent)' }}>{draft.length.toFixed(3)} m</span>
-        <span style={{ color: 'var(--text-mute)' }}> · {draft.nodes.length} point(s)</span>
+    <div className="flex flex-col gap-1.5">
+      <div className="text-[12px]" style={{ color: 'var(--text)', lineHeight: 1.45 }}>
+        {METHOD_LABEL[draft.method]}: <span className="mono" style={{ color: 'var(--accent)', fontWeight: 600 }}>{draft.length.toFixed(3)} m</span>
+        <span style={{ color: 'var(--text-mute)' }}> · <span className="mono">{draft.nodes.length}</span> point(s)</span>
         {draft.unreached ? <span style={{ color: '#e6c068' }}> · a gap in the scan left part of it out — the length may be short</span> : null}
       </div>
-      <div className="flex gap-1">
-        <button className="btn !h-6 mono text-[10.5px] flex-1 justify-center" disabled={draft.nodes.length < 2} onClick={() => onSave(true)}>{primaryLabel}</button>
-        <button className="btn !h-6 mono text-[10.5px]" disabled={draft.nodes.length < 2} onClick={() => onSave(false)}>Save as other</button>
+      <div className="flex gap-1.5">
+        <button className="btn !h-8 text-[12px] flex-1 justify-center" disabled={draft.nodes.length < 2} onClick={() => onSave(true)}>{primaryLabel}</button>
+        <button className="btn !h-8 text-[12px]" disabled={draft.nodes.length < 2} onClick={() => onSave(false)}>Save as other</button>
       </div>
     </div>
   );
@@ -208,32 +251,32 @@ export function SavedMeasurements({ part, roles, onShowDiameter, onShowLength, o
     : part.diameters;
   return (
     <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-      <div className="px-2 py-1 mono text-[10px]" style={{ color: 'var(--text-dim)', borderBottom: '1px solid var(--line)' }}>Saved on {part.name}</div>
+      <div className="px-2.5 py-1.5 text-[12px] font-semibold" style={{ color: 'var(--text)', background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>Saved on {part.name}</div>
       <div className="max-h-[220px] overflow-y-auto scroll-thin">
         {diameters.map(d => (
-          <div key={d.id} className="flex items-center gap-1.5 px-2 py-1 mono text-[10px]" style={{ borderBottom: '1px solid var(--line)' }}>
-            <span style={{ color: d.role !== 'other' ? 'var(--accent)' : 'var(--text-dim)', minWidth: 34 }}>{DIAMETER_ROLE_LABEL[d.role]}</span>
-            {d.heightAboveGround != null && <span style={{ color: 'var(--text-dim)', minWidth: 46 }}>{d.heightAboveGround.toFixed(2)} m</span>}
+          <div key={d.id} className="flex items-center gap-1.5 px-2.5 py-1 mono text-[11.5px]" style={{ borderBottom: '1px solid var(--line)' }}>
+            <span style={{ color: d.role !== 'other' ? 'var(--accent)' : 'var(--text-dim)', minWidth: 38 }}>{DIAMETER_ROLE_LABEL[d.role]}</span>
+            {d.heightAboveGround != null && <span style={{ color: 'var(--text-dim)', minWidth: 50 }}>{d.heightAboveGround.toFixed(2)} m</span>}
             <span style={{ color: 'var(--text)' }}>{mm(d.diameter)}</span>
-            <span style={{ color: 'var(--text-mute)' }}>{d.mode === 'cross' ? `${mm(d.d1)} × ${mm(d.d2 ?? 0)}` : 'single'}{d.manual ? ' · by hand' : ''}</span>
+            <span className="text-[11px] min-w-0 truncate" style={{ color: 'var(--text-mute)' }}>{d.mode === 'cross' ? `${mm(d.d1)} × ${mm(d.d2 ?? 0)}` : 'single'}{d.manual ? ' · by hand' : ''}</span>
             <span className="flex-1" />
-            <button className="btn !h-5 !px-1.5 mono text-[9.5px]" onClick={() => onShowDiameter(d)}>show</button>
+            <button className={SMALL_BTN} onClick={() => onShowDiameter(d)}>show</button>
             {roles.filter(r => r !== d.role).map(r => (
-              <button key={r} className="btn !h-5 !px-1.5 mono text-[9.5px]" title={`Make this the ${DIAMETER_ROLE_LABEL[r]} reading`}
+              <button key={r} className={SMALL_BTN} title={`Make this the ${DIAMETER_ROLE_LABEL[r]} reading`}
                 onClick={() => onPromote(d.id, r)}>{DIAMETER_ROLE_LABEL[r].toLowerCase()}</button>
             ))}
-            <button className="btn !h-5 !px-1.5 mono text-[9.5px]" onClick={() => onRemove(d.id)}>✕</button>
+            <button className={SMALL_BTN} title="Remove this reading" onClick={() => onRemove(d.id)}>✕</button>
           </div>
         ))}
         {part.lengths.map(l => (
-          <div key={l.id} className="flex items-center gap-1.5 px-2 py-1 mono text-[10px]" style={{ borderBottom: '1px solid var(--line)' }}>
-            <span style={{ color: l.primary ? 'var(--accent)' : 'var(--text-dim)', minWidth: 34 }}>{l.primary ? lengthRoleLabel : 'L'}</span>
+          <div key={l.id} className="flex items-center gap-1.5 px-2.5 py-1 mono text-[11.5px]" style={{ borderBottom: '1px solid var(--line)' }}>
+            <span style={{ color: l.primary ? 'var(--accent)' : 'var(--text-dim)', minWidth: 38 }}>{l.primary ? lengthRoleLabel : 'L'}</span>
             <span style={{ color: 'var(--text)' }}>{l.length.toFixed(3)} m</span>
-            <span style={{ color: 'var(--text-mute)' }}>{METHOD_LABEL[l.method].toLowerCase()}</span>
+            <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>{METHOD_LABEL[l.method].toLowerCase()}</span>
             <span className="flex-1" />
-            <button className="btn !h-5 !px-1.5 mono text-[9.5px]" onClick={() => onShowLength(l)}>show</button>
-            {!l.primary && <button className="btn !h-5 !px-1.5 mono text-[9.5px]" onClick={() => onPromote(l.id)}>make {lengthRoleLabel.toLowerCase()}</button>}
-            <button className="btn !h-5 !px-1.5 mono text-[9.5px]" onClick={() => onRemove(l.id)}>✕</button>
+            <button className={SMALL_BTN} onClick={() => onShowLength(l)}>show</button>
+            {!l.primary && <button className={SMALL_BTN} onClick={() => onPromote(l.id)}>make {lengthRoleLabel.toLowerCase()}</button>}
+            <button className={SMALL_BTN} title="Remove this reading" onClick={() => onRemove(l.id)}>✕</button>
           </div>
         ))}
       </div>

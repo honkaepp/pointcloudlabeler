@@ -3,6 +3,7 @@
 
 import { useMemo, useState } from 'react';
 import { niceTicks, formatTick } from './chart/ticks';
+import { useContainerWidth } from './chart/useContainerWidth';
 import { mean as statMean, median as statMedian } from '../metrics/stats';
 
 interface Props {
@@ -25,16 +26,18 @@ interface Props {
 interface BinHover { ix: number; lo: number; hi: number; count: number; cx: number; cy: number }
 
 export default function MetricHistogram({
-  values, unit, title, xLabel, bins, range, width = 360, height = 240, color = 'var(--accent)',
+  values, unit, title, xLabel, bins, range, width: widthProp = 360, height = 240, color = 'var(--accent)',
 }: Props) {
+  // Drawn at the width the layout gives it; `width` is the first guess.
+  const [box, width] = useContainerWidth<HTMLDivElement>(widthProp);
   const finite = useMemo(() => values.filter(v => Number.isFinite(v)), [values]);
   const [hover, setHover] = useState<BinHover | null>(null);
 
   if (finite.length === 0) {
     return (
-      <div className="flex flex-col gap-1">
-        <div className="mono text-[10px] uppercase tracking-wide" style={{ color: 'var(--text-mute)' }}>{title}</div>
-        <div className="mono text-[11px]" style={{ color: 'var(--text-mute)' }}>no data</div>
+      <div ref={box} className="flex flex-col gap-1">
+        <div className="text-[12.5px] font-semibold" style={{ color: 'var(--text)' }}>{title}</div>
+        <div className="text-[11.5px]" style={{ color: 'var(--text-mute)' }}>No data.</div>
       </div>
     );
   }
@@ -63,10 +66,10 @@ export default function MetricHistogram({
   const median = statMedian(finite);
 
   return (
-    <div className="flex flex-col gap-1 relative">
-      <div className="flex items-baseline justify-between">
-        <div className="mono text-[10px] uppercase tracking-wide" style={{ color: 'var(--text-mute)' }}>{title}</div>
-        <div className="mono text-[10px] tnum" style={{ color: 'var(--text-mute)' }}>
+    <div ref={box} className="flex flex-col gap-1 relative">
+      <div className="flex items-baseline justify-between gap-2 flex-wrap">
+        <div className="text-[12.5px] font-semibold" style={{ color: 'var(--text)' }}>{title}</div>
+        <div className="mono text-[11px] tnum" style={{ color: 'var(--text-mute)' }}>
           n={finite.length} · μ={formatTick(mean)} · med={formatTick(median)} {unit}
         </div>
       </div>
@@ -86,7 +89,7 @@ export default function MetricHistogram({
           <text
             key={`yl-${t}`}
             x={padL - 6} y={yScale(t) + 3}
-            fontSize={10}
+            fontSize={10.5}
             fill="var(--text-mute)"
             textAnchor="end"
             className="mono tnum"
@@ -126,7 +129,7 @@ export default function MetricHistogram({
             />
             <text
               x={xScale(t)} y={padT + innerH + 16}
-              fontSize={10}
+              fontSize={10.5}
               fill="var(--text-mute)"
               textAnchor="middle"
               className="mono tnum"
@@ -139,7 +142,7 @@ export default function MetricHistogram({
         <text
           x={padL + innerW / 2}
           y={height - 4}
-          fontSize={10.5}
+          fontSize={11}
           fill="var(--text-dim)"
           textAnchor="middle"
         >
@@ -148,7 +151,7 @@ export default function MetricHistogram({
         <text
           x={12}
           y={padT + innerH / 2}
-          fontSize={10.5}
+          fontSize={11}
           fill="var(--text-dim)"
           textAnchor="middle"
           transform={`rotate(-90, 12, ${padT + innerH / 2})`}
@@ -158,7 +161,7 @@ export default function MetricHistogram({
       </svg>
       {hover && (
         <div
-          className="pointer-events-none absolute panel rounded-sm px-2 py-1 mono text-[10.5px] tnum"
+          className="pointer-events-none absolute panel rounded-sm px-2 py-1 mono text-[11px] tnum"
           style={{
             left: Math.min(width - 130, Math.max(0, hover.cx)),
             top: Math.max(0, hover.cy - 38),

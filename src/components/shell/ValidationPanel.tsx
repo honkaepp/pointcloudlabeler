@@ -29,10 +29,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
 import type { TreeMetric } from '../../persistence/octreeReader';
 import { loadTreeMetrics } from '../../metrics/loadMetrics';
-import { csvField, csvNum, csvBlob } from '../../io/csv';
+import { csvField, csvNum } from '../../io/csv';
 import { DEFAULT_METRIC_PARAMS } from '../../metrics/params';
 import { useCachedTreeMetrics } from '../../metrics/useCachedTreeMetrics';
 import { saveCsvFile } from '../../io/saveDownload';
+import { Btn, Disclosure, Err, Lead, Note, RunButton, Section, Segmented, Warn } from './panelUi';
+import { ColourKey, ListBox, Slider, Stat, measureError, useStageProgress } from './analyseParts';
 import {
   parseCsv, autoMap, rowsToFieldTrees, matchTrees, statsFor,
   type ParsedCsv, type Mapping, type FieldTree, type Match, type MetricStats,
@@ -101,11 +103,12 @@ export default function ValidationPanel() {
       setMetrics(res);
       setMetricsAt(Date.now());
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(measureError(e));
     } finally {
       setComputing(false);
     }
   }, [desktop, octree?.dir, api]);
+  const metricsPct = useStageProgress(computing, 'metrics');
 
   // Auto-load on open. Not forced: with the plot already measured by
   // any other panel this returns from the shared cache without touching
@@ -186,7 +189,7 @@ export default function ValidationPanel() {
     const allMax = Math.max(activeStats.xMax * k, activeStats.yMax * k) * 1.05;
     const range = allMax - allMin || 1;
 
-    const padL = 36, padB = 28, padT = 12, padR = 12;
+    const padL = 44, padB = 32, padT = 12, padR = 12;
     const plotW = cssW - padL - padR;
     const plotH = cssH - padT - padB;
     const toPx = (x: number, y: number) => [
@@ -199,8 +202,8 @@ export default function ValidationPanel() {
     ctx.strokeRect(padL - 0.5, padT - 0.5, plotW + 1, plotH + 1);
 
     // Gridlines + tick labels — choose 4–5 ticks across the range.
-    ctx.font = '9px ui-monospace,monospace';
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.font = '10.5px ui-monospace,monospace';
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
     const ticks = niceTicks(allMin, allMin + range, 4);
     ctx.strokeStyle = 'rgba(255,255,255,0.05)';
     for (const t of ticks) {
@@ -210,8 +213,8 @@ export default function ValidationPanel() {
       ctx.moveTo(px, padT); ctx.lineTo(px, cssH - padB);
       ctx.moveTo(padL, py); ctx.lineTo(cssW - padR, py);
       ctx.stroke();
-      ctx.fillText(t.toFixed(axis.decimals), px - 8, cssH - padB + 10);
-      ctx.fillText(t.toFixed(axis.decimals), 2, py + 3);
+      ctx.fillText(t.toFixed(axis.decimals), px - 8, cssH - padB + 12);
+      ctx.fillText(t.toFixed(axis.decimals), 16, py + 4);
     }
 
     // 1:1 line.
@@ -252,14 +255,16 @@ export default function ValidationPanel() {
     }
 
     // Axis labels.
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.font = '10px ui-monospace,monospace';
-    ctx.fillText(`caliper ${axisLabel}`, cssW / 2 - 32, cssH - 4);
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`field ${axisLabel}`, padL + plotW / 2, cssH - 4);
     ctx.save();
-    ctx.translate(10, cssH / 2 + 32);
+    ctx.translate(11, padT + plotH / 2);
     ctx.rotate(-Math.PI / 2);
-    ctx.fillText(`PointCloudLabeler ${axisLabel}`, 0, 0);
+    ctx.fillText(`program ${axisLabel}`, 0, 0);
     ctx.restore();
+    ctx.textAlign = 'start';
   }, [activeStats, matchResult, view, axis]);
 
   // --- CSV export ---
@@ -312,10 +317,34 @@ export default function ValidationPanel() {
   }, [matchResult]);
 
   // --- Render -----------------------------------------------------------
+  const [colsOpen, setColsOpen] = useState(false);
+  const needCols = !!mapping && (mapping.xCol < 0 || mapping.yCol < 0);
+  const colName = (i: number) => (parsed && i >= 0 ? parsed.headers[i] : '—');
+  const colSummary = mapping
+    ? `X ${colName(mapping.xCol)} · Y ${colName(mapping.yCol)} · DBH ${colName(mapping.dbhCol)} · height ${colName(mapping.heightCol)}`
+    : '';
+  const unit = view === 'dbh' ? 'cm' : 'm';
+  const k = view === 'dbh' ? 100 : 1;
+  const setCol = (key: keyof Mapping) => (v: number) => { if (mapping) setMapping({ ...mapping, [key]: v }); };
+
   return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 460 }}>
-      {/* Load field CSV */}
-      <div className="flex items-center gap-1.5">
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Compares the program's DBH and height with the trees you measured in the field, tree by tree: how far off they
+        are on average (bias), how widely they scatter (RMSE) and how well they agree (R²).
+      </Lead>
+
+      {(computing || !metrics) && (
+        <div className="flex flex-col gap-1.5">
+          {!metrics && !computing && <Note>The segmented trees have not been measured yet. It takes one pass over the cloud; your edits are saved first.</Note>}
+          <RunButton busy={computing} disabled={!desktop?.octreeTreeMetrics || !octree?.dir} onClick={() => void computeMetrics(true)}
+            label="Measure the trees" busyLabel="Measuring the trees…" pct={metricsPct} cancelStages={['metrics']} secondary
+            title="Measure the segmented trees, so there are trees to pair the field trees with" />
+        </div>
+      )}
+      {error && <Err>{error}</Err>}
+
+      <Section title="1 · Field trees">
         <input
           ref={fileInputRef}
           type="file"
@@ -327,174 +356,122 @@ export default function ValidationPanel() {
             e.target.value = '';
           }}
         />
-        <button
-          className="btn !h-7 !px-2 mono text-[11px] flex-1"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          {fileName ? `↻ ${fileName}` : 'Load field CSV…'}
-        </button>
-        {!metrics && (
-          <button
-            className="btn !h-7 !px-2 mono text-[11px]"
-            disabled={!desktop?.octreeTreeMetrics || !octree?.dir || computing}
-            onClick={() => void computeMetrics(true)}
-            title="Run PointCloudLabeler per-tree metrics so the panel has detected trees to match against"
-          >
-            {computing ? '…' : 'Compute metrics'}
-          </button>
+        {!parsed && (
+          <Note>
+            A table (.csv, .txt or .tsv), one tree per row, with X and Y in the same coordinate system as the cloud;
+            DBH in cm and height in m if measured. The separator, a header row and a decimal comma are found by themselves.
+          </Note>
         )}
-      </div>
+        <Btn primary={!parsed} onClick={() => fileInputRef.current?.click()}>
+          {fileName ? 'Load another table…' : 'Load the field table…'}
+        </Btn>
+        {parsed && mapping && (
+          <>
+            <div className="text-[12px]" style={{ color: 'var(--text)' }}>
+              <span className="mono" title={fileName ?? undefined}>{fileName}</span>
+              <span style={{ color: 'var(--text-mute)' }}>
+                {' '}· {parsed.rows.length} row{parsed.rows.length === 1 ? '' : 's'} · separated by {SEPARATOR_NAME[parsed.delimiter] ?? `“${parsed.delimiter}”`}
+                {parsed.hasHeader ? ' · with a header' : ' · no header'}{parsed.decimalComma ? ' · decimal comma' : ''}
+              </span>
+            </div>
+            {needCols && <Err>Choose the X and Y columns below: the trees cannot be placed without them.</Err>}
+            <Disclosure title="Columns" open={colsOpen || needCols} setOpen={setColsOpen} summary={colSummary}>
+              <div className="flex flex-col gap-1.5">
+                <ColMap label="X (easting)" v={mapping.xCol} headers={parsed.headers} onChange={setCol('xCol')} />
+                <ColMap label="Y (northing)" v={mapping.yCol} headers={parsed.headers} onChange={setCol('yCol')} />
+                <ColMap label="DBH (cm)" v={mapping.dbhCol} headers={parsed.headers} optional onChange={setCol('dbhCol')} />
+                <ColMap label="Height (m)" v={mapping.heightCol} headers={parsed.headers} optional onChange={setCol('heightCol')} />
+                <ColMap label="Species" v={mapping.speciesCol} headers={parsed.headers} optional onChange={setCol('speciesCol')} />
+                <ColMap label="Field id" v={mapping.idCol} headers={parsed.headers} optional onChange={setCol('idCol')} />
+              </div>
+            </Disclosure>
+          </>
+        )}
+      </Section>
 
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
-      )}
-
-      {!parsed && (
-        <div className="mono text-[10.5px] px-1.5 py-2" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
-          Load a field CSV with caliper-measured DBH (cm), optional hypsometer height (m), and GPS X / Y in the SAME coordinate system as the point cloud (UTM, ETRS-TM35FIN, …). PointCloudLabeler auto-detects the delimiter and header row and tries to map columns by name — adjust the dropdowns below if it gets one wrong.
-        </div>
-      )}
-
-      {/* Column mapping */}
-      {parsed && mapping && (
-        <div className="rounded-md p-2 flex flex-col gap-1" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>
-            {parsed.rows.length} field row{parsed.rows.length === 1 ? '' : 's'} · delim "{parsed.delimiter === '\t' ? 'tab' : parsed.delimiter}"{parsed.hasHeader ? ' · with header' : ' · no header'}{parsed.decimalComma ? ' · decimal comma (24,7 = 24.7)' : ''}
-          </div>
-          <ColMap label="X (easting)*" v={mapping.xCol} headers={parsed.headers} onChange={(v) => setMapping({ ...mapping, xCol: v })} />
-          <ColMap label="Y (northing)*" v={mapping.yCol} headers={parsed.headers} onChange={(v) => setMapping({ ...mapping, yCol: v })} />
-          <ColMap label="DBH (cm)" v={mapping.dbhCol} headers={parsed.headers} optional onChange={(v) => setMapping({ ...mapping, dbhCol: v })} />
-          <ColMap label="Height (m)" v={mapping.heightCol} headers={parsed.headers} optional onChange={(v) => setMapping({ ...mapping, heightCol: v })} />
-          <ColMap label="Species" v={mapping.speciesCol} headers={parsed.headers} optional onChange={(v) => setMapping({ ...mapping, speciesCol: v })} />
-          <ColMap label="Field id" v={mapping.idCol} headers={parsed.headers} optional onChange={(v) => setMapping({ ...mapping, idCol: v })} />
-        </div>
-      )}
-
-      {/* Search radius */}
       {parsed && (
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>Search radius</label>
-          <input
-            type="range" min={0.5} max={6.0} step={0.25}
-            value={searchRadius}
-            onChange={(e) => setSearchRadius(parseFloat(e.target.value))}
-            className="flex-1"
-          />
-          <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{searchRadius.toFixed(2)} m</span>
-        </div>
+        <Section title="2 · Pairing">
+          <Slider label="Search radius" value={searchRadius} min={0.5} max={6.0} step={0.25}
+            onChange={setSearchRadius} show={`${searchRadius.toFixed(2)} m`}
+            hint="How far apart a field tree and a segmented tree may stand and still be paired. Keep it under the distance between neighbours." />
+          {matchResult && (
+            <div className="text-[12px]" style={{ color: 'var(--text)' }}>
+              <span className="mono">{matchResult.matches.length}</span> paired
+              <span style={{ color: matchResult.unmatchedField.length > 0 ? 'var(--text)' : 'var(--text-dim)' }}>
+                {' '}· <span className="mono">{matchResult.unmatchedField.length}</span> field tree{matchResult.unmatchedField.length === 1 ? '' : 's'} with no partner
+              </span>
+              <span style={{ color: 'var(--text-mute)' }}>
+                {' '}· <span className="mono">{matchResult.unmatchedPointCloudLabeler.length}</span> segmented tree{matchResult.unmatchedPointCloudLabeler.length === 1 ? '' : 's'} not claimed
+              </span>
+            </div>
+          )}
+        </Section>
       )}
 
-      {/* Match summary */}
       {matchResult && (
-        <div className="mono text-[10.5px] flex items-center flex-wrap" style={{ color: 'var(--text-dim)' }}>
-          <span>{matchResult.matches.length} matched</span>
-          <span style={{ color: 'var(--text-mute)' }}> · </span>
-          <span style={{ color: matchResult.unmatchedField.length > 0 ? '#e6c068' : 'var(--text-dim)' }}>{matchResult.unmatchedField.length} field unmatched</span>
-          <span style={{ color: 'var(--text-mute)' }}> · </span>
-          <span style={{ color: 'var(--text-mute)' }}>{matchResult.unmatchedPointCloudLabeler.length} PointCloudLabeler not claimed</span>
-          <span className="flex-1" />
-          <button className="btn !h-5 !px-1.5 mono text-[10px]" onClick={exportCsv} disabled={matchResult.matches.length === 0 && matchResult.unmatchedField.length === 0}>CSV</button>
-        </div>
-      )}
-
-      {/* Metric toggle */}
-      {matchResult && (
-        <div className="flex items-center gap-1.5">
-          <button
-            className="btn !h-7 !px-2 mono text-[11px] flex-1"
-            style={{
-              background: view === 'dbh' ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : undefined,
-              color: view === 'dbh' ? 'var(--accent)' : undefined,
-              borderColor: view === 'dbh' ? 'var(--accent)' : undefined,
-            }}
-            onClick={() => setView('dbh')}
-          >
-            DBH {dbhStats ? `(n=${dbhStats.n})` : ''}
-          </button>
-          <button
-            className="btn !h-7 !px-2 mono text-[11px] flex-1"
-            style={{
-              background: view === 'height' ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : undefined,
-              color: view === 'height' ? 'var(--accent)' : undefined,
-              borderColor: view === 'height' ? 'var(--accent)' : undefined,
-            }}
-            onClick={() => setView('height')}
-            disabled={!heightStats}
-          >
-            Height {heightStats ? `(n=${heightStats.n})` : '(no data)'}
-          </button>
-        </div>
-      )}
-
-      {/* Stats card */}
-      {activeStats && (
-        <div className="rounded-md p-2 flex flex-col gap-1" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <StatRow label="Bias (PointCloudLabeler − caliper)" value={`${(activeStats.bias * (view === 'dbh' ? 100 : 1)).toFixed(2)} ${view === 'dbh' ? 'cm' : 'm'}`} hint="positive = PointCloudLabeler overestimates" />
-          <StatRow label="RMSE" value={`${(activeStats.rmse * (view === 'dbh' ? 100 : 1)).toFixed(2)} ${view === 'dbh' ? 'cm' : 'm'}`} />
-          <StatRow label="R²" value={Number.isFinite(activeStats.r2) ? activeStats.r2.toFixed(3) : '—'} />
-          <StatRow
-            label="Linear fit"
-            value={Number.isFinite(activeStats.slope)
-              ? `y = ${activeStats.slope.toFixed(3)} x + ${(activeStats.intercept * (view === 'dbh' ? 100 : 1)).toFixed(2)} ${view === 'dbh' ? 'cm' : 'm'}`
-              : '— (every caliper reading is the same value)'}
-            hint="pointcloudlabeler as a function of caliper" />
-          <StatRow label="Pairs" value={`${activeStats.n}`} hint="matched trees these figures rest on" />
+        <Section title="3 · Agreement" sub="program − field">
+          <Segmented value={view} onChange={setView} label="Measurement" options={[
+            { v: 'dbh' as const, label: `DBH${dbhStats ? ` · ${dbhStats.n} pairs` : ''}` },
+            { v: 'height' as const, label: heightStats && heightStats.n > 0 ? `Height · ${heightStats.n} pairs` : 'Height · no data', title: heightStats ? undefined : 'The field table has no heights' },
+          ]} />
+          {activeStats && (
+            <div className="flex flex-col">
+              <Stat label="Bias" value={`${(activeStats.bias * k).toFixed(2)} ${unit}`} hint="positive: the program measures more" width={88} />
+              <Stat label="RMSE" value={`${(activeStats.rmse * k).toFixed(2)} ${unit}`} width={88} />
+              <Stat label="R²" value={Number.isFinite(activeStats.r2) ? activeStats.r2.toFixed(3) : '—'} width={88} />
+              <Stat label="Linear fit" width={88}
+                value={Number.isFinite(activeStats.slope)
+                  ? `${activeStats.slope.toFixed(3)} × field ${activeStats.intercept >= 0 ? '+' : '−'} ${Math.abs(activeStats.intercept * k).toFixed(2)} ${unit}`
+                  : '—'}
+                hint={Number.isFinite(activeStats.slope) ? 'the program as a line of the field' : 'every field reading is the same value'} />
+              <Stat label="Pairs" value={`${activeStats.n}`} hint="the trees these figures rest on" width={88} />
+            </div>
+          )}
           {/* A finite number is not a measurement. The metrics pass reports
               a height of 0 for a tree with no ground surface beneath it, and
               field sheets write 0 for "not measured" — both used to enter the
               statistics as a real reading and drag bias and RMSE with them. */}
-          {activeStats.nUnusable > 0 && (
-            <div className="mono text-[10px] px-1.5 py-1 rounded-sm mt-1" style={{ color: '#e6c068', background: 'rgba(230,192,104,0.10)', border: '1px solid rgba(230,192,104,0.35)' }}>
-              {activeStats.nUnusable} more matched pair{activeStats.nUnusable === 1 ? '' : 's'} had no usable {view === 'dbh' ? 'diameter' : 'height'} on one side or the other, so {activeStats.nUnusable === 1 ? 'it is' : 'they are'} in none of these figures.
+          {activeStats && activeStats.nUnusable > 0 && (
+            <Warn>
+              {activeStats.nUnusable} more paired tree{activeStats.nUnusable === 1 ? '' : 's'} had no usable {view === 'dbh' ? 'diameter' : 'height'} on one side or the other, so {activeStats.nUnusable === 1 ? 'it is' : 'they are'} in none of these figures.
+            </Warn>
+          )}
+          {activeStats && (
+            <div className="flex flex-col gap-1.5">
+              <div className="rounded-md" style={{ border: '1px solid var(--line)', background: 'rgba(0,0,0,0.18)', height: 260 }}>
+                <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
+              </div>
+              <ColourKey items={[['rgba(120,180,240,0.85)', 'a pair'], ['rgba(255,255,255,0.45)', 'dashed: 1:1'], ['#67d391', 'the fitted line']]} />
             </div>
           )}
-        </div>
-      )}
-
-      {/* Scatter canvas */}
-      {activeStats && (
-        <div className="rounded-md" style={{ border: '1px solid var(--line)', background: 'rgba(0,0,0,0.18)', height: 260 }}>
-          <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
-        </div>
+          <Btn onClick={exportCsv} disabled={matchResult.matches.length === 0 && matchResult.unmatchedField.length === 0}
+            title="Every pair, then every field tree with no partner">Export CSV</Btn>
+        </Section>
       )}
 
       {/* Unmatched field rows — these are the ones worth a manual review. */}
       {matchResult && matchResult.unmatchedField.length > 0 && (
-        <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-          <div className="px-2 py-1 mono text-[10px]" style={{ color: 'var(--text-dim)', background: 'rgba(230,192,104,0.06)', borderBottom: '1px solid var(--line)' }}>
-            Unmatched field rows ({matchResult.unmatchedField.length}) — outside the search radius
-          </div>
-          <div className="max-h-[120px] overflow-y-auto scroll-thin">
-            {matchResult.unmatchedField.slice(0, 50).map((f) => (
-              <div key={f.rowIdx} className="flex items-center gap-2 px-2 py-1" style={{ borderBottom: '1px solid var(--line)' }}>
-                <span className="mono text-[10.5px]" style={{ color: 'var(--text)', width: 50 }}>{f.fieldId}</span>
-                <span className="mono text-[10px] flex-1" style={{ color: 'var(--text-dim)' }}>
-                  ({f.x.toFixed(1)}, {f.y.toFixed(1)})
-                </span>
-                <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-                  {Number.isFinite(f.caliperDbh) ? `DBH ${(f.caliperDbh * 100).toFixed(1)} cm` : ''}
-                  {f.species ? ` · ${f.species}` : ''}
-                </span>
-              </div>
-            ))}
-            {matchResult.unmatchedField.length > 50 && (
-              <div className="px-2 py-1 mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
-                + {matchResult.unmatchedField.length - 50} more — increase the search radius or check the CRS.
-              </div>
-            )}
-          </div>
-        </div>
+        <ListBox title={`Field trees with no partner (${matchResult.unmatchedField.length})`}
+          aside={<span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>no tree within the radius</span>} maxHeight={140}>
+          {matchResult.unmatchedField.slice(0, 50).map((f) => (
+            <div key={f.rowIdx} className="flex items-baseline gap-2 px-2.5 py-1 text-[12px]" style={{ borderBottom: '1px solid var(--line)' }}>
+              <span className="mono" style={{ color: 'var(--text)', width: 56 }}>{f.fieldId}</span>
+              <span className="mono flex-1" style={{ color: 'var(--text-dim)' }}>
+                {f.x.toFixed(1)}, {f.y.toFixed(1)}
+              </span>
+              <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>
+                {Number.isFinite(f.caliperDbh) ? `DBH ${(f.caliperDbh * 100).toFixed(1)} cm` : ''}
+                {f.species ? ` · ${f.species}` : ''}
+              </span>
+            </div>
+          ))}
+          {matchResult.unmatchedField.length > 50 && (
+            <div className="px-2.5 py-1 text-[11px]" style={{ color: 'var(--text-mute)' }}>
+              and {matchResult.unmatchedField.length - 50} more. Many with no partner usually means another coordinate system or a shift: compare a few positions in the view before widening the radius.
+            </div>
+          )}
+        </ListBox>
       )}
-    </div>
-  );
-}
-
-function StatRow({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="flex items-baseline gap-2">
-      <span className="mono text-[10px]" style={{ color: 'var(--text-dim)', width: 140 }}>{label}</span>
-      <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>{value}</span>
-      {hint && <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>{hint}</span>}
     </div>
   );
 }
@@ -503,20 +480,23 @@ function ColMap({ label, v, headers, onChange, optional }: {
   label: string; v: number; headers: string[]; onChange: (v: number) => void; optional?: boolean;
 }) {
   return (
-    <div className="flex items-center gap-1.5">
-      <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>{label}</label>
+    <label className="flex items-center gap-2">
+      <span className="text-[12px] shrink-0" style={{ width: 96, color: 'var(--text)' }}>{label}</span>
       <select
-        className="bg-transparent mono text-[10.5px] flex-1 px-1 py-0.5"
-        style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
+        className="text-[12px] rounded-md px-2 py-1 flex-1 min-w-0"
+        style={{ background: 'var(--wash-2)', border: '1px solid var(--line)', color: 'var(--text)' }}
         value={v}
         onChange={(e) => onChange(parseInt(e.target.value, 10))}
       >
-        {optional && <option value={-1}>—</option>}
+        {optional ? <option value={-1}>— not in the table</option> : v < 0 && <option value={-1}>— choose a column</option>}
         {headers.map((h, i) => <option key={i} value={i}>{h}</option>)}
       </select>
-    </div>
+    </label>
   );
 }
+
+/** The field table's separator, in words. */
+const SEPARATOR_NAME: Record<string, string> = { '\t': 'tabs', ' ': 'spaces', ';': 'semicolons', ',': 'commas' };
 
 /** Choose ~`approx` "nice" tick values across [lo, hi] for axis labels. */
 function niceTicks(lo: number, hi: number, approx: number): number[] {

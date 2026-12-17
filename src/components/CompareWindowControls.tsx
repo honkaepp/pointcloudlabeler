@@ -136,7 +136,7 @@ function CameraSeg({ value, onChange }: { value: CameraLink; onChange: (v: Camer
   return (
     <div className="flex rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
       {CAMERA.map(o => (
-        <button key={o.v} title={o.title} className="mono text-[10px] px-2 py-0.5"
+        <button key={o.v} title={o.title} className="text-[11px] px-2 py-0.5"
           style={{
             background: value === o.v ? 'color-mix(in oklch, var(--accent) 22%, transparent)' : 'transparent',
             color: value === o.v ? 'var(--accent)' : 'var(--text-dim)',
@@ -159,9 +159,9 @@ function LinkControls({ onError }: { onError: (e: string) => void }) {
       <label className="flex items-center gap-1" title="A colour mode chosen in one window is chosen in the other">
         <input type="checkbox" checked={st.link.colors} onChange={(e) => setLink({ colors: e.target.checked })} />colours
       </label>
-      <button className="btn !h-6 !px-1.5 mono text-[10.5px]" title="The editor on the left half of its screen, the second window on the right"
+      <button className="btn !h-6 !px-1.5 text-[11.5px]" title="The editor on the left half of its screen, the second window on the right"
         onClick={() => void d?.compareWindowArrange?.().catch((e: unknown) => onError(String(e)))}>⇆ side by side</button>
-      <button className="btn !h-6 !px-1.5 mono text-[10.5px]" title="Close the second window"
+      <button className="btn !h-6 !px-1.5 text-[11.5px]" title="Close the second window"
         onClick={() => { void d?.compareWindowClose?.().then(() => { if (!isCompare) setCompare({ otherOpen: false }); }); }}>✕ close</button>
     </div>
   );
@@ -199,7 +199,7 @@ export default function CompareWindowControls({ compact = true }: { compact?: bo
 
   if (!compact || st.role === 'compare') {
     return (
-      <div className="flex items-center gap-1.5 px-2 mono text-[10px]" style={{ color: 'var(--text-dim)' }}>
+      <div className="flex items-center gap-1.5 px-2 text-[11px]" style={{ color: 'var(--text-dim)' }}>
         <LinkControls onError={setErr} />
         {err && <span style={{ color: '#e0506b' }} title={err}>!</span>}
       </div>
@@ -223,10 +223,10 @@ export default function CompareWindowControls({ compact = true }: { compact?: bo
   const on = st.otherOpen ? { color: 'var(--accent)', borderColor: 'var(--accent)' } : undefined;
 
   return (
-    <div ref={box} className="flex items-center px-2 mono text-[10px]" style={{ color: 'var(--text-dim)' }}>
-      <button className="btn !h-6 mono text-[10.5px] !rounded-r-none" disabled={main.disabled} style={on}
+    <div ref={box} className="flex items-center px-2 text-[11px]" style={{ color: 'var(--text-dim)' }}>
+      <button className="btn !h-6 text-[11.5px] !rounded-r-none" disabled={main.disabled} style={on}
         title={main.title} onClick={() => { setMenu(null); void main.run(); }}>{main.label}</button>
-      <button className="btn !h-6 !px-1.5 mono text-[10.5px] !rounded-l-none" disabled={main.disabled}
+      <button className="btn !h-6 !px-1.5 text-[11.5px] !rounded-l-none" disabled={main.disabled}
         style={{ ...on, borderLeftWidth: 0 }}
         title={project ? 'Open one of this project’s datasets in the second window; link the two windows’ cameras and colours' : 'Open a project first'}
         aria-haspopup="menu" aria-expanded={!!menu}
@@ -236,7 +236,7 @@ export default function CompareWindowControls({ compact = true }: { compact?: bo
           editor below them, which is stacked at the same level and comes
           later — the menu opened unseen. */}
       {menu && createPortal(
-        <div ref={pop} role="menu" className="fixed rounded-md py-1 max-h-[420px] overflow-y-auto scroll-thin mono text-[10px]"
+        <div ref={pop} role="menu" className="fixed rounded-md py-1 max-h-[420px] overflow-y-auto scroll-thin text-[11px]"
           style={{ top: at.top, right: at.right, zIndex: 70, color: 'var(--text-dim)', background: 'var(--bg-elev, #0d1611)', border: '1px solid var(--line)', minWidth: 300, boxShadow: '0 8px 24px rgba(0,0,0,0.4)' }}>
           {st.otherOpen && (
             <div className="px-2 py-1.5 flex flex-col gap-1" style={{ borderBottom: '1px solid var(--line)' }}>

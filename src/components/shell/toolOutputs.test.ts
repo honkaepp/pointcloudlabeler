@@ -120,10 +120,11 @@ describe('every long run can be stopped', () => {
     expect(helper).toMatch(/export function cancelStage\(\.\.\.stages: string\[\]\)/);
     const want: Array<[string, string[]]> = [
       ['src/components/shell/SegmentPanel.tsx', ["'segment'", "'li2012'", "'treeiso'", "'leafwood'", "'deadwood'"]],
-      ['src/modules/MetricsModule.tsx', ["cancelStage('metrics')", "cancelStage('stemfit')", "cancelStage('qsm')"]],
-      ['src/components/shell/GroundPanel.tsx', ["cancelStage('classify_ground', 'terrain')", "cancelStage('terrain', 'classify_ground')"]],
-      ['src/components/shell/DensityMetricsPanel.tsx', ["cancelStage('density')"]],
-      ['src/components/shell/PointQcPanel.tsx', ["cancelStage('pointqc')"]],
+      ['src/modules/MetricsModule.tsx', ["cancelStages={['metrics']}", "cancelStages={['stemfit']}", "cancelStages={['qsm']}"]],
+      ['src/modules/InventoryModule.tsx', ["cancelStages={['metrics']}"]],
+      ['src/components/shell/GroundPanel.tsx', ["cancelStages={['classify_ground', 'terrain']}", "cancelStages={['terrain', 'classify_ground']}"]],
+      ['src/components/shell/DensityMetricsPanel.tsx', ["cancelStages={['density']}"]],
+      ['src/components/shell/PointQcPanel.tsx', ["cancelStages={['pointqc']}"]],
       ['src/components/shell/SubsetPanel.tsx', ["cancelStage('subset')"]],
       ['src/components/shell/EditorShell.tsx', ["cancelStage('export')"]],
       ['src/components/shell/RegistrationPanel.tsx', ['cancelStage(ALIGN_STAGE)']],
@@ -134,6 +135,6 @@ describe('every long run can be stopped', () => {
       for (const n of needles) expect(src, `${file} lacks ${n}`).toContain(n);
     }
     // The one rewrite that cannot stop half-way has no Cancel.
-    expect(read('src/components/shell/SegmentPanel.tsx')).toMatch(/onClick=\{run\} label="Add deadwood columns"/);
+    expect(read('src/components/shell/SegmentPanel.tsx')).toMatch(/onClick=\{\(\) => void run\(\)\} label="Add deadwood columns" busyLabel="Adding…" pct=\{r\.pct\} \/>/);
   });
 });

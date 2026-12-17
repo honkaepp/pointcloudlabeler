@@ -45,7 +45,7 @@ describe('the Tree review panel fits its frame', () => {
     expect(start).toBeGreaterThan(0);
     const block = PANEL.slice(PANEL.lastIndexOf('<select', start), PANEL.indexOf('<Hint>', start));
     expect(block).toMatch(/<select\b[\s\S]*?className="w-full min-w-0/);
-    expect(block).toMatch(/<button\b[\s\S]*?className="btn !h-7 w-full/);
+    expect(block).toMatch(/<button\b[\s\S]*?className="btn !h-8 w-full/);
     // The count stays on the button — it is what tells the user how many
     // trees one click relabels.
     expect(block).toContain('Assign → {realTrees}');
@@ -54,7 +54,7 @@ describe('the Tree review panel fits its frame', () => {
   it('keeps the count row and the review row on one line each', () => {
     // The label gives way (truncates) and the chip group never shrinks,
     // so neither row can wrap or overflow whatever the numbers are.
-    const labels = PANEL.match(/<span className="mono text-\[10(?:\.5)?px\] truncate min-w-0"/g) ?? [];
+    const labels = PANEL.match(/<span className="text-\[11\.5px\] truncate min-w-0"/g) ?? [];
     expect(labels.length, 'count label + reviewed label').toBe(2);
     const chipGroups = PANEL.match(/<div className="flex items-center gap-1 shrink-0">/g) ?? [];
     expect(chipGroups.length, 'sort chips + status chips').toBe(2);

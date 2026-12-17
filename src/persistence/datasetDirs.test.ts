@@ -34,8 +34,10 @@ describe('one dataset directory, two spellings', () => {
     expect(panel, 'the target list still filters the baseline by ===').toMatch(/octreeList\.filter\(\(e\) => !sameDir\(e\.dir, baselineDir\)\)/);
     expect(panel, 'a dataset is still compared to the open cloud by ===').not.toMatch(/=== octree\?\.dir|octree\?\.dir ===/);
     expect(panel, 'the baseline defaults to a spelling the list may not have').toMatch(/setBaselineDir\(findDir\(baselineCandidates, octree\?\.dir\)\?\.dir \?\? baselineCandidates\[0\]\.dir\);/);
-    // The height-frame choice shows whenever a target is chosen — not
-    // only when both entries were found and the guess said mismatch.
-    expect(panel).toMatch(/\{targetDir && \(\s*<div className="flex flex-col gap-1">\s*\{baselineEntry && targetEntry && frameSuggestion\.mismatch && \(/);
+    // The height-frame choice is there whenever a target is chosen — not
+    // only when both entries were found and the guess said mismatch —
+    // under the transfer's More options, which a mismatch opens.
+    expect(panel).toMatch(/\{targetDir && \(\s*<div className="flex flex-col gap-2">\s*<Note>Heights: which z each side is matched in\.<\/Note>/);
+    expect(panel).toMatch(/open=\{transferMore \|\| \(!!targetDir && frameSuggestion\.mismatch\)\}/);
   });
 });

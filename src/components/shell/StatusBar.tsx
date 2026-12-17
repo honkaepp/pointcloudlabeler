@@ -58,14 +58,14 @@ export default function StatusBar({ cursorRef }: Props) {
           <Sep />
         </>
       )}
-      <Field label="cursor" value={cursor
+      <Field label="cursor" title="The point under the mouse: x, y, z in the dataset's coordinates" value={cursor
         ? `${cursor.x.toFixed(2)}, ${cursor.y.toFixed(2)}, ${cursor.z.toFixed(2)}`
         : '—'}
       />
       <Sep />
-      <Field label="visible" value={`${formatPoints(stats.visiblePoints)} / ${formatPoints(stats.loadedPoints)} pts`} />
+      <Field label="drawn" title="Points drawn now / points loaded from disk: the rest of the cloud loads as you come closer (Display → Performance sets the budget)" value={`${formatPoints(stats.visiblePoints)} / ${formatPoints(stats.loadedPoints)} pts`} />
       <Sep />
-      <Field label="nodes" value={`${stats.visibleNodes} / ${stats.loadedNodes}${stats.pendingNodes > 0 ? ` (+${stats.pendingNodes})` : ''}`} />
+      <Field label="nodes" title="Octree nodes drawn / loaded (+ still loading)" value={`${stats.visibleNodes} / ${stats.loadedNodes}${stats.pendingNodes > 0 ? ` (+${stats.pendingNodes})` : ''}`} />
       <Sep />
       <Field
         label="selection"
@@ -108,19 +108,20 @@ export default function StatusBar({ cursorRef }: Props) {
       {octree && (
         <Field
           label="total"
-          value={`${formatPoints(octree.meta.pointCount)} pts · ${octree.meta.tiles.length} tiles`}
+          title="Every point of the dataset, in this many octree files"
+          value={`${formatPoints(octree.meta.pointCount)} pts · ${octree.meta.tiles.length} files`}
         />
       )}
       <Sep />
-      <Field label="fps" value={`${fps || '—'}`} />
+      <Field label="fps" title="Frames drawn per second" value={`${fps || '—'}`} />
     </div>
   );
 }
 
-function Field({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
+function Field({ label, value, accent, title }: { label: string; value: string; accent?: boolean; title?: string }) {
   return (
-    <div className="flex items-center gap-1.5">
-      <span style={{ color: 'var(--text-mute)', textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: 9.5 }}>
+    <div className="flex items-center gap-1.5" title={title}>
+      <span style={{ color: 'var(--text-mute)', textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: 10 }}>
         {label}
       </span>
       <span style={{ color: accent ? 'var(--accent)' : 'var(--text-dim)' }}>{value}</span>

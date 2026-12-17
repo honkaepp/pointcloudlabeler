@@ -22,6 +22,8 @@ import { computePlotStats } from '../../metrics/plotStats';
 import {
   useEdgeSetting, setEdgeSetting, HALFCOUNT_BUFFER_MIN, HALFCOUNT_BUFFER_MAX,
 } from '../../metrics/edgeCorrection';
+import { Btn, Err, Lead, LinkBtn, Note, Ok, Row, Section, Segmented } from './panelUi';
+import { Slider } from './measureUi';
 
 interface Desktop {
   octreeTreeMetrics?: (
@@ -39,6 +41,9 @@ export default function PlotBoundaryPanel() {
   // Auto-load metrics + QSM so the per-hectare stats can be live.
   const [metrics, setMetrics] = useState<TreeMetric[] | null>(null);
   const [qsm, setQsm] = useState<QsmResult | null>(null);
+  // A failed load of the metrics, apart from a boundary that could not
+  // be applied or saved: each shows where it belongs.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -51,6 +56,7 @@ export default function PlotBoundaryPanel() {
       // visible loading state the panel just sits there looking blank or
       // stale, which reads as broken rather than busy.
       setBusy(true);
+      setLoadError(null);
       try {
         if (desktop.octreeTreeMetrics) {
           const t = await loadTreeMetrics(desktop, octree.dir);
@@ -61,7 +67,7 @@ export default function PlotBoundaryPanel() {
           if (!cancelled) setQsm(q);
         }
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setLoadError(e instanceof Error ? e.message : String(e));
       } finally {
         if (!cancelled) setBusy(false);
       }
@@ -124,6 +130,7 @@ export default function PlotBoundaryPanel() {
   // surfaces in the error banner without blocking the on-screen update.
   const applyBoundary = useCallback((b: PlotBoundary | null) => {
     setPlotBoundary(b);
+    setError(null);
     if (!octree?.dir || !desktop?.octreeWritePlot) return;
     void desktop.octreeWritePlot(octree.dir, JSON.stringify(b ?? {})).catch((e) => {
       setError(e instanceof Error ? e.message : String(e));
@@ -145,7 +152,7 @@ export default function PlotBoundaryPanel() {
     if (kind === 'circular') {
       const cx = parseFloat(circCx), cy = parseFloat(circCy), r = parseFloat(circR);
       if (![cx, cy, r].every(Number.isFinite) || r <= 0) {
-        setError('Centre + radius must be numeric and radius > 0');
+        setError('The centre and the radius must be numbers, and the radius more than 0.');
         return;
       }
       boundary = { kind: 'circular', center: [cx, cy], radius: r };
@@ -153,7 +160,7 @@ export default function PlotBoundaryPanel() {
       const x0 = parseFloat(rectXMin), y0 = parseFloat(rectYMin);
       const x1 = parseFloat(rectXMax), y1 = parseFloat(rectYMax);
       if (![x0, y0, x1, y1].every(Number.isFinite) || x1 <= x0 || y1 <= y0) {
-        setError('Rectangle corners must be numeric and max > min');
+        setError('The corners must be numbers, each max more than its min.');
         return;
       }
       boundary = { kind: 'rectangular', min: [x0, y0], max: [x1, y1] };
@@ -255,9 +262,15 @@ export default function PlotBoundaryPanel() {
         ctx.fill(); ctx.stroke();
       }
     }
-    // Boundary overlay.
+    // Boundary overlay. The canvas does not know CSS variables: a
+    // strokeStyle of 'var(--accent)' is ignored, and the line was drawn in
+    // the dots' near-black outline colour instead.
     if (plotBoundary) {
-      ctx.strokeStyle = 'var(--accent)';
+      // The accent is an oklch() colour; a canvas that does not take it
+      // keeps the green set first.
+      ctx.strokeStyle = '#6cbf73';
+      const accent = getComputedStyle(c).getPropertyValue('--accent').trim();
+      if (accent) ctx.strokeStyle = accent;
       ctx.lineWidth = 1.5;
       ctx.setLineDash([5, 4]);
       if (plotBoundary.kind === 'circular') {
@@ -276,8 +289,8 @@ export default function PlotBoundaryPanel() {
     }
     // North marker.
     ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    ctx.font = '10px ui-monospace,monospace';
-    ctx.fillText('N ↑', cssW - 28, 16);
+    ctx.font = '11px ui-monospace,monospace';
+    ctx.fillText('N ↑', cssW - 30, 16);
   }, [xyAll, metrics, plotBoundary, edge, halfcountBuffer]);
 
   // Optional: fly the camera around the boundary.
@@ -317,194 +330,165 @@ export default function PlotBoundaryPanel() {
     }
   }, [plotBoundary, setFilters]);
 
+  const fieldArea = kind === 'circular'
+    ? Math.PI * (parseFloat(circR) || 0) ** 2 / 10000
+    : ((parseFloat(rectXMax) || 0) - (parseFloat(rectXMin) || 0)) * ((parseFloat(rectYMax) || 0) - (parseFloat(rectYMin) || 0)) / 10000;
+  const boundaryText = plotBoundary
+    ? plotBoundary.kind === 'circular'
+      ? `A circle of ${plotBoundary.radius.toFixed(2)} m around (${plotBoundary.center[0].toFixed(2)}, ${plotBoundary.center[1].toFixed(2)})`
+      : `A rectangle of ${(plotBoundary.max[0] - plotBoundary.min[0]).toFixed(2)} × ${(plotBoundary.max[1] - plotBoundary.min[1]).toFixed(2)} m`
+    : '';
+
   return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 420 }}>
+    <div className="flex flex-col gap-3">
+      <Lead>
+        The plot the per-hectare figures are divided by: a circle or a rectangle, in the dataset&rsquo;s coordinates.
+        It is saved beside the dataset, where the Report, Thinning and Inventory read it too.
+      </Lead>
       {busy && (
-        <div className="mono text-[10px] px-1 py-0.5 rounded-sm" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)' }}>
-          Loading per-tree metrics — streaming the cloud…
-        </div>
+        <Note>Loading per-tree metrics — streaming the cloud…</Note>
       )}
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
-      )}
+      {loadError && <Err>{loadError}</Err>}
 
-      {/* Kind chips */}
-      <div className="flex items-center gap-1">
-        <span className="mono text-[10px]" style={{ color: 'var(--text-dim)', minWidth: 56 }}>Plot</span>
-        <ChipBtn label="Circular" active={kind === 'circular'} onClick={() => setKind('circular')} />
-        <ChipBtn label="Rectangular" active={kind === 'rectangular'} onClick={() => setKind('rectangular')} />
-      </div>
-
-      {/* Circular inputs */}
-      {kind === 'circular' && (
-        <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="flex items-center gap-1.5">
-            <label className="mono text-[10px] w-[80px]" style={{ color: 'var(--text-dim)' }}>Centre X</label>
-            <NumberField value={circCx} onChange={setCircCx} />
-            <label className="mono text-[10px] w-[40px]" style={{ color: 'var(--text-dim)' }}>Y</label>
-            <NumberField value={circCy} onChange={setCircCy} />
-          </div>
-          <div className="flex items-center gap-1.5">
-            <label className="mono text-[10px] w-[80px]" style={{ color: 'var(--text-dim)' }}>Radius (m)</label>
-            <NumberField value={circR} onChange={setCircR} />
-            <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-              area = {(Math.PI * (parseFloat(circR) || 0) ** 2 / 10000).toFixed(4)} ha
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button className="btn !h-7 !px-2 mono text-[10px]" onClick={armCentrePick} disabled={picking || busy}
-              style={{
-                background: picking ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : undefined,
-                color: picking ? 'var(--accent)' : undefined,
-                borderColor: picking ? 'var(--accent)' : undefined,
-              }}>
-              {picking ? 'Click in viewport · (cancel)' : '🎯 Pick centre from cloud'}
-            </button>
-            {picking && (
-              <button className="btn !h-7 !px-2 mono text-[10px]" onClick={cancelPick}>Cancel</button>
-            )}
-            <button className="btn !h-7 !px-2 mono text-[10px]" onClick={autoFitCirc} disabled={xyAll.length === 0}>
-              Auto-fit
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Rectangular inputs */}
-      {kind === 'rectangular' && (
-        <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="flex items-center gap-1.5">
-            <label className="mono text-[10px] w-[80px]" style={{ color: 'var(--text-dim)' }}>X min / max</label>
-            <NumberField value={rectXMin} onChange={setRectXMin} />
-            <NumberField value={rectXMax} onChange={setRectXMax} />
-          </div>
-          <div className="flex items-center gap-1.5">
-            <label className="mono text-[10px] w-[80px]" style={{ color: 'var(--text-dim)' }}>Y min / max</label>
-            <NumberField value={rectYMin} onChange={setRectYMin} />
-            <NumberField value={rectYMax} onChange={setRectYMax} />
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button className="btn !h-7 !px-2 mono text-[10px]" onClick={autoFitRect} disabled={xyAll.length === 0}>
-              Auto-fit from tree bbox
-            </button>
-            <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-              area = {(
-                ((parseFloat(rectXMax) || 0) - (parseFloat(rectXMin) || 0))
-                * ((parseFloat(rectYMax) || 0) - (parseFloat(rectYMin) || 0)) / 10000
-              ).toFixed(4)} ha
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Apply / clear / fly */}
-      <div className="flex items-center gap-1.5">
-        <button className="btn !h-7 mono text-[11px] flex-1 justify-center" onClick={apply}>
+      <Section title="1 · The boundary" sub={plotBoundary ? `${plotAreaHa(plotBoundary).toFixed(4)} ha` : 'not set yet'}>
+        <Segmented value={kind} onChange={setKind} label="Plot shape" options={[
+          { v: 'circular', label: 'Circle', title: 'A centre and a radius: a fixed-radius field plot' },
+          { v: 'rectangular', label: 'Rectangle', title: 'The X and Y range' },
+        ]} />
+        {kind === 'circular' ? (
+          <>
+            <Row label="Centre">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>X</span>
+                <NumberField value={circCx} onChange={setCircCx} label="Centre X" />
+                <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>Y</span>
+                <NumberField value={circCy} onChange={setCircCy} label="Centre Y" />
+              </div>
+            </Row>
+            <Row label="Radius">
+              <div className="flex items-center gap-1.5">
+                <NumberField value={circR} onChange={setCircR} label="Radius (m)" />
+                <span className="text-[11px] shrink-0" style={{ color: 'var(--text-mute)' }}>m · <span className="mono">{fieldArea.toFixed(4)}</span> ha</span>
+              </div>
+            </Row>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button className="btn !h-8 text-[12px]" onClick={picking ? cancelPick : armCentrePick} disabled={busy && !picking}
+                title="Click the plot centre in the view: the centre stake, say"
+                style={picking ? { color: 'var(--accent)', borderColor: 'var(--accent)', background: 'color-mix(in oklch, var(--accent) 14%, transparent)' } : undefined}>
+                {picking ? 'Click the centre in the view… (cancel)' : 'Pick the centre in the view'}
+              </button>
+              <Btn onClick={autoFitCirc} disabled={xyAll.length === 0}
+                title="A circle centred on the trees, reaching the farthest stem — applied at once">Fit to the trees</Btn>
+            </div>
+          </>
+        ) : (
+          <>
+            <Row label="X">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>min</span>
+                <NumberField value={rectXMin} onChange={setRectXMin} label="X min" />
+                <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>max</span>
+                <NumberField value={rectXMax} onChange={setRectXMax} label="X max" />
+              </div>
+            </Row>
+            <Row label="Y">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>min</span>
+                <NumberField value={rectYMin} onChange={setRectYMin} label="Y min" />
+                <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>max</span>
+                <NumberField value={rectYMax} onChange={setRectYMax} label="Y max" />
+              </div>
+            </Row>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Btn onClick={autoFitRect} disabled={xyAll.length === 0}
+                title="The rectangle around the trees' stems — applied at once">Fit to the trees</Btn>
+              <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}><span className="mono">{fieldArea.toFixed(4)}</span> ha</span>
+            </div>
+          </>
+        )}
+        {error && <Err>{error}</Err>}
+        <button className="btn btn-primary !h-9 justify-center text-[12.5px] font-semibold" onClick={apply}
+          title="Use the boundary typed above, and save it beside the dataset (plot.json)">
           Apply boundary
         </button>
-        <button className="btn !h-7 !px-2 mono text-[11px]" onClick={clear} disabled={!plotBoundary}>
-          Clear
-        </button>
-        <button className="btn !h-7 !px-2 mono text-[11px]" onClick={flyToBoundary} disabled={!plotBoundary || !api} title="Fly camera around boundary">↗</button>
-      </div>
-
-      {/* Edge correction */}
-      <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <div className="flex items-center gap-1 flex-wrap">
-          <span className="mono text-[10px]" style={{ color: 'var(--text-dim)', minWidth: 56 }}>Edge corr</span>
-          <ChipBtn label="None" active={edge === 'none'} onClick={() => setEdge('none')} />
-          <ChipBtn label="Halfcount" active={edge === 'halfcount'} onClick={() => setEdge('halfcount')} />
-          <ChipBtn label="Crown area" active={edge === 'crownArea'} onClick={() => setEdge('crownArea')} />
-        </div>
-        {edge === 'halfcount' && (
-          <div className="flex items-center gap-1.5">
-            <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>Buffer (m)</label>
-            <input type="range" min={HALFCOUNT_BUFFER_MIN} max={HALFCOUNT_BUFFER_MAX} step={0.1}
-              value={halfcountBuffer}
-              onChange={(e) => setHalfcountBuffer(parseFloat(e.target.value))}
-              className="flex-1" />
-            <span className="mono text-[10px] w-[48px] text-right" style={{ color: 'var(--text)' }}>{halfcountBuffer.toFixed(1)}</span>
-          </div>
+        {plotBoundary && (
+          <>
+            <Ok>{boundaryText}, saved beside the dataset.</Ok>
+            <div className="flex gap-x-4 gap-y-1 flex-wrap">
+              <LinkBtn onClick={flyToBoundary} title="Turn the camera to the plot">Fly to the plot</LinkBtn>
+              <LinkBtn onClick={applyClipFilter}
+                title="An X/Y range in Filters: a circular plot shows its bounding square">Clip the view to the plot</LinkBtn>
+              <LinkBtn onClick={clear} title="Remove the boundary; per-hectare figures fall back to an area estimated from the trees">Clear the boundary</LinkBtn>
+            </div>
+          </>
         )}
-        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-          {edge === 'none' && 'Strict in/out by stem centre. Bias-prone — fast.'}
-          {edge === 'halfcount' && 'Trees within the buffer count 0.5. Schreuder/Husch standard, slightly biased low.'}
-          {edge === 'crownArea' && 'Per-tree weight = fraction of crown disk inside the plot (Monte-Carlo, 64 samples). Most defensible in mixed-density stands.'}
+      </Section>
+
+      <Section title="2 · Edge correction" sub="how trees on the boundary count">
+        <Segmented value={edge} onChange={setEdge} label="Edge correction" options={[
+          { v: 'none', label: 'None', title: 'In or out by the stem centre' },
+          { v: 'halfcount', label: 'Halfcount', title: 'Trees near the edge count half' },
+          { v: 'crownArea', label: 'Crown area', title: 'Each tree counts by the share of its crown inside the plot' },
+        ]} />
+        {edge === 'halfcount' && (
+          <Slider label="Buffer" value={halfcountBuffer} min={HALFCOUNT_BUFFER_MIN} max={HALFCOUNT_BUFFER_MAX} step={0.1} unit="m"
+            valueText={`${halfcountBuffer.toFixed(1)} m`} onChange={setHalfcountBuffer} />
+        )}
+        <Note>
+          {edge === 'none' && 'In or out by the stem centre. Quick, but biased.'}
+          {edge === 'halfcount' && 'A tree inside but within the buffer of the edge counts half (Schreuder, Husch). Slightly low.'}
+          {edge === 'crownArea' && 'Each tree counts by the share of its crown disc inside the plot (64 samples). The most defensible in mixed stands.'}
+          {' '}The Report, Thinning and Inventory count boundary trees this way too.
+        </Note>
+      </Section>
+
+      <Section title="3 · Per hectare" sub={stats ? `${stats.nFullyIn} in · ${stats.nPartial} partly · ${stats.nOut} out` : 'trees and boundary from above'}>
+        <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)', background: '#0a0c10', height: 260 }}>
+          <canvas ref={canvasRef} style={{ display: 'block', width: '100%', height: '100%' }} />
         </div>
-      </div>
-
-      {/* 2D plan view */}
-      <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)', background: '#0a0c10', height: 280 }}>
-        <canvas ref={canvasRef} style={{ display: 'block', width: '100%', height: '100%' }} />
-      </div>
-
-      {/* Per-hectare stats */}
-      {stats && (
-        <div className="rounded-md p-2 flex flex-col gap-1" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="flex items-baseline gap-2">
-            <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Plot area</span>
-            <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>{stats.areaHa.toFixed(4)} ha</span>
-            <span className="flex-1" />
-            <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-              {stats.nFullyIn} fully · {stats.nPartial} partial · {stats.nOut} out
-            </span>
+        <Note>Trees as dots sized by DBH: green fully inside, yellow counted in part, grey outside. North is up.</Note>
+        {stats ? (
+          <div className="flex flex-col gap-1">
+            <StatRow label="Plot area" value={`${stats.areaHa.toFixed(4)} ha`} />
+            <StatRow label="Stems / ha" value={`${stats.stemsPerHa.toFixed(0)}`} hint={`Σ weight ${stats.nWeighted.toFixed(2)} of ${stats.nFullyIn + stats.nPartial}`} />
+            <StatRow label="Basal area / ha" value={`${stats.basalAreaPerHa.toFixed(2)} m²/ha`} />
+            <StatRow label="Lorey's mean H" value={`${Number.isFinite(stats.loreyMeanHeight) ? stats.loreyMeanHeight.toFixed(2) : '—'} m`} hint="basal-area weighted" />
+            {stats.hasQsm && (
+              <StatRow label="Stem volume / ha" value={`${stats.stemVolumePerHa.toFixed(2)} m³/ha`}
+                hint={`± ${stats.stemVolumeCi95PerHa.toFixed(3)} · 95 % CI`} />
+            )}
           </div>
-          <StatRow label="Stems / ha" value={`${stats.stemsPerHa.toFixed(0)}`} hint={`Σ weight = ${stats.nWeighted.toFixed(2)} of ${stats.nFullyIn + stats.nPartial}`} />
-          <StatRow label="Basal area / ha" value={`${stats.basalAreaPerHa.toFixed(2)} m²/ha`} />
-          <StatRow label="Lorey's mean H" value={`${Number.isFinite(stats.loreyMeanHeight) ? stats.loreyMeanHeight.toFixed(2) : '—'} m`} hint="basal-area weighted" />
-          {stats.hasQsm && (
-            <StatRow label="Stem volume / ha" value={`${stats.stemVolumePerHa.toFixed(2)} m³/ha`}
-              hint={`± ${stats.stemVolumeCi95PerHa.toFixed(3)} m³/ha · 95 % CI`} />
-          )}
-        </div>
-      )}
-
-      {/* Optional XY clip filter — narrows the 3D viewport to the plot. */}
-      {plotBoundary && (
-        <button className="btn !h-6 mono text-[10.5px] justify-center" onClick={applyClipFilter}>
-          Clip 3D viewport to plot extent
-        </button>
-      )}
-
-      <div className="mono text-[9.5px] px-1.5 py-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-        The boundary is saved next to the dataset (plot.json) — Report, Thinning and Inventory all read the same value for their per-hectare figures, and count boundary trees with the edge correction chosen here. Green dots = trees fully inside, yellow = partial (edge-corrected), grey = outside.
-      </div>
+        ) : !busy && (
+          <Note>
+            {!plotBoundary ? 'Set a boundary to see the figures.' : 'No per-tree metrics: segment the trees and classify the ground first.'}
+          </Note>
+        )}
+      </Section>
     </div>
   );
 }
 
-function NumberField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function NumberField({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
   return (
     <input
       type="text"
+      inputMode="decimal"
+      spellCheck={false}
+      aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="bg-transparent mono text-[10.5px] px-1.5 py-0.5 flex-1 min-w-0"
-      style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
+      className="mono text-[12px] px-1.5 py-1 rounded-md flex-1 min-w-0"
+      style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' }}
     />
   );
 }
 
 function StatRow({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="flex items-baseline gap-2 mono text-[10.5px]">
-      <span style={{ color: 'var(--text-dim)', width: 130 }}>{label}</span>
-      <span style={{ color: 'var(--text)' }}>{value}</span>
-      {hint && <span style={{ color: 'var(--text-mute)', fontSize: 9.5 }}>{hint}</span>}
+    <div className="flex items-baseline gap-2 text-[12px]">
+      <span style={{ color: 'var(--text-dim)', width: 120 }} className="shrink-0">{label}</span>
+      <span className="mono" style={{ color: 'var(--text)' }}>{value}</span>
+      {hint && <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>{hint}</span>}
     </div>
-  );
-}
-
-function ChipBtn({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
-  return (
-    <button onClick={onClick} className="mono text-[10px] px-2 py-0.5 rounded-sm whitespace-nowrap"
-      style={{
-        color: active ? 'var(--accent)' : 'var(--text-dim)',
-        background: active ? 'color-mix(in oklch, var(--accent) 14%, transparent)' : 'transparent',
-        border: `1px solid ${active ? 'var(--accent)' : 'var(--line)'}`,
-        cursor: 'pointer',
-      }}>
-      {label}
-    </button>
   );
 }

@@ -5,7 +5,8 @@
 // state). Pointer-events stay confined to the panel rectangle so it
 // never blocks the viewport behind it.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { freeSlot, savedPlace } from './panelPlacement';
 import { openHelp } from '../../help/helpStore';
 import { topicForPanel } from '../../help/topics';
 import { PANEL_POSITION_PREFIX, onLayoutReset } from '../../persistence/resetPreferences';
@@ -13,10 +14,9 @@ import { PANEL_POSITION_PREFIX, onLayoutReset } from '../../persistence/resetPre
 interface Props {
   id: string;
   title: string;
-  /** Initial position in pixels from the top-left of the parent. Used
-   *  the very first time the panel is mounted; subsequent renders
-   *  restore the position the user last dragged it to. */
-  initial: { x: number; y: number };
+  /** No longer used: a panel opens at the top, beside the open ones
+   *  (panelPlacement.ts), or where the user last dragged it. */
+  initial?: { x: number; y: number };
   /** Optional fixed width — default 280. */
   width?: number;
   /** When false the panel renders nothing (and unmounts its tree).
@@ -39,31 +39,40 @@ const STORAGE_PREFIX = PANEL_POSITION_PREFIX;
 const HEADER_BUTTON =
   'shrink-0 w-7 h-7 -my-1.5 -mx-1.5 rounded-md flex items-center justify-center transition-all hover:opacity-100 hover:bg-[var(--wash-2)]';
 
-function loadPos(id: string, fallback: { x: number; y: number }) {
-  try {
-    const raw = localStorage.getItem(STORAGE_PREFIX + id);
-    if (!raw) return fallback;
-    const v = JSON.parse(raw);
-    if (typeof v?.x === 'number' && typeof v?.y === 'number') return v;
-  } catch { /* ignore */ }
-  return fallback;
+function loadPlace(id: string) {
+  try { return savedPlace(localStorage.getItem(STORAGE_PREFIX + id)); } catch { return null; }
 }
-function savePos(id: string, p: { x: number; y: number }) {
-  try { localStorage.setItem(STORAGE_PREFIX + id, JSON.stringify(p)); } catch { /* ignore */ }
+function savePlace(id: string, p: { x: number; y: number }) {
+  try { localStorage.setItem(STORAGE_PREFIX + id, JSON.stringify({ ...p, moved: true })); } catch { /* ignore */ }
 }
 
-export default function FloatingPanel({ id, title, initial, width = 280, open, onClose, children }: Props) {
-  const [pos, setPos] = useState<{ x: number; y: number }>(() => loadPos(id, initial));
+export default function FloatingPanel({ id, title, width = 280, open, onClose, children }: Props) {
+  // Where the user put it, if they did; otherwise placed as it opens.
+  const [moved, setMoved] = useState<{ x: number; y: number } | null>(() => loadPlace(id));
+  const [placed, setPlaced] = useState<{ x: number; y: number } | null>(null);
+  const pos = moved ?? placed ?? { x: 16, y: 16 };
   const [collapsed, setCollapsed] = useState(false);
   const dragRef = useRef<{ ox: number; oy: number; px: number; py: number } | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => { savePos(id, pos); }, [id, pos]);
+  // A panel not moved by hand opens at the top, beside the panels that
+  // are open, every time it opens.
+  useLayoutEffect(() => {
+    if (!open) { setPlaced(null); return; }
+    if (moved || placed) return;
+    const el = boxRef.current;
+    const area = el?.offsetParent as HTMLElement | null;
+    if (!el || !area) { setPlaced({ x: 16, y: 16 }); return; }
+    const others = Array.from(area.querySelectorAll<HTMLElement>('[data-panel-window]'))
+      .filter((o) => o !== el && o.dataset.panelWindow !== id)
+      .map((o) => ({ x: o.offsetLeft, y: o.offsetTop, w: o.offsetWidth, h: o.offsetHeight }));
+    setPlaced(freeSlot(width, others, area.clientWidth, area.clientHeight));
+  }, [open, moved, placed, id, width]);
 
-  // "Reset panel layout": back where it first opened, unfolded.
-  const initialRef = useRef(initial);
-  initialRef.current = initial;
+  // "Reset panel layout": placed afresh, unfolded.
   useEffect(() => onLayoutReset(() => {
-    setPos(initialRef.current);
+    setMoved(null);
+    setPlaced(null);
     setCollapsed(false);
   }), []);
 
@@ -73,7 +82,7 @@ export default function FloatingPanel({ id, title, initial, width = 280, open, o
   // can be docked all the way up; bottom keeps a 40 px title-grab safe
   // gutter so a panel pushed nearly off-screen is still recoverable.
   useEffect(() => {
-    const clamp = () => setPos(p => ({
+    const clamp = () => setMoved(p => p && ({
       x: Math.max(0, Math.min(window.innerWidth - 80, p.x)),
       y: Math.max(0, Math.min(window.innerHeight - 60, p.y)),
     }));
@@ -89,7 +98,8 @@ export default function FloatingPanel({ id, title, initial, width = 280, open, o
   const onDragMove = useCallback((e: React.PointerEvent) => {
     if (!dragRef.current) return;
     const d = dragRef.current;
-    setPos({
+    if (Math.abs(e.clientX - d.px) + Math.abs(e.clientY - d.py) < 3) return;
+    setMoved({
       x: Math.max(0, Math.min(window.innerWidth - 80, d.ox + e.clientX - d.px)),
       y: Math.max(0, Math.min(window.innerHeight - 60, d.oy + e.clientY - d.py)),
     });
@@ -98,16 +108,21 @@ export default function FloatingPanel({ id, title, initial, width = 280, open, o
     (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     dragRef.current = null;
   }, []);
+  useEffect(() => { if (moved) savePlace(id, moved); }, [id, moved]);
 
   if (!open) return null;
 
   return (
     <div
+      ref={boxRef}
       className="panel rounded-lg overflow-hidden absolute select-none"
       data-panel-window={id}
       style={{
         left: pos.x, top: pos.y, width,
         zIndex: 25,
+        // Solid: the cloud behind a panel must not show through its text.
+        background: 'var(--panel-solid)',
+        visibility: moved || placed ? 'visible' : 'hidden',
       }}
     >
       <div
@@ -130,10 +145,7 @@ export default function FloatingPanel({ id, title, initial, width = 280, open, o
         >
           {collapsed ? <CaretRight /> : <CaretDown />}
         </button>
-        <div
-          className="mono text-[10.5px] font-semibold flex-1"
-          style={{ color: 'var(--text-dim)', letterSpacing: '0.08em', textTransform: 'uppercase' }}
-        >
+        <div className="text-[12.5px] font-semibold flex-1 min-w-0 truncate" style={{ color: 'var(--text)' }}>
           {title}
         </div>
         {/* This panel's page in the user guide */}

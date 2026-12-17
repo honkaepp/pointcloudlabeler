@@ -7,7 +7,6 @@
 // editor, a PTX goes to the Data tab, and a drop anywhere does the same.
 
 import type { OctreeListEntry } from '../../persistence/octreeReader';
-import { PRODUCT_NAME } from '../PointCloudLabelerLogo';
 import { OPENABLE_SUMMARY, pickData } from '../../io/dataOpen';
 import { formatChord, useKeybindings } from '../../state/keybindings';
 import { openHelp } from '../../help/helpStore';
@@ -42,11 +41,11 @@ export default function LandingView({ list, onImport, onOpen }: Props) {
         </div>
 
         <h1 className="text-[22px] font-semibold mb-1.5" style={{ color: 'var(--text)' }}>
-          {PRODUCT_NAME} point cloud editor
+          {list.length > 0 ? 'Open a dataset' : 'Open a point cloud'}
         </h1>
         <p className="text-[13px] mb-6 text-center" style={{ color: 'var(--text-dim)', lineHeight: 1.6 }}>
-          Out-of-core segmentation + labelling for TLS / MLS / ULS / ALS clouds.<br />
-          Open a point cloud, a folder of tiles or a .zip of clouds — or drop it anywhere.
+          {list.length > 0 ? <>Pick one of this project&apos;s datasets below, or add a cloud to it.<br /></> : null}
+          A point cloud, a folder of tiles or a .zip of clouds — or drop one anywhere.
         </p>
 
         <div className="flex gap-2.5 mb-4">
@@ -62,15 +61,15 @@ export default function LandingView({ list, onImport, onOpen }: Props) {
         <div className="grid gap-x-4 gap-y-0.5 mb-8" style={{ gridTemplateColumns: 'max-content max-content' }}>
           {OPENABLE_SUMMARY.slice(0, 3).map(([k, v]) => (
             <div key={k} className="contents">
-              <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>{k}</span>
-              <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>{v}</span>
+              <span className="mono text-[11px]" style={{ color: 'var(--text-dim)' }}>{k}</span>
+              <span className="mono text-[11px]" style={{ color: 'var(--text-mute)' }}>{v}</span>
             </div>
           ))}
         </div>
 
         {list.length > 0 && (
           <div className="w-full">
-            <div className="chip mb-2 text-center">Recent datasets</div>
+            <div className="chip mb-2 text-center">This project&apos;s datasets</div>
             <div className="grid grid-cols-2 gap-2">
               {list.slice(0, 6).map(e => (
                 <button
@@ -83,8 +82,8 @@ export default function LandingView({ list, onImport, onOpen }: Props) {
                 >
                   <span className="rounded-sm shrink-0" style={{ width: 9, height: 9, background: 'var(--accent)' }} />
                   <div className="min-w-0">
-                    <div className="mono text-[11.5px] truncate" style={{ color: 'var(--text)' }}>{e.name}</div>
-                    <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
+                    <div className="text-[11.5px] truncate" style={{ color: 'var(--text)' }}>{e.name}</div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-mute)' }}>
                       {formatPoints(e.pointCount)} pts · {e.scannerType}
                     </div>
                   </div>
@@ -94,7 +93,7 @@ export default function LandingView({ list, onImport, onOpen }: Props) {
           </div>
         )}
 
-        <div className="mono text-[10px] mt-7 flex items-center gap-1.5" style={{ color: 'var(--text-mute)' }}>
+        <div className="text-[11px] mt-7 flex items-center gap-1.5" style={{ color: 'var(--text-mute)' }}>
           {keys['view.palette'] && <>Press <span className="kbd">{formatChord(keys['view.palette'])}</span> for commands ·</>}
           {keys['help.open'] && <span className="kbd">{formatChord(keys['help.open'])}</span>}{keys['help.open'] ? ' for the' : 'Open the'}
           <button type="button" onClick={() => openHelp()} className="underline underline-offset-2"

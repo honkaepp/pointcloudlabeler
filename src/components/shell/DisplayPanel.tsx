@@ -18,6 +18,7 @@ import { runResetAllPreferences, runResetPanelLayout } from './preferencesReset'
 import RangeEditor, { isStretchable, useRampStretch } from './RangeEditor';
 import TreeMetricPicker from './TreeMetricPicker';
 import { treeMetricDef, type TreeMetricKey } from '../../three/treeMetricColors';
+import { Err, Lead, LinkBtn, Note, RunButton } from './panelUi';
 import {
   BUILT_IN_LOOKS, applyLook, deleteUserLook, isLookActive, loadUserLooks, lookAvailable, lookFromDisplay, saveUserLook, type Look,
 } from './looks';
@@ -140,17 +141,24 @@ export default function DisplayPanel() {
   }, [octree, desktop, reloadActiveOctree]);
 
   return (
-    <div className="flex flex-col gap-1" style={{ width: 230 }}>
+    <div className="flex flex-col">
+      <div className="pb-2.5">
+        <Lead>How the cloud is drawn. Nothing here changes the data: pick a look, or set the colours, light and points yourself.</Lead>
+      </div>
+
       {/* A look is the whole display for one job in one click */}
-      <Section id="looks" title="Looks" summary={activeLook?.name ?? 'custom'} hint="Whole displays for one job: canopy heights, intensity, tree review, stems, terrain, measuring — and your own"
+      <Section id="looks" title="Looks" summary={activeLook?.name ?? 'your own settings'} hint="Whole displays for one job: canopy heights, intensity, tree review, stems, terrain, measuring — and your own"
         open={sectionOpen('looks')} onToggle={() => toggleSection('looks')}>
         <LooksRow hasDeadwood={hasDeadwood} />
       </Section>
 
       <Section id="colour" title="Colour" summary={colourSummary} hint="What the points are coloured by, the ramp and where it runs, the legend"
         open={sectionOpen('colour')} onToggle={() => toggleSection('colour')}>
-        <div>
-          <div className="chip mb-1.5">Colour by</div>
+        <div className="flex flex-col gap-1.5">
+          <Sub>Colour by</Sub>
+          {/* Two columns of swatched tiles; a label never wraps inside
+              its tile (a wrapped "Tree metrics" pushed its swatch out of
+              line), it is cut with an ellipsis and named on hover. */}
           <div className="grid grid-cols-2 gap-1.5">
             {COLOR_MODES.filter(m => (m.id !== 'standing_deadwood' && m.id !== 'laying_deadwood') || hasDeadwood).map(m => {
               const active = display.colorMode === m.id;
@@ -158,15 +166,12 @@ export default function DisplayPanel() {
                 <button
                   key={m.id}
                   onClick={() => setDisplay({ colorMode: m.id })}
-                  className="flex items-center gap-2 rounded-md px-2 py-1.5 mono text-[11px] transition-all"
-                  style={{
-                    border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
-                    background: active ? 'color-mix(in oklch, var(--accent) 12%, transparent)' : 'transparent',
-                    color: active ? 'var(--accent)' : 'var(--text-dim)',
-                  }}
+                  title={m.label}
+                  className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[11.5px] text-left min-w-0 whitespace-nowrap transition-all"
+                  style={tileStyle(active)}
                 >
-                  <span style={{ width: 14, height: 10, borderRadius: 2, background: m.sw, boxShadow: '0 0 0 1px rgba(255,255,255,0.12)' }} />
-                  {m.label}
+                  <span className="shrink-0" style={{ width: 12, height: 9, borderRadius: 2, background: m.sw, boxShadow: '0 0 0 1px rgba(255,255,255,0.12)' }} />
+                  <span className="truncate min-w-0">{m.label}</span>
                 </button>
               );
             })}
@@ -182,28 +187,15 @@ export default function DisplayPanel() {
             min/max, which bands the colours at tile boundaries — this note
             + button is the escape hatch, never triggered automatically. */}
         {display.colorMode === 'intensity' && !octree?.meta.intensityRange && (
-          <div className="rounded-md px-2 py-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-            <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-              No cloud-wide intensity range recorded yet — each tile is being scaled to its own observed min/max, which can band the colours at tile edges.
-            </div>
-            <button
-              className="btn !h-7 w-full justify-center mono text-[11px] mt-1.5"
-              disabled={!octree || !desktop?.octreeIntensityRange || computingRange}
-              onClick={computeIntensityRange}
-              title="Scan the whole cloud once for its true intensity range, so every tile ramps consistently"
-            >
-              {computingRange ? `Computing… ${Math.round(rangePct * 100)}%` : 'Compute intensity range'}
-            </button>
-            {computingRange && (
-              <div className="w-full rounded-full overflow-hidden mt-1.5" style={{ height: 4, background: 'var(--wash-3)' }}>
-                <div style={{ width: `${Math.round(rangePct * 100)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.2s' }} />
-              </div>
-            )}
-            {rangeError && (
-              <div className="mono text-[9.5px] mt-1" style={{ color: 'var(--danger, #e0506b)', lineHeight: 1.4 }}>
-                {rangeError}
-              </div>
-            )}
+          <div className="flex flex-col gap-1.5">
+            <Note>
+              No intensity range is recorded for this cloud (an older import), so each tile is scaled on its own and the
+              colours can band at tile edges. Read the range once from the whole cloud:
+            </Note>
+            <RunButton secondary busy={computingRange} disabled={!octree || !desktop?.octreeIntensityRange}
+              onClick={() => void computeIntensityRange()} label="Compute intensity range" busyLabel="Computing…" pct={rangePct}
+              title="Scan the whole cloud once for its true intensity range, so every tile ramps consistently" />
+            {rangeError && <Err>{rangeError}</Err>}
           </div>
         )}
 
@@ -214,8 +206,8 @@ export default function DisplayPanel() {
             viewport. The min/max strip beneath each row reads from
             metadata.extras (the converter's observed range). */}
         {extras.length > 0 && (
-          <div>
-            <div className="chip mb-1.5">Extras</div>
+          <div className="flex flex-col gap-1.5">
+            <Sub>Other columns</Sub>
             <div className="flex flex-col gap-1">
               {extras.map(e => {
                 const id = `extra:${e.name}` as ColorMode;
@@ -225,24 +217,19 @@ export default function DisplayPanel() {
                 const shownLo = hasOverride ? override!.lo : e.min;
                 const shownHi = hasOverride ? override!.hi : e.max;
                 return (
-                  <div key={e.name} className="flex flex-col">
-                    <button
-                      onClick={() => setDisplay({ colorMode: id })}
-                      className="flex items-center gap-2 rounded-md px-2 py-1.5 transition-all"
-                      style={{
-                        border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
-                        background: active ? 'color-mix(in oklch, var(--accent) 12%, transparent)' : 'transparent',
-                      }}
-                      title={`${e.name} · ramp ${formatNum(shownLo)} … ${formatNum(shownHi)}${hasOverride ? ' (custom range)' : ''}`}
-                    >
-                      <span style={{ width: 14, height: 10, borderRadius: 2, background: 'linear-gradient(90deg,#3b528b,#5ec962,#fde725)', boxShadow: '0 0 0 1px rgba(255,255,255,0.12)' }} />
-                      <span className="min-w-0 flex-1 text-left">
-                        <span className="mono text-[11px] block truncate" style={{ color: active ? 'var(--accent)' : 'var(--text-dim)' }}>{e.name}{hasOverride && <span className="ml-1" style={{ color: 'var(--accent)' }} title="Custom range applied">·</span>}</span>
-                        <span className="mono text-[9px] block" style={{ color: 'var(--text-mute)' }}>{formatNum(shownLo)} … {formatNum(shownHi)}{!hasOverride && ' (observed)'}</span>
-                      </span>
-                    </button>
-
-                  </div>
+                  <button
+                    key={e.name}
+                    onClick={() => setDisplay({ colorMode: id })}
+                    className="flex items-center gap-2 rounded-md px-2 py-1.5 transition-all text-left"
+                    style={tileStyle(active)}
+                    title={`${e.name} · ramp ${formatNum(shownLo)} … ${formatNum(shownHi)}${hasOverride ? ' (a range you set)' : ''}`}
+                  >
+                    <span className="shrink-0" style={{ width: 12, height: 9, borderRadius: 2, background: 'linear-gradient(90deg,#3b528b,#5ec962,#fde725)', boxShadow: '0 0 0 1px rgba(255,255,255,0.12)' }} />
+                    <span className="mono text-[11.5px] truncate flex-1 min-w-0">{e.name}</span>
+                    <span className="mono text-[10.5px] shrink-0" style={{ color: 'var(--text-mute)' }}>
+                      {formatNum(shownLo)} … {formatNum(shownHi)}{hasOverride && <span style={{ color: 'var(--accent)' }}> ·</span>}
+                    </span>
+                  </button>
                 );
               })}
             </div>
@@ -251,16 +238,16 @@ export default function DisplayPanel() {
 
         {/* Where the ramp's colours run — a histogram to stretch */}
         {isStretchable(display.colorMode, display.treeMetric) && (
-          <div>
-            <div className="chip mb-1.5">Range</div>
+          <div className="flex flex-col gap-1.5">
+            <Sub>Range</Sub>
             <RampStretch />
           </div>
         )}
 
         {/* Colour ramp — only meaningful for the scalar modes. */}
         {isRampMode(display.colorMode, display.treeMetric) && (
-          <div>
-            <div className="chip mb-1.5">Ramp</div>
+          <div className="flex flex-col gap-1.5">
+            <Sub>Ramp</Sub>
             <div className="flex flex-col gap-1 max-h-[280px] overflow-y-auto scroll-thin pr-0.5">
               {RAMPS.map(r => {
                 const active = display.ramp === r.id;
@@ -268,15 +255,11 @@ export default function DisplayPanel() {
                   <button
                     key={r.id}
                     onClick={() => setDisplay({ ramp: r.id })}
-                    className="flex items-center gap-2 rounded-md px-2 py-1 mono text-[10.5px] transition-all"
-                    style={{
-                      border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
-                      background: active ? 'color-mix(in oklch, var(--accent) 10%, transparent)' : 'transparent',
-                      color: active ? 'var(--text)' : 'var(--text-dim)',
-                    }}
+                    className="flex items-center gap-2 rounded-md px-2 py-1 text-[11.5px] transition-all"
+                    style={tileStyle(active, true)}
                   >
                     <span style={{ flex: 1, height: 12, borderRadius: 2, background: r.css, boxShadow: '0 0 0 1px rgba(255,255,255,0.1)' }} />
-                    <span style={{ width: 64, textAlign: 'left' }}>{r.label}</span>
+                    <span style={{ width: 70, textAlign: 'left' }}>{r.label}</span>
                   </button>
                 );
               })}
@@ -287,23 +270,17 @@ export default function DisplayPanel() {
                 const active = display.ramp === 'custom';
                 const [lo, hi] = display.customRamp;
                 return (
-                  <div
-                    className="flex items-center gap-2 rounded-md px-2 py-1"
-                    style={{
-                      border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
-                      background: active ? 'color-mix(in oklch, var(--accent) 10%, transparent)' : 'transparent',
-                    }}
-                  >
+                  <div className="flex items-center gap-2 rounded-md px-2 py-1" style={tileStyle(active, true)}>
                     <button
                       onClick={() => setDisplay({ ramp: 'custom' })}
                       className="shrink-0"
                       style={{ flex: 1, height: 12, borderRadius: 2, background: `linear-gradient(90deg, ${lo}, ${hi})`, boxShadow: '0 0 0 1px rgba(255,255,255,0.1)' }}
-                      title="Use a custom two-colour ramp"
+                      title="Use a ramp of two colours of your own"
                     />
-                    <div className="flex items-center gap-1" style={{ width: 64 }}>
+                    <div className="flex items-center gap-1" style={{ width: 70 }}>
                       <ColorDot value={lo} onChange={(v) => setDisplay({ ramp: 'custom', customRamp: [v, hi] })} />
                       <ColorDot value={hi} onChange={(v) => setDisplay({ ramp: 'custom', customRamp: [lo, v] })} />
-                      <span className="mono text-[9.5px]" style={{ color: active ? 'var(--text)' : 'var(--text-dim)' }}>Custom</span>
+                      <span className="text-[11.5px]" style={{ color: active ? 'var(--text)' : 'var(--text-dim)' }}>Custom</span>
                     </div>
                   </div>
                 );
@@ -316,106 +293,74 @@ export default function DisplayPanel() {
             (tree_id ≤ 0, semantic = 0, deadwood = (0, 0)). One picker drives
             all three so the unlabelled baseline reads consistently. */}
         {(display.colorMode === 'tree_id' || display.colorMode === 'tree_metric' || display.colorMode === 'semantic' || display.colorMode === 'standing_deadwood' || display.colorMode === 'laying_deadwood') && (
-          <div>
-            <div className="chip mb-1.5">Unlabelled colour</div>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <span
-                className="rounded-sm relative overflow-hidden"
-                style={{ width: 22, height: 14, background: display.unlabeledColor, boxShadow: '0 0 0 1px rgba(255,255,255,0.2)' }}
-              >
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[12px] flex-1" style={{ color: 'var(--text)' }}>Unlabelled colour</span>
+              <label className="rounded-sm relative overflow-hidden cursor-pointer shrink-0"
+                style={{ width: 22, height: 14, background: display.unlabeledColor, boxShadow: '0 0 0 1px rgba(255,255,255,0.2)' }}>
                 <input
                   type="color"
                   value={display.unlabeledColor}
                   onChange={(e) => setDisplay({ unlabeledColor: e.target.value })}
                   className="absolute inset-0 opacity-0 cursor-pointer"
                   style={{ width: '100%', height: '100%' }}
-                  title="Colour for points with no tree_id / semantic / deadwood label"
+                  title="Colour for points with no tree id, semantic or deadwood label"
                 />
-              </span>
-              <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>{display.unlabeledColor}</span>
-              <button
-                type="button"
-                className="mono text-[9.5px] ml-auto"
-                style={{ color: 'var(--text-mute)' }}
-                onClick={() => setDisplay({ unlabeledColor: '#787878' })}
-                title="Reset to default grey"
-              >reset</button>
-            </label>
-            <div className="mono text-[9.5px] mt-1" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-              Used for points with no label in the active edit mode.
+              </label>
+              <span className="mono text-[11px]" style={{ color: 'var(--text-dim)' }}>{display.unlabeledColor}</span>
+              <LinkBtn onClick={() => setDisplay({ unlabeledColor: '#787878' })} title="Back to the default grey">reset</LinkBtn>
             </div>
+            <Note>The points without a label in this colour mode.</Note>
           </div>
         )}
 
-        <div>
-          <label className="flex items-center justify-between cursor-pointer">
-            <span className="mono text-[11.5px]" style={{ color: 'var(--text)' }}>Colour legend</span>
-            <Toggle on={display.showLegend} onChange={(v) => setDisplay({ showLegend: v })} />
-          </label>
-          <div className="mono text-[9.5px] mt-1" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-            Scale readout for the active colour mode, bottom-left of the viewport.
-          </div>
-        </div>
+        <Switch label="Colour legend" on={display.showLegend} onChange={(v) => setDisplay({ showLegend: v })}
+          hint="The scale of the colours, in the lower-left corner of the view." />
       </Section>
 
       <Section id="lighting" title="Lighting & shading" summary={lightSummary} hint="Eye-dome lighting for depth, intensity shading for texture"
         open={sectionOpen('lighting')} onToggle={() => toggleSection('lighting')}>
-        <div>
-          <label className="flex items-center justify-between cursor-pointer">
-            <span className="mono text-[11.5px]" style={{ color: 'var(--text)' }}>Eye-Dome lighting</span>
-            <Toggle on={display.edlEnabled} onChange={(v) => setDisplay({ edlEnabled: v })} />
-          </label>
+        <div className="flex flex-col gap-2">
+          <Switch label="Eye-Dome lighting" on={display.edlEnabled} onChange={(v) => setDisplay({ edlEnabled: v })}
+            hint={display.edlEnabled ? undefined : 'Darkens edges by depth, so shapes read in 3D.'} />
           {display.edlEnabled && (
-            <div className="mt-2">
-              <div className="flex justify-between mono text-[10px] mb-1" style={{ color: 'var(--text-mute)' }}>
-                <span>strength</span><span>{display.edlStrength.toFixed(2)}</span>
-              </div>
+            <Slider label="Strength" value={display.edlStrength.toFixed(2)}>
               <input
                 type="range" min={0.1} max={3} step={0.05} value={display.edlStrength}
                 onChange={(e) => setDisplay({ edlStrength: parseFloat(e.target.value) })}
                 className="w-full"
               />
-            </div>
+            </Slider>
           )}
         </div>
 
         {/* Intensity shading over any colour mode */}
-        <div>
-          <label className="flex items-center justify-between cursor-pointer" title="The return strength over the colour: weak returns darker, strong ones brighter, so stems, branches and surfaces read in any colour mode — tree ids, classes, heights, RGB">
-            <span className="mono text-[11.5px]" style={{ color: 'var(--text)' }}>Shade by intensity</span>
-            <Toggle on={(display.shade ?? 0) > 0} onChange={(v) => setDisplay({ shade: v ? 0.6 : 0 })} />
-          </label>
+        <div className="flex flex-col gap-2">
+          <Switch label="Shade by intensity" on={(display.shade ?? 0) > 0} onChange={(v) => setDisplay({ shade: v ? 0.6 : 0 })}
+            title="The return strength over the colour: weak returns darker, strong ones brighter, so stems, branches and surfaces read in any colour mode — tree ids, classes, heights, RGB"
+            hint={(display.shade ?? 0) > 0 ? undefined : 'Weak returns darker, strong ones brighter, over any colours.'} />
           {(display.shade ?? 0) > 0 && (
-            <div className="mt-2">
-              <div className="flex justify-between mono text-[10px] mb-1" style={{ color: 'var(--text-mute)' }}>
-                <span>strength</span><span>{(display.shade ?? 0).toFixed(2)}</span>
-              </div>
-              <input type="range" min={0.1} max={1} step={0.05} value={display.shade ?? 0.6}
-                onChange={(e) => setDisplay({ shade: parseFloat(e.target.value) })} className="w-full" />
-              <div className="mono text-[9.5px] mt-0.5" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-                Reads the intensity range: stretch it under Colour by → Intensity.
-              </div>
-            </div>
+            <>
+              <Slider label="Strength" value={(display.shade ?? 0).toFixed(2)}>
+                <input type="range" min={0.1} max={1} step={0.05} value={display.shade ?? 0.6}
+                  onChange={(e) => setDisplay({ shade: parseFloat(e.target.value) })} className="w-full" />
+              </Slider>
+              <Note>It reads the intensity range: stretch it under Colour by → Intensity if the shading looks flat.</Note>
+            </>
           )}
         </div>
       </Section>
 
       <Section id="points" title="Points" summary={pointSummary} hint="Point size"
         open={sectionOpen('points')} onToggle={() => toggleSection('points')}>
-        <div>
-          <div className="flex justify-between mono text-[10px] mb-1" style={{ color: 'var(--text-mute)' }}>
-            <span className="chip" style={{ margin: 0 }}>Point size</span>
-            <span style={{ color: 'var(--text-dim)' }}>
-              {display.pointSize <= 1 ? '1 px (default)' : `${display.pointSize} px`}
-            </span>
-          </div>
+        <Slider label="Point size" value={display.pointSize <= 1 ? '1 px (default)' : `${display.pointSize} px`}>
           <input
             type="range" min={1} max={8} step={1} value={display.pointSize}
             onChange={(e) => setDisplay({ pointSize: parseInt(e.target.value, 10) })}
             className="w-full"
             title="On-screen size of each point in pixels (1 = the crisp-dot default)"
           />
-        </div>
+        </Slider>
       </Section>
 
       <Section id="heights" title="Heights" summary={(display.heightMode ?? 'stored') === 'above_ground' ? 'above ground' : 'as stored'} hint="Heights as stored, or above the ground, in every view"
@@ -427,11 +372,8 @@ export default function DisplayPanel() {
             slope stands on a flat floor and an ALS epoch in elevation reads
             like the normalised TLS plot beside it. A display choice only:
             coordinates, edits and exports stay in the stored frame. */}
-        <div>
-          <div className="flex justify-between mono text-[10px] mb-1" style={{ color: 'var(--text-mute)' }}>
-            <span className="chip" style={{ margin: 0 }}>Heights</span>
-            <span style={{ color: 'var(--text-dim)' }}>every view</span>
-          </div>
+        <div className="flex flex-col gap-1.5">
+          <Sub>Draw the heights, in every view</Sub>
           <div className="grid grid-cols-2 gap-1">
             {HEIGHT_MODES.map(m => {
               const active = (display.heightMode ?? 'stored') === m.id;
@@ -440,66 +382,54 @@ export default function DisplayPanel() {
                   key={m.id}
                   onClick={() => setDisplay({ heightMode: m.id })}
                   title={m.hint}
-                  className="rounded-md px-2 py-1 mono text-[10.5px] transition-all"
-                  style={{
-                    border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
-                    background: active ? 'color-mix(in oklch, var(--accent) 10%, transparent)' : 'transparent',
-                    color: active ? 'var(--text)' : 'var(--text-dim)',
-                  }}
+                  className="rounded-md px-2 py-1 text-[11.5px] transition-all"
+                  style={tileStyle(active, true)}
                 >
                   {m.label}
                 </button>
               );
             })}
           </div>
-          <div className="mono text-[9.5px] mt-1" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-            Above ground draws every point at its height over the classified ground under it, in the editor and in Compare alike; the coordinates stay as stored. A cloud with no ground classification is shown as stored, and the viewport says so.
-          </div>
-          {display.colorMode === 'height' && (
-            <div className="mt-2">
-              <div className="flex justify-between mono text-[10px] mb-1" style={{ color: 'var(--text-mute)' }}>
-                <span>height colour runs over</span>
-              </div>
-              <div className="grid grid-cols-2 gap-1">
-                {HEIGHT_COLOR_FRAMES.map(m => {
-                  const active = (display.heightColorAboveGround ?? false) === m.above;
-                  return (
-                    <button
-                      key={m.label}
-                      onClick={() => setDisplay({ heightColorAboveGround: m.above })}
-                      title={m.hint}
-                      className="rounded-md px-2 py-1 mono text-[10.5px] transition-all"
-                      style={{
-                        border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
-                        background: active ? 'color-mix(in oklch, var(--accent) 10%, transparent)' : 'transparent',
-                        color: active ? 'var(--text)' : 'var(--text-dim)',
-                      }}
-                    >
-                      {m.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          <Note>
+            Above ground draws each point at its height over the classified ground under it, here and in Compare; the
+            coordinates stay as stored. Without a ground classification the cloud is drawn as stored, and the view says so.
+          </Note>
         </div>
+        {display.colorMode === 'height' && (
+          <div className="flex flex-col gap-1.5">
+            <Sub>Height colours run over</Sub>
+            <div className="grid grid-cols-2 gap-1">
+              {HEIGHT_COLOR_FRAMES.map(m => {
+                const active = (display.heightColorAboveGround ?? false) === m.above;
+                return (
+                  <button
+                    key={m.label}
+                    onClick={() => setDisplay({ heightColorAboveGround: m.above })}
+                    title={m.hint}
+                    className="rounded-md px-2 py-1 text-[11.5px] transition-all"
+                    style={tileStyle(active, true)}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </Section>
 
-      <Section id="performance" title="Performance" summary={`${budgetM} M`} hint="The point budget"
+      <Section id="performance" title="Performance" summary={`${budgetM} M points`} hint="The point budget"
         open={sectionOpen('performance')} onToggle={() => toggleSection('performance')}>
-        <div>
-          <div className="flex justify-between mono text-[10px] mb-1" style={{ color: 'var(--text-mute)' }}>
-            <span className="chip" style={{ margin: 0 }}>Point budget</span><span style={{ color: 'var(--text-dim)' }}>{budgetM} M</span>
-          </div>
-          <input
-            type="range" min={1_000_000} max={100_000_000} step={1_000_000} value={display.pointBudget}
-            onChange={(e) => setDisplay({ pointBudget: parseInt(e.target.value, 10) })}
-            className="w-full"
-            title="Hard render-set cap. Raise it to fill the GPU; lower it to keep memory bounded on a small machine. Sub-millions are unlimited if you've got the VRAM."
-          />
-          <div className="mono text-[9.5px] mt-0.5" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-            Cap on the visible point set. Push it up to use as much VRAM as your card has.
-          </div>
+        <div className="flex flex-col gap-1">
+          <Slider label="Point budget" value={`${budgetM} M`}>
+            <input
+              type="range" min={1_000_000} max={100_000_000} step={1_000_000} value={display.pointBudget}
+              onChange={(e) => setDisplay({ pointBudget: parseInt(e.target.value, 10) })}
+              className="w-full"
+              title="Hard render-set cap. Raise it to fill the GPU; lower it to keep memory bounded on a small machine. Sub-millions are unlimited if you've got the VRAM."
+            />
+          </Slider>
+          <Note>The most points drawn at once. Lower it when the view stutters; raise it as far as the graphics card's memory goes.</Note>
         </div>
       </Section>
 
@@ -509,11 +439,8 @@ export default function DisplayPanel() {
             white is the same white a figure is rendered on, in the whole
             application and in the viewport, for print, a projector or a
             screenshot dropped into a document. */}
-        <div>
-          <div className="flex justify-between mono text-[10px] mb-1" style={{ color: 'var(--text-mute)' }}>
-            <span className="chip" style={{ margin: 0 }}>Appearance</span>
-            <span style={{ color: 'var(--text-dim)' }}>whole application</span>
-          </div>
+        <div className="flex flex-col gap-1.5">
+          <Sub>The whole application</Sub>
           <div className="grid grid-cols-2 gap-1">
             {THEMES.map(t => {
               const active = theme === t.id;
@@ -522,43 +449,44 @@ export default function DisplayPanel() {
                   key={t.id}
                   onClick={() => writeTheme(t.id)}
                   title={t.hint}
-                  className="rounded-md px-2 py-1 mono text-[10.5px] transition-all"
-                  style={{
-                    border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
-                    background: active ? 'color-mix(in oklch, var(--accent) 10%, transparent)' : 'transparent',
-                    color: active ? 'var(--text)' : 'var(--text-dim)',
-                  }}
+                  className="rounded-md px-2 py-1 text-[11.5px] transition-all"
+                  style={tileStyle(active, true)}
                 >
                   {t.label}
                 </button>
               );
             })}
           </div>
-          <div className="mono text-[9.5px] mt-1" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-            White turns the panels and the viewport&rsquo;s background white, the same white the Figures module renders on. Dark is the default &mdash; a point cloud reads best against it.
-          </div>
+          <Note>White turns the panels and the view white, the white the Figures module renders on. Dark is the default: a point cloud reads best against it.</Note>
         </div>
         {/* Putting things back — also in the command palette. What each
             clears: persistence/resetPreferences.ts. */}
-        <div className="mt-2.5">
-          <div className="flex justify-between mono text-[10px] mb-1" style={{ color: 'var(--text-mute)' }}>
-            <span className="chip" style={{ margin: 0 }}>Reset</span>
-            <span style={{ color: 'var(--text-dim)' }}>projects untouched</span>
-          </div>
-          <div className="grid grid-cols-2 gap-1">
-            <button className="btn !h-7 justify-center mono text-[10.5px]" onClick={runResetPanelLayout}
+        <div className="flex flex-col gap-1.5">
+          <Sub>Reset</Sub>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button className="btn !h-8 justify-center text-[12px]" onClick={runResetPanelLayout}
               title="Every panel back where it first opens, unfolded; the activity bar and these sections as at first">
               Panel layout
             </button>
-            <button className="btn !h-7 justify-center mono text-[10.5px]" onClick={() => { void runResetAllPreferences({ dirty, reopenDir: octree?.dir ?? null }); }}
+            <button className="btn !h-8 justify-center text-[12px]" onClick={() => { void runResetAllPreferences({ dirty, reopenDir: octree?.dir ?? null }); }}
               title="Shortcuts, Looks, saved views, filter presets, the layout, the theme and display choices, the tours — as after a fresh install. Asks first; the window reloads.">
               All preferences…
             </button>
           </div>
+          <Note>Your projects and data are not touched.</Note>
         </div>
       </Section>
     </div>
   );
+}
+
+/** A tile of a pick-one grid (colour mode, ramp, heights, theme). */
+function tileStyle(active: boolean, quiet = false): React.CSSProperties {
+  return {
+    border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
+    background: active ? `color-mix(in oklch, var(--accent) ${quiet ? 10 : 12}%, transparent)` : 'transparent',
+    color: active ? (quiet ? 'var(--text)' : 'var(--accent)') : 'var(--text-dim)',
+  };
 }
 
 /** A folding section of the panel; folded, its header still
@@ -568,14 +496,47 @@ function Section({ id, title, summary, hint, open, onToggle, children }: {
 }) {
   return (
     <div data-section={id} style={{ borderTop: '1px solid var(--line)' }}>
-      <button type="button" onClick={onToggle} title={`${hint} — click to ${open ? 'fold' : 'unfold'}`}
-        className="w-full flex items-center gap-1.5 mono py-1.5"
+      <button type="button" onClick={onToggle} title={`${hint} — click to ${open ? 'fold' : 'unfold'}`} aria-expanded={open}
+        className="w-full flex items-center gap-1.5 py-2"
         style={{ background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
-        <span style={{ fontSize: 8, width: 8, color: 'var(--text-mute)' }}>{open ? '▾' : '▸'}</span>
-        <span style={{ fontSize: 10, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--text)' }}>{title}</span>
-        {summary && <span className="ml-auto truncate" style={{ fontSize: 9.5, color: 'var(--text-mute)', maxWidth: 120 }}>{summary}</span>}
+        <span className="text-[10.5px] shrink-0" style={{ width: 10, color: 'var(--text-mute)' }}>{open ? '▾' : '▸'}</span>
+        <span className="text-[12.5px] font-semibold shrink-0" style={{ color: 'var(--text)' }}>{title}</span>
+        {summary && <span className="ml-auto truncate text-[11px] min-w-0 pl-2" style={{ color: 'var(--text-mute)' }}>{summary}</span>}
       </button>
       {open && <div className="flex flex-col gap-3 pb-3 pt-0.5">{children}</div>}
+    </div>
+  );
+}
+
+/** The name of a group of controls inside a section. */
+function Sub({ children }: { children: React.ReactNode }) {
+  return <div className="text-[12px]" style={{ color: 'var(--text-dim)' }}>{children}</div>;
+}
+
+/** An on / off setting: its name, the switch, and a line on what it does. */
+function Switch({ label, on, onChange, hint, title }: {
+  label: string; on: boolean; onChange: (v: boolean) => void; hint?: string; title?: string;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="flex items-center justify-between gap-2 cursor-pointer" title={title}>
+        <span className="text-[12px]" style={{ color: 'var(--text)' }}>{label}</span>
+        <Toggle on={on} onChange={onChange} label={label} />
+      </label>
+      {hint && <Note>{hint}</Note>}
+    </div>
+  );
+}
+
+/** A slider with its name and its value above it. */
+function Slider({ label, value, children }: { label: string; value: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[12px]" style={{ color: 'var(--text)' }}>{label}</span>
+        <span className="tnum text-[11.5px]" style={{ color: 'var(--text-dim)' }}>{value}</span>
+      </div>
+      {children}
     </div>
   );
 }
@@ -593,7 +554,7 @@ function LooksRow({ hasDeadwood: dead }: { hasDeadwood: boolean }) {
     setNaming(null);
   };
   return (
-    <div>
+    <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-1">
         {looks.map(l => {
           const active = isLookActive(l, display);
@@ -605,30 +566,29 @@ function LooksRow({ hasDeadwood: dead }: { hasDeadwood: boolean }) {
               }}>
               <button type="button" data-look={l.id} title={l.hint}
                 onClick={() => applyLook(l, display, setDisplay, api ? () => api.colorHistogram(64) : undefined)}
-                className="mono text-[10.5px] px-1.5 py-1"
+                className="text-[11.5px] px-2 py-1"
                 style={{ color: active ? 'var(--accent)' : 'var(--text-dim)', background: 'none', border: 'none', cursor: 'pointer' }}>
                 {l.name}
               </button>
               {!l.builtIn && (
                 <button type="button" title={`Forget the look ${l.name}`} onClick={() => setMine(deleteUserLook(l.name))}
-                  className="mono text-[10px] pr-1.5" style={{ color: 'var(--text-mute)', background: 'none', border: 'none', cursor: 'pointer' }}>×</button>
+                  className="text-[11.5px] pr-1.5" style={{ color: 'var(--text-mute)', background: 'none', border: 'none', cursor: 'pointer' }}>×</button>
               )}
             </span>
           );
         })}
       </div>
       {naming === null ? (
-        <button type="button" className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-          onClick={() => setNaming('')} title="Keep the display as it is now — colour, ramp and its range, shading, lighting, points, heights, projection — as a look of your own, on this machine">
+        <LinkBtn onClick={() => setNaming('')} title="Keep the display as it is now — colour, ramp and its range, shading, lighting, points, heights, projection — as a look of your own, on this computer">
           + Save the display as a look…
-        </button>
+        </LinkBtn>
       ) : (
-        <div className="flex items-center gap-1 mt-1.5">
+        <div className="flex items-center gap-1.5">
           <input autoFocus value={naming} placeholder="Name of the look" onChange={(e) => setNaming(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setNaming(null); }}
-            className="mono text-[10.5px] py-1 px-1.5 rounded-md outline-none flex-1 min-w-0" spellCheck={false}
-            style={{ background: 'var(--wash-1)', border: '1px solid var(--line)', color: 'var(--text)' }} />
-          <button type="button" className="btn !h-6 mono text-[10px]" disabled={!naming.trim()} onClick={save}>Save</button>
+            className="text-[12px] py-1 px-2 rounded-md outline-none flex-1 min-w-0" spellCheck={false}
+            style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }} />
+          <button type="button" className="btn !h-7 text-[12px]" disabled={!naming.trim()} onClick={save}>Save</button>
         </div>
       )}
     </div>
@@ -668,14 +628,18 @@ function formatNum(n: number): string {
   return n.toFixed(3);
 }
 
-function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label?: string }) {
   return (
     <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
       onClick={() => onChange(!on)}
-      className="rounded-full transition-all relative"
+      className="rounded-full transition-all relative shrink-0"
       style={{
         width: 32, height: 18,
-        background: on ? 'var(--accent)' : 'rgba(255,255,255,0.1)',
+        background: on ? 'var(--accent)' : 'var(--wash-3)',
         border: '1px solid var(--line-strong)',
       }}
     >

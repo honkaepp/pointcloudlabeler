@@ -179,8 +179,8 @@ describe('the skeleton transfer panel says what it does', () => {
     expect(transfer, 'the transfer no longer passes the baseline threshold on rebuild')
       .toMatch(/baselineGroundThreshold:\s*baselineGroundCm/);
 
-    const step1 = panel.slice(panel.indexOf('1. Build skeletons'), panel.indexOf('2. View skeletons'));
-    const step3 = panel.slice(panel.indexOf('3. Transfer labels'));
+    const step1 = panel.slice(panel.indexOf('2 · Build the skeletons'), panel.indexOf('3 · Look at the skeletons'));
+    const step3 = panel.slice(panel.indexOf('4 · Transfer the labels'));
     expect(step1, 'the baseline threshold is not under the step that uses it')
       .toMatch(/value=\{baselineGroundCm\}/);
     expect(step3, 'the target threshold is not under the step that uses it')
@@ -191,7 +191,7 @@ describe('the skeleton transfer panel says what it does', () => {
 
   it('does not offer to export a dataset it has not loaded', () => {
     // The save dialog used to open, take a path, and only then fail.
-    const exportBlock = panel.slice(panel.indexOf('Export{'), panel.indexOf('3. Transfer labels'));
+    const exportBlock = panel.slice(panel.indexOf('title="Export or delete"'), panel.indexOf('4 · Transfer the labels'));
     const buttons = [...exportBlock.matchAll(/octreeExportSkeletons \|\| ([^|]+) \|\|/g)]
       .map(m => m[1].trim());
     expect(buttons.length, 'the export buttons have moved').toBeGreaterThanOrEqual(4);
@@ -214,7 +214,7 @@ describe('the skeleton transfer panel says what it does', () => {
     // cleared — and when there is none, pressing it starts a job as
     // long as step 1 with no warning. Neither was said, and neither
     // could be said without knowing which datasets hold skeletons.
-    const step3 = panel.slice(panel.indexOf('3. Transfer labels'));
+    const step3 = panel.slice(panel.indexOf('4 · Transfer the labels'));
     expect(step3, 'the transfer no longer knows whether a cache exists')
       .toMatch(/cached\[baselineDir\]/);
     expect(step3, 'the transfer no longer says the cache ignores new settings')
@@ -233,7 +233,7 @@ describe('the skeleton transfer panel says what it does', () => {
       .toMatch(/await desktop\.octreeSkeletonInfo\(/);
     expect(panel, 'the panel reads whole skeleton files to build the listing')
       .not.toMatch(/for \(const e of octreeList\)[\s\S]{0,200}octreeReadSkeletons/);
-    const step1 = panel.slice(panel.indexOf('1. Build skeletons'), panel.indexOf('2. View skeletons'));
+    const step1 = panel.slice(panel.indexOf('1 · The two clouds'), panel.indexOf('2 · Build the skeletons'));
     expect(step1, 'the baseline dropdown does not say which clouds have skeletons')
       .toMatch(/cached\[e\.dir\]/);
   });
@@ -256,9 +256,9 @@ describe('the skeleton transfer panel says what it does', () => {
     expect(exp, 'the whole-plot export no longer asks for a filename')
       .toMatch(/desktop\.saveExportDialog\?\.\(/);
     // And the panel offers all three.
-    const step2 = panel.slice(panel.indexOf('2. View skeletons'), panel.indexOf('3. Transfer labels'));
+    const step2 = panel.slice(panel.indexOf('3 · Look at the skeletons'), panel.indexOf('4 · Transfer the labels'));
     expect(step2, 'there is no way to pick a single tree').toMatch(/Tree \{t\} only/);
-    expect(step2, 'there is no way to ask for one file per tree').toMatch(/one file per tree/);
+    expect(step2, 'there is no way to ask for one file per tree').toMatch(/[Oo]ne file per tree/);
     expect(step2, "the reference's own text layout is not offered")
       .toMatch(/exportSkeletons\('txt'\)/);
   });
@@ -486,7 +486,7 @@ describe('the long operations consult the cancellation flag', () => {
     // The cost is the reason the control exists; a slider with no
     // explanation is how it came to be fixed at eight unnoticed.
     expect(panel2, 'nothing on screen says what raising the count costs')
-      .toMatch(/N\\u00d7 the run time/);
+      .toMatch(/N(?:\\u00d7|×) the run time/);
     // …and names the reference file that settles the number, so the
     // next person does not have to re-derive it.
     expect(panel2, 'nothing points at the reference that decides it')
@@ -858,7 +858,7 @@ describe('the long operations consult the cancellation flag', () => {
     expect(octree, 'a skipped connector is not named in the log').toMatch(/# tree \{tree_id\} connectors:/);
     expect(octree, 'the resume key ignores the option').toMatch(/#\[serde\(default\)\]\s*skip_added: bool,/);
     const panel = stripComments(read('src/components/shell/SkeletonTransferPanel.tsx'));
-    expect(panel, 'the panel has no toggle').toMatch(/leave out gap-spanning cylinders \(TreeQSM added, or a branch 1 m\+ with no points along it\)/);
+    expect(panel, 'the panel has no toggle').toMatch(/[Ll]eave out gap-spanning cylinders \(TreeQSM added, or a branch 1 m\+ with no points along it\)/);
     expect(panel, 'the build does not send the toggle').toMatch(/skipAddedCylinders: skipAdded,[\s\S]{0,300}?\}\);/);
     expect(panel.match(/skipAddedCylinders: skipAdded,/g)?.length, 'build and transfer both send it').toBe(2);
     const bridge = stripComments(read('src/persistence/desktopBridge.ts'));
@@ -941,7 +941,7 @@ describe('the long operations consult the cancellation flag', () => {
     expect(octree, 'the height is not checked').toMatch(/height_ratio_flag\(skeleton_z_span, cloud_z_span\)/);
     expect(octree, 'a height anomaly is not named in the log').toMatch(/# tree \{tree_id\} height:/);
     const panel = stripComments(read('src/components/shell/SkeletonTransferPanel.tsx'));
-    expect(panel, 'the panel has no fragment toggle').toMatch(/leave out far fragments before reconstructing/);
+    expect(panel, 'the panel has no fragment toggle').toMatch(/[Ll]eave out far fragments before reconstructing/);
     expect(panel.match(/dropFarFragments: dropFragments,/g)?.length, 'build and transfer both send it').toBe(2);
   });
 
@@ -1122,22 +1122,25 @@ describe('the transfer target is the user\'s to choose', () => {
   const view = stripComments(read('src/three/OctreeView.tsx'));
 
   it('offers every OTHER dataset as a target, and never the baseline', () => {
-    const step3 = panel.slice(panel.indexOf('3. Transfer labels'));
+    // The pickers are the panel's first section, "1 · The two clouds".
+    const step3 = panel.slice(panel.indexOf('1 · The two clouds'), panel.indexOf('2 · Build the skeletons'));
     // Bound both ways: a select showing targetDir that cannot change
     // it is the same limitation with a dropdown drawn on it.
     expect(step3, 'there is no target picker').toMatch(/value=\{targetDir\}/);
     expect(step3, 'the target picker cannot change the target')
-      .toMatch(/onChange=\{\(e\) => setTargetDir\(e\.target\.value\)\}/);
+      .toMatch(/value=\{targetDir\} onChange=\{setTargetDir\}/);
     // The baseline is never a target: labels flow from its skeletons to
     // ANOTHER cloud, and offering it was offering to overwrite a
     // segmentation with a copy of itself. A project with no other cloud
     // says so instead of listing one.
     expect(panel, 'the target list is not every other cloud')
       .toMatch(/const targetCandidates = octreeList\.filter\(\(e\) => !sameDir\(e\.dir, baselineDir\)\);/);
-    expect(step3, 'the picker lists the baseline too').not.toMatch(/octreeList\.map\(e =>/);
-    expect(step3, 'the picker does not list the other clouds').toMatch(/targetCandidates\.map\(e =>/);
+    expect(step3, 'the picker lists the baseline too').not.toMatch(/onChange=\{setTargetDir\} entries=\{octreeList\}/);
+    expect(step3, 'the picker does not list the other clouds').toMatch(/onChange=\{setTargetDir\} entries=\{targetCandidates\}/);
     expect(step3, 'a project with no other cloud lists nothing and says nothing')
-      .toMatch(/targetCandidates\.length === 0 \? \([\s\S]{0,600}?No other cloud in the project/);
+      .toMatch(/entries=\{targetCandidates\}[\s\S]{0,300}?No other cloud in the project/);
+    expect(read('src/components/shell/cloudPair.tsx'), 'an empty list is drawn as a picker')
+      .toMatch(/if \(entries\.length === 0\) return <Note>\{empty\}<\/Note>;/);
     expect(panel, 'a target equal to the baseline is not replaced')
       .toMatch(/const ok = targetDir && !sameDir\(targetDir, baselineDir\) && targetCandidates\.some\(\(e\) => sameDir\(e\.dir, targetDir\)\);/);
     expect(panel, 'the transfer no longer sends the chosen target')
@@ -1154,7 +1157,7 @@ describe('the transfer target is the user\'s to choose', () => {
     // both choices; the transfer matches z in that frame.
     expect(panel, 'the panel does not guess the frames').toMatch(/guessFrame\(baselineEntry\.bboxMin\[2\], baselineEntry\.bboxMax\[2\]\)/);
     expect(panel, 'the panel does not warn on a mismatch').toMatch(/The two clouds are not in the same height\./);
-    expect(panel, 'the panel has no choice per side').toMatch(/setBaseHeight\(e\.target\.value as HeightFrame\)[\s\S]{0,1200}?setTgtHeight\(e\.target\.value as HeightFrame\)/);
+    expect(panel, 'the panel has no choice per side').toMatch(/onChange=\{setBaseHeight\}[\s\S]{0,1200}?onChange=\{setTgtHeight\}/);
     expect(panel, 'the transfer does not send the frames').toMatch(/baselineHeight: baseHeight,\s*targetHeight: tgtHeight,/);
     const bridge = stripComments(read('src/persistence/desktopBridge.ts'));
     expect(bridge, 'the bridge drops the frames').toMatch(/baselineHeight: opts\.baselineHeight,\s*targetHeight: opts\.targetHeight,/);
@@ -1247,7 +1250,7 @@ describe('the transfer target is the user\'s to choose', () => {
     // A user who transfers into a cloud that is not open sees nothing
     // change in the viewport. Without this line that is indistinguishable
     // from the transfer having silently done nothing.
-    const step3 = panel.slice(panel.indexOf('3. Transfer labels'));
+    const step3 = panel.slice(panel.indexOf('1 · The two clouds'), panel.indexOf('2 · Build the skeletons'));
     expect(step3, 'nothing tells the user why the viewport did not change')
       .toMatch(/!sameDir\(targetDir, octree\?\.dir\)[\s\S]{0,120}?next time you open it/);
   });

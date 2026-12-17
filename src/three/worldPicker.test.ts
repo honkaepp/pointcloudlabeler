@@ -55,7 +55,7 @@ describe('the panels that did nothing', () => {
     expect(panel).toMatch(/if \(e\.stage === 'centerlines'\) setPct\(e\.pct\)/);
     expect(panel).toMatch(/desktop\.octreeCancel\('centerlines'\)/);
     expect(panel).toMatch(/\{stopping \? 'Stopping…' : 'Cancel'\}/);
-    expect(panel).toMatch(/Extracting centrelines \(\$\{\(pct \* 100\)\.toFixed\(0\)\} %\)…/);
+    expect(panel).toMatch(/Tracing the stems \(\$\{\(pct \* 100\)\.toFixed\(0\)\} %\)…/);
     const rust = readFileSync(new URL('../../src-tauri/src/commands/octree.rs', import.meta.url), 'utf8');
     expect(rust).toMatch(/cancel::try_begin\("centerlines"\)/);
     expect(rust).toMatch(/cancel::token\("centerlines"\)/);

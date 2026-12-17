@@ -93,7 +93,7 @@ export default function PtxImportDialog({ onClose, onImported, onStatus }: Props
           </div>
           <div className="flex-1 min-w-0">
             <div className="text-[14px] font-semibold" style={{ color: 'var(--text)' }}>Import PTX / PTS file</div>
-            <div className="mono text-[10.5px] truncate" style={{ color: 'var(--text-mute)' }}>
+            <div className="text-[11.5px] truncate" style={{ color: 'var(--text-mute)' }}>
               Leica Cyclone ASCII — also Topcon MAGNET Collage, 3D Forest, NavVis exports
             </div>
           </div>
@@ -113,9 +113,9 @@ export default function PtxImportDialog({ onClose, onImported, onStatus }: Props
                 onBlur={focusOff}
                 spellCheck={false}
               />
-              <button className="btn !px-3 mono text-[11.5px]" onClick={browse}>Browse…</button>
+              <button className="btn !px-3 text-[11.5px]" onClick={browse}>Browse…</button>
             </div>
-            <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
+            <div className="text-[11px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
               A single .ptx or .pts file. PTX carries a per-scan 4×4 transform; PTS is a single point dump.
             </div>
           </Field>
@@ -133,7 +133,7 @@ export default function PtxImportDialog({ onClose, onImported, onStatus }: Props
           </Field>
 
           {err && (
-            <div className="mono text-[11px] px-2.5 py-2 rounded-md"
+            <div className="text-[11px] px-2.5 py-2 rounded-md"
                  style={{ color: '#ffb4be', background: 'rgba(224,80,107,0.10)', border: '1px solid color-mix(in oklch, var(--danger, #e0506b) 45%, transparent)' }}>
               {err}
             </div>
@@ -141,7 +141,7 @@ export default function PtxImportDialog({ onClose, onImported, onStatus }: Props
         </div>
 
         <div className="flex items-center justify-between gap-2 px-5 py-3.5" style={{ borderTop: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
+          <span className="mono text-[11px]" style={{ color: 'var(--text-mute)' }}>
             <span className="kbd">{formatChord('mod+Enter')}</span> import · <span className="kbd">Esc</span> cancel
           </span>
           <div className="flex gap-1.5">
@@ -173,7 +173,7 @@ function Field({ label, optional, children }: { label: string; optional?: boolea
     <div>
       <div className="flex items-center gap-2 mb-1.5">
         <span className="chip" style={{ margin: 0 }}>{label}</span>
-        {optional && <span className="mono text-[9px]" style={{ color: 'var(--text-mute)' }}>optional</span>}
+        {optional && <span className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>optional</span>}
       </div>
       {children}
     </div>

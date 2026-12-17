@@ -31,6 +31,8 @@ import {
   fitVolumeModel, predictVolume, describeModel, DEFAULT_SPEC,
   type FittedModel, type TrainingPair,
 } from '../../metrics/treeModel';
+import { Check, Err, Lead, LinkBtn, Note, Num, Row, RunButton, Section, Segmented, Warn } from './panelUi';
+import { CloudRow, CloudSelect, RunRow, StopButton } from './cloudPair';
 
 interface Desktop {
   octreeTreeMetrics?: (dir: string, params: { crownCell: number; bhLow: number; bhHigh: number; dtmCell: number }) => Promise<TreeMetric[]>;
@@ -53,7 +55,7 @@ const DETECTION_LABEL: Record<Detection, string> = {
 };
 
 export default function CrossSensorPanel() {
-  const { octree, octreeList, api } = useOctreeShell();
+  const { octree, octreeList, api, togglePanel, visiblePanels } = useOctreeShell();
   const desktop = (window as unknown as { desktop?: Desktop }).desktop;
 
   // The join — the two clouds' measurements and the radius and method it
@@ -202,230 +204,200 @@ export default function CrossSensorPanel() {
   const sameDataset = alsDir !== '' && alsDir === tlsDir;
 
   return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 460 }}>
-      {octreeList.length < 2 && (
-        <div className="mono text-[10.5px] px-1.5 py-2" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
-          This needs two datasets in the project — an airborne one and a ground-based one over
-          the same plot. Import the second, segment and measure both, then come back.
-        </div>
-      )}
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Pairs the trees of an airborne scan with the stems of a ground-based scan of the same plot: one row per tree,
+        the ground-measured stem volume beside the airborne height and crown, and how well the airborne scan finds
+        trees of each size.
+      </Lead>
 
-      {/* ---- Inputs ---- */}
-      <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <Picker label="ALS (airborne)" value={alsDir} onChange={setAlsDir} list={octreeList} />
-        <Picker label="TLS / MLS (ground)" value={tlsDir} onChange={setTlsDir} list={octreeList} />
+      <Section title="1 · The two clouds">
+        <CloudRow label="Airborne" role="ALS or ULS: its trees are found from the crowns.">
+          <CloudSelect value={alsDir} onChange={setAlsDir} entries={octreeList} openDir={octree?.dir} disabled={busy}
+            empty="No dataset in the project yet — import one (Layers → Import)." />
+        </CloudRow>
+        <CloudRow label="Ground" role="TLS or MLS: its stems are measured, and their volumes come from its stem QSM.">
+          <CloudSelect value={tlsDir} onChange={setTlsDir} entries={octreeList} openDir={octree?.dir} disabled={busy}
+            empty="No dataset in the project yet — import one (Layers → Import)." />
+        </CloudRow>
+        {octreeList.length === 1 && (
+          <Warn>This needs a second dataset: an airborne and a ground-based scan of the same plot. Import the other one.</Warn>
+        )}
         {sameDataset && (
-          <div className="mono text-[10px] px-1.5 py-1 rounded-sm" style={{ color: '#e6c068', background: 'rgba(230,192,104,0.10)', border: '1px solid rgba(230,192,104,0.35)' }}>
-            Both sides are the same dataset — every tree will match itself and the accuracy
-            figures will read as perfect. Pick the other sensor.
-          </div>
+          <Warn>
+            Both are the same dataset — every tree would match itself and the figures would read as perfect. Pick the
+            other scan.
+          </Warn>
         )}
+        <Note>
+          Both need their trees segmented and the ground classified, and the two must sit on each other:{' '}
+          <LinkBtn onClick={() => { if (!visiblePanels.has('register')) togglePanel('register'); }}>Cloud registration</LinkBtn>.
+          For stem volumes, run the stem QSM on the ground-based scan first.
+        </Note>
+      </Section>
 
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Search radius (m)</label>
-          <input type="range" min={0.5} max={6} step={0.25} value={radius}
-            onChange={e => setRadius(parseFloat(e.target.value))} className="flex-1" />
-          <span className="mono text-[10px] w-[40px] text-right" style={{ color: 'var(--text)' }}>{radius.toFixed(2)}</span>
-        </div>
-        <div className="mono text-[9.5px] px-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          An ALS position comes from the crown, a TLS one from the stem. On a leaning or
-          lopsided crown those are metres apart, so this is wider than it looks like it
-          should be.
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Matching</label>
-          <select
-            className="bg-transparent mono text-[10.5px] px-1 py-0.5 flex-1"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-            value={method} onChange={e => setMethod(e.target.value as MatchMethod)}
-          >
-            <option value="optimal">Optimal (Hungarian)</option>
-            <option value="greedy">Greedy nearest — for comparison</option>
-          </select>
-        </div>
+      <Section title="2 · Join the trees">
+        <Num label="Search radius" unit="m" value={radius} min={0.5} max={6} step={0.25} onChange={setRadius}
+          hint="How far an airborne tree (placed by its crown) may be from a ground-measured stem. A leaning or lopsided crown is metres off its stem, so this is wider than it looks like it should be." />
+        <Row label="Matching" title="How the trees are paired. Changing it pairs them again at once.">
+          <Segmented value={method} onChange={setMethod} label="Matching" options={[
+            { v: 'optimal', label: 'Best overall', title: 'Optimal assignment (Hungarian): the pairs that are best taken together' },
+            { v: 'greedy', label: 'Nearest first', title: 'Greedy nearest neighbour: what most papers report, for a like-for-like number' },
+          ]} />
+        </Row>
         {method === 'greedy' && (
-          <div className="mono text-[9.5px] px-1" style={{ color: '#e6c068', lineHeight: 1.5 }}>
-            Greedy is what most papers report, so it is here for a like-for-like number. It
-            finds fewer trees: one crown takes the stem another crown needed, and that second
-            tree is then reported as seen by one sensor when both saw it.
-          </div>
+          <Note>
+            Nearest first (greedy) is what most papers report, so it is here for a like-for-like number. It finds fewer
+            trees: one crown takes the stem another crown needed, and that second tree is then reported as seen by one
+            scan when both saw it.
+          </Note>
         )}
+        <RunRow stop={busy && (
+          <StopButton onClick={() => void cancel()} stopping={stopping} disabled={!desktop?.octreeCancel} title="Stop the measurement that is running" />
+        )}>
+          <RunButton busy={busy} disabled={!alsDir || !tlsDir || !desktop?.octreeTreeMetrics} onClick={() => void run()}
+            label={loaded ? 'Measure both again' : 'Measure and join'} busyLabel={stage ?? 'Working'} pct={metricsPct}
+            title="Measure the trees of both scans, one after the other, read the stem volumes, and pair the trees. The open cloud's edits are saved first." />
+        </RunRow>
+        {error && <Err>{error}</Err>}
 
-        <div className="pt-1 flex items-center gap-1.5">
-          <button
-            className="btn !h-7 !px-2 mono text-[11px] flex-1"
-            disabled={busy || !alsDir || !tlsDir || !desktop?.octreeTreeMetrics}
-            onClick={() => void run()}
-          >
-            {busy ? `${stage ?? 'Working'} (${(metricsPct * 100).toFixed(0)} %)…` : loaded ? 'Re-measure both' : 'Measure and join'}
-          </button>
-          {busy && (
-            <button className="btn !h-7 !px-2 mono text-[11px]" onClick={() => void cancel()}
-              disabled={!desktop?.octreeCancel || stopping} title="Stop the measurement that is running">
-              {stopping ? 'Stopping…' : 'Cancel'}
-            </button>
-          )}
-          {loaded && !busy && (
-            <button className="btn !h-7 !px-2 mono text-[11px]" onClick={() => { setLoaded(null); setError(null); }}
-              title="Drop the join — nothing was written anywhere">Clear</button>
-          )}
-        </div>
-        {busy && (
-          <div className="rounded-sm overflow-hidden" style={{ height: 4, background: 'var(--wash-2)' }}>
-            <div style={{ width: `${(metricsPct * 100).toFixed(1)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.15s' }} />
-          </div>
-        )}
-      </div>
-
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
-      )}
-
-      {/* ---- What came out ---- */}
-      {join && stats && (
-        <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>
-            {alsName} → {tlsName}
-          </div>
-          <TallyBar join={join} />
-          <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-            <Stat label="Recall" value={pct(stats.recall)} hint={`${stats.truePositives} of ${stats.truePositives + stats.falseNegatives} measured stems`} />
-            <Stat label="Precision" value={pct(stats.precision)} hint={`${stats.truePositives} of ${stats.truePositives + stats.falsePositives} detections`} />
-            <Stat label="F1" value={pct(stats.f1)} hint="harmonic mean" />
-          </div>
-        </div>
-      )}
-
-      {/* ---- The chart the exercise needs ---- */}
-      {bySize && (
-        <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>
-            Detection rate by diameter class
-          </div>
-          <SizeChart classes={bySize.classes} />
-          <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-            One overall rate averages an instrument that sees nearly every large stem with one
-            that sees almost no small ones. This is the figure that says what the table below
-            can honestly be used for.
-          </div>
-          {bySize.unclassified.falseNegatives + bySize.unclassified.truePositives > 0 && (
-            <div className="mono text-[9.5px]" style={{ color: '#e6c068' }}>
-              {bySize.unclassified.falseNegatives + bySize.unclassified.truePositives + bySize.unclassified.falsePositives} tree(s)
-              had no usable diameter and are in none of these classes.
+        {/* ---- What came out ---- */}
+        {join && stats && !busy && (
+          <div className="flex flex-col gap-2">
+            <Note>{alsName} → {tlsName} · the radius and the matching pair them again at once.</Note>
+            <TallyBar join={join} />
+            <div className="grid grid-cols-3 gap-1.5">
+              <Stat label="Recall" value={pct(stats.recall)} hint={`${stats.truePositives} of ${stats.truePositives + stats.falseNegatives} measured stems found`} />
+              <Stat label="Precision" value={pct(stats.precision)} hint={`${stats.truePositives} of ${stats.truePositives + stats.falsePositives} airborne trees are stems`} />
+              <Stat label="F1" value={pct(stats.f1)} hint="the two together" />
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
 
-      {/* ---- Filling in the trees the ground scan missed ---- */}
-      {nWithVolume > 0 && (
-        <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>
-            Volume for the trees TLS missed
+        {/* ---- The chart the exercise needs ---- */}
+        {bySize && !busy && (
+          <div className="flex flex-col gap-1.5">
+            <Sub>Found, by diameter class</Sub>
+            <SizeChart classes={bySize.classes} />
+            <Note>
+              The share of ground-measured stems the airborne scan found, by DBH (cm). One overall rate averages a scan
+              that sees nearly every large stem with one that sees almost no small ones: this is what says what the
+              table below can honestly be used for.
+            </Note>
+            {bySize.unclassified.falseNegatives + bySize.unclassified.truePositives > 0 && (
+              <Note>
+                {bySize.unclassified.falseNegatives + bySize.unclassified.truePositives + bySize.unclassified.falsePositives} tree(s)
+                had no usable diameter and are in none of these classes.
+              </Note>
+            )}
           </div>
-          <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-            {describeModel(model)}
+        )}
+
+        {/* ---- Filling in the trees the ground scan missed ---- */}
+        {nWithVolume > 0 && !busy && (
+          <div className="flex flex-col gap-1.5">
+            <Sub>Volume for the trees the ground scan missed</Sub>
+            <Note>{describeModel(model)}</Note>
+            {model && predicted && predicted.n > 0 ? (
+              <>
+                <Check checked={useModel} onChange={setUseModel}>
+                  Add {predicted.n} predicted tree{predicted.n === 1 ? '' : 's'} to the plot total
+                </Check>
+                <div className="text-[12px]" style={{ color: 'var(--text-dim)' }}>
+                  measured <span className="mono">{measuredTotal.toFixed(2)}</span> m³
+                  {useModel && <> + predicted <span className="mono">{predicted.total.toFixed(2)}</span> m³ = <b className="mono">{(measuredTotal + predicted.total).toFixed(2)}</b> m³</>}
+                </div>
+                {/* The warning that matters more than the model does. */}
+                {predicted.extrapolated > 0 && (
+                  <Warn>
+                    {predicted.extrapolated} of {predicted.n} predictions are outside the range the model was fitted on.
+                    That is expected: the trees the ground scan missed are the hidden and the small ones, not a random
+                    sample of those it matched. Treat these as an estimate of what is there, not a measurement of it.
+                  </Warn>
+                )}
+                <Note>
+                  The error above is cross-validated — the fit&apos;s own R² is measured on the rows that produced it and
+                  would read better than the model performs.
+                </Note>
+              </>
+            ) : (
+              <Note>
+                {model
+                  ? 'Every airborne tree already has a measured volume — nothing to predict.'
+                  : 'A model needs matched trees with a measured stem volume. Run the stem QSM on the ground-based scan, and check the join found pairs.'}
+              </Note>
+            )}
           </div>
-          {model && predicted && predicted.n > 0 ? (
-            <>
-              <label className="flex items-center gap-1.5 mono text-[10px]" style={{ color: 'var(--text)' }}>
-                <input type="checkbox" checked={useModel} onChange={e => setUseModel(e.target.checked)} />
-                Add {predicted.n} predicted tree{predicted.n === 1 ? '' : 's'} to the plot total
-              </label>
-              <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>
-                measured {measuredTotal.toFixed(2)} m³
-                {useModel && <> + predicted {predicted.total.toFixed(2)} m³ = <b>{(measuredTotal + predicted.total).toFixed(2)} m³</b></>}
+        )}
+
+        {/* ---- The deliverable ---- */}
+        {rows.length > 0 && !busy && (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-baseline gap-3 flex-wrap">
+              <Sub>The table</Sub>
+              <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>{rows.length} rows · {nWithVolume} with a stem volume</span>
+            </div>
+            {nWithVolume === 0 && (
+              <Warn>No stem volumes — run the stem QSM on the ground-based scan first, or the volume column of this table is empty.</Warn>
+            )}
+            <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
+              <div className="max-h-[200px] overflow-y-auto scroll-thin">
+                <table className="w-full mono text-[11px]" style={{ borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ color: 'var(--text-mute)', background: 'var(--wash-1)' }}>
+                      <Th>tree</Th><Th>seen by</Th><Th right>sep m</Th>
+                      <Th right>DBH cm</Th><Th right>vol m³</Th><Th right>ALS h</Th><Th right>crown m²</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.slice(0, 300).map((r, i) => (
+                      <tr key={i} style={{ borderTop: '1px solid var(--line)' }}>
+                        <Td>{r.tlsTreeId ?? r.alsTreeId}</Td>
+                        <Td>
+                          <span style={{ color: DETECTION_COLOUR[r.detection] }}>
+                            {r.detection === 'matched' ? 'both' : r.detection === 'alsOnly' ? 'ALS' : 'TLS'}
+                          </span>
+                        </Td>
+                        <Td right>{fmt(r.separationM, 2)}</Td>
+                        <Td right>{r.tlsDbhM == null ? '—' : (r.tlsDbhM * 100).toFixed(1)}</Td>
+                        <Td right>
+                          {r.tlsStemVolumeM3 != null ? fmt(r.tlsStemVolumeM3, 3) : (() => {
+                            if (!useModel || !model || r.detection !== 'alsOnly') return '—';
+                            const t = join?.rows.find(x => x.als && x.als.treeId === r.alsTreeId && !x.tls);
+                            if (!t?.als) return '—';
+                            const p = predictVolume(model, t.als);
+                            if (!Number.isFinite(p.volume)) return '—';
+                            // Predictions are shown in the model's colour and
+                            // parenthesised, so no row can be read as measured.
+                            return <span style={{ color: p.extrapolated ? '#e6c068' : 'var(--text-mute)' }}>
+                              ({p.volume.toFixed(3)})
+                            </span>;
+                          })()}
+                        </Td>
+                        <Td right>{fmt(r.alsHeightM, 1)}</Td>
+                        <Td right>{fmt(r.alsCrownAreaM2, 1)}</Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              {/* The warning that matters more than the model does. */}
-              {predicted.extrapolated > 0 && (
-                <div className="mono text-[9.5px] px-1.5 py-1 rounded-sm" style={{ color: '#e6c068', background: 'rgba(230,192,104,0.10)', border: '1px solid rgba(230,192,104,0.35)' }}>
-                  {predicted.extrapolated} of {predicted.n} predictions are OUTSIDE the range the
-                  model was fitted on. That is expected, not a glitch: the trees the ground scan
-                  missed are the occluded and the small ones, so they are not a random sample of
-                  the trees it matched. Treat these as an estimate of what is there, not a
-                  measurement of it.
+              {rows.length > 300 && (
+                <div className="px-2 py-1 text-[11px]" style={{ color: 'var(--text-mute)', borderTop: '1px solid var(--line)' }}>
+                  Showing the first 300 of {rows.length}. The CSV has them all.
                 </div>
               )}
-              <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
-                The error above is cross-validated — the fit&apos;s own R² is measured on the rows
-                that produced it and would read better than the model performs.
-              </div>
-            </>
-          ) : (
-            <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-              {model
-                ? 'Every ALS tree already has a measured volume — nothing to predict.'
-                : 'A model needs matched trees with a measured stem volume. Run the Stem QSM on the ground-based dataset, and check the join found pairs.'}
             </div>
-          )}
-        </div>
-      )}
-
-      {/* ---- The deliverable ---- */}
-      {rows.length > 0 && (
-        <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-          <div className="px-2 py-1 mono text-[10px] flex items-center justify-between" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
-            <span>{rows.length} rows · {nWithVolume} with a stem volume</span>
-            <button
-              className="btn !h-5 !px-1.5 mono text-[9.5px]"
-              disabled={!desktop?.saveCsvDialog}
-              onClick={() => void exportCsv()}
-            >Export CSV</button>
+            <div className="flex items-baseline gap-3 flex-wrap">
+              <LinkBtn onClick={() => { if (desktop?.saveCsvDialog) void exportCsv(); }}
+                title="als_tls_joined.csv: one row per tree; a missing value is an empty cell">Export CSV…</LinkBtn>
+              {loaded && (
+                <LinkBtn onClick={() => { setLoaded(null); setError(null); }}
+                  title="Drop the join — nothing was written anywhere">Clear the result</LinkBtn>
+              )}
+            </div>
           </div>
-          {nWithVolume === 0 && (
-            <div className="px-2 py-1.5 mono text-[9.5px]" style={{ color: '#e6c068', borderBottom: '1px solid var(--line)' }}>
-              No stem volumes — run the Stem QSM on the ground-based dataset first, or the
-              response column of this table is empty.
-            </div>
-          )}
-          <div className="max-h-[200px] overflow-y-auto scroll-thin">
-            <table className="w-full mono text-[10px]" style={{ borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ color: 'var(--text-mute)' }}>
-                  <Th>tree</Th><Th>seen by</Th><Th right>sep m</Th>
-                  <Th right>DBH cm</Th><Th right>vol m³</Th><Th right>ALS h</Th><Th right>crown m²</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.slice(0, 300).map((r, i) => (
-                  <tr key={i} style={{ borderTop: '1px solid var(--line)' }}>
-                    <Td>{r.tlsTreeId ?? r.alsTreeId}</Td>
-                    <Td>
-                      <span style={{ color: DETECTION_COLOUR[r.detection] }}>
-                        {r.detection === 'matched' ? 'both' : r.detection === 'alsOnly' ? 'ALS' : 'TLS'}
-                      </span>
-                    </Td>
-                    <Td right>{fmt(r.separationM, 2)}</Td>
-                    <Td right>{r.tlsDbhM == null ? '—' : (r.tlsDbhM * 100).toFixed(1)}</Td>
-                    <Td right>
-                      {r.tlsStemVolumeM3 != null ? fmt(r.tlsStemVolumeM3, 3) : (() => {
-                        if (!useModel || !model || r.detection !== 'alsOnly') return '—';
-                        const t = join?.rows.find(x => x.als && x.als.treeId === r.alsTreeId && !x.tls);
-                        if (!t?.als) return '—';
-                        const p = predictVolume(model, t.als);
-                        if (!Number.isFinite(p.volume)) return '—';
-                        // Predictions are shown in the model's colour and
-                        // parenthesised, so no row can be read as measured.
-                        return <span style={{ color: p.extrapolated ? '#e6c068' : 'var(--text-mute)' }}>
-                          ({p.volume.toFixed(3)})
-                        </span>;
-                      })()}
-                    </Td>
-                    <Td right>{fmt(r.alsHeightM, 1)}</Td>
-                    <Td right>{fmt(r.alsCrownAreaM2, 1)}</Td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {rows.length > 300 && (
-            <div className="px-2 py-1 mono text-[9.5px]" style={{ color: 'var(--text-mute)', borderTop: '1px solid var(--line)' }}>
-              Showing the first 300 of {rows.length}. The CSV has them all.
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </Section>
     </div>
   );
 }
@@ -439,31 +411,17 @@ function fmt(v: number | null, dp: number): string {
   return v == null || !Number.isFinite(v) ? '—' : v.toFixed(dp);
 }
 
-function Picker({ label, value, onChange, list }: {
-  label: string; value: string; onChange: (v: string) => void;
-  list: { dir: string; name: string }[];
-}) {
-  return (
-    <div className="flex items-center gap-1.5">
-      <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>{label}</label>
-      <select
-        className="bg-transparent mono text-[10.5px] px-1 py-0.5 flex-1"
-        style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-        value={value} onChange={e => onChange(e.target.value)}
-      >
-        {list.length === 0 && <option value="">no datasets</option>}
-        {list.map(e => <option key={e.dir} value={e.dir}>{e.name}</option>)}
-      </select>
-    </div>
-  );
+/** A heading inside a section's result. */
+function Sub({ children }: { children: React.ReactNode }) {
+  return <div className="text-[12px] font-semibold" style={{ color: 'var(--text-dim)' }}>{children}</div>;
 }
 
 function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
-    <div className="rounded-sm px-1.5 py-1" style={{ background: 'var(--wash-1)' }}>
-      <div className="mono text-[9px]" style={{ color: 'var(--text-mute)' }}>{label}</div>
-      <div className="mono text-[13px]" style={{ color: 'var(--text)' }}>{value}</div>
-      <div className="mono text-[8.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>{hint}</div>
+    <div className="rounded-md px-2 py-1.5" style={{ background: 'var(--wash-2)' }}>
+      <div className="text-[11px]" style={{ color: 'var(--text-mute)' }}>{label}</div>
+      <div className="mono text-[14px]" style={{ color: 'var(--text)' }}>{value}</div>
+      <div className="text-[10.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>{hint}</div>
     </div>
   );
 }
@@ -486,7 +444,7 @@ function TallyBar({ join }: { join: JoinResult }) {
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-0.5">
         {parts.map(([k, n]) => (
-          <span key={k} className="mono text-[9.5px] flex items-center gap-1" style={{ color: 'var(--text-mute)' }}>
+          <span key={k} className="text-[11px] flex items-center gap-1" style={{ color: 'var(--text-mute)' }}>
             <span style={{ width: 7, height: 7, borderRadius: 1, background: DETECTION_COLOUR[k], display: 'inline-block' }} />
             {n} {DETECTION_LABEL[k]}
           </span>
@@ -505,7 +463,7 @@ function TallyBar({ join }: { join: JoinResult }) {
 function SizeChart({ classes }: { classes: Array<{ dbhLow: number; dbhHigh: number; recall: number; nReference: number }> }) {
   const H = 76;
   return (
-    <div className="flex items-end gap-1" style={{ height: H + 26 }}>
+    <div className="flex items-end gap-1" style={{ height: H + 44 }}>
       {classes.map(c => {
         const known = Number.isFinite(c.recall);
         const h = known ? Math.max(2, c.recall * H) : 0;
@@ -514,7 +472,7 @@ function SizeChart({ classes }: { classes: Array<{ dbhLow: number; dbhHigh: numb
           : `${(c.dbhLow * 100).toFixed(0)}–${(c.dbhHigh * 100).toFixed(0)}`;
         return (
           <div key={c.dbhLow} className="flex-1 flex flex-col items-center gap-0.5" style={{ minWidth: 0 }}>
-            <div className="mono text-[8.5px]" style={{ color: 'var(--text-mute)' }}>
+            <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>
               {known ? `${(c.recall * 100).toFixed(0)}` : '—'}
             </div>
             <div className="w-full flex items-end justify-center" style={{ height: H }}>
@@ -530,8 +488,8 @@ function SizeChart({ classes }: { classes: Array<{ dbhLow: number; dbhHigh: numb
                 <div className="w-full" style={{ height: 2, background: 'var(--line)' }} title="no measured stems in this class" />
               )}
             </div>
-            <div className="mono text-[8.5px]" style={{ color: 'var(--text-dim)' }}>{label}</div>
-            <div className="mono text-[8px]" style={{ color: 'var(--text-mute)' }}>n={c.nReference}</div>
+            <div className="mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>{label}</div>
+            <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>n={c.nReference}</div>
           </div>
         );
       })}

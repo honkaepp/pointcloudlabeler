@@ -28,13 +28,13 @@ first walk through a plot from import to biomass, see the
   - [The second window](#second-window) — Open another dataset in a window beside the editor, with the cameras and colour modes linked, to compare trees, epochs or processings.
 - **Seeing the cloud**
   - [Display](#display) — How the points are drawn: looks, colour modes and ramps, the colour range, legend, lighting and shading, point size, heights, point budget and appearance.
-  - [Filters](#filters) — Hiding points without deleting them: by tree id, class, semantic label, deadwood, intensity, return, extra column or an X/Y/Z extent — and how scene clouds follow.
-  - [Layers](#layers) — The scene and the datasets: rasters, analysis layers, other clouds, meshes, trajectories and feature files over the cloud, the coordinate system, and the project files.
+  - [Filters](#filters) — Hiding points without deleting them: by tree id, class, semantic label, an X/Y/Z extent, deadwood, intensity, return or extra column — presets, and how scene clouds follow.
+  - [Layers](#layers) — The scene and the datasets: rasters, analysis layers, other clouds, meshes, trajectories and feature files over the cloud, the project files, the coordinate system, and a cleaned, thinned or merged copy.
   - [Views & video](#viewtools) — Saved camera views, the X-ray view, and animations — fly-through, slice through and time lapse — recorded as a video if you like.
   - [Cross-section slab](#slab) — A thin slab through the cloud at any height or orientation — breast-height bands, stand profiles, stem sections — with a true-scale section view stepped through the plot.
   - [Scan inspection](#scaninspect) — A spherical panorama of the cloud from any viewpoint, and hidden point removal: the view reduced to what that viewpoint can see.
 - **Editing and segmenting**
-  - [Tools](#tools) — The editing panel: camera or edit mode, measuring a distance, the selection tools, and giving the selection a tree id, a stem/branch/leaf label or a deadwood id — or deleting it.
+  - [Tools](#tools) — The editing panel, in three steps: camera or edit mode (and measuring a distance), the selection tools, and giving the selection a tree id, a stem/branch/leaf label or a deadwood id — or deleting it.
   - [History](#history) — Undo and redo, saving your edits, autosave, baking edits into the dataset, and exporting the cloud with every edit applied.
   - [Auto-segment](#segment) — Finding the trees automatically — the forest pass from the stems, CHM watershed, tree isolation, Li 2012 — plus leaf–wood separation and fallen-log detection.
   - [Terrain](#ground) — Classifying the ground with PMF or CSF, terrain models — DTM, DSM, CHM and their derivatives — a height-above-ground column, and a normalised export.
@@ -58,7 +58,7 @@ first walk through a plot from import to biomass, see the
   - [Density metrics](#density) — Height statistics of the returns above ground (mean, percentiles, canopy cover, return density) for the whole plot and as rasters, plus Lorey's mean height and dominant height.
   - [Stem bucking](#bucking) — Cuts each modelled stem into sawlogs, pulpwood and energy wood by your own lengths, top diameters and prices, and totals the volume and value for the plot.
   - [Thinning simulator](#thinning) — Lays out strip roads and picks the trees to remove until the stand reaches your target basal area, with removed volume, an estimated revenue and a harvest list.
-  - [One-click report](#report) — Collects what has been measured for the dataset into one self-contained HTML report (tables, charts and methods) that opens in any browser and prints to PDF.
+  - [Report](#report) — Collects what has been measured for the dataset into one self-contained HTML report (tables, charts and methods) that opens in any browser and prints to PDF.
 - **Two clouds**
   - [Cloud registration](#register) — Put two clouds of one plot on each other: match one cloud's tree skeletons to the other's stems and crowns, then move it by a lossless georeference shift.
   - [Fine registration](#finereg) — Register two datasets of one plot in up to six degrees of freedom with robust ICP, see the error bar of every parameter, and write the moved cloud as a new dataset.
@@ -151,11 +151,11 @@ A demo dataset is on Zenodo: [doi.org/10.5281/zenodo.22810788](https://doi.org/1
 2. **Answer the import dialog.** Set the **Scanner**: **TLS** for a scan from a tripod, **MLS** for a mobile or handheld one. If the file already carries tree ids, **Labels** says which column holds them — a column with a familiar name (`tree_id`, `instance`…) is found for you; in a text file it is under **Fields**. Press **Import**. See [Opening data](#opening-data).
 3. **Wait for the conversion.** The cloud is converted once into the project — a few minutes for a typical plot — and opens in the editor. The first time a cloud opens, a short tour of the editor starts; you can stop it at any time, and **Help → Take the Tour** runs it again.
 4. **Look around.** Left-drag rotates, right-drag pans, the wheel zooms, <kbd>F1</kbd> looks straight down. In the **Display** panel try a **Look** such as *Canopy height* or *Tree review*. See [Moving around the cloud](#navigation) and [Display](#display).
-5. **Classify the ground.** Open **Terrain** in the EDIT group, choose **PMF** for fairly flat ground or **CSF** for hilly ground, and press **Classify ground**. Press **Compute DTM · DSM · CHM** there too if you want the terrain rasters. Every height later is measured from this ground. See [Terrain](#ground).
-6. **Find the trees.** Open **Auto-segment**. For a terrestrial or mobile scan, use the **Forest — stems to trees** drawer and press **Find stems and trees**; for a cloud seen from above, use **Tree crowns** (CHM watershed). A run replaces every tree id, so skip it on a cloud that already carries a segmentation you want to keep. See [Auto-segment](#segment).
+5. **Classify the ground.** Open **Terrain** in the EDIT group, choose **Morphological** for fairly flat ground or **Cloth** for hilly ground, and press **Find the ground**. Press **Make terrain models** there too if you want the terrain rasters. Every height later is measured from this ground. See [Terrain](#ground).
+6. **Find the trees.** Open **Auto-segment**. For a terrestrial or mobile scan, pick **Stems to trees** and press **Find stems and trees**; for a cloud seen from above, pick **Crowns from canopy** (CHM watershed). A run replaces every tree id, so skip it on a cloud that already carries a segmentation you want to keep. See [Auto-segment](#segment).
 7. **Review the trees.** Open **QC** for the trees most likely to be wrong, and **Tree review** to step through them one by one. To fix one, switch to Edit mode with <kbd>Space</kbd>, lasso the wrong points, and press <kbd>A</kbd> to give them the active tree id; <kbd>N</kbd> starts a new tree and <kbd>Ctrl+Z</kbd> undoes. See [QC](#qc), [Tree review](#review), [Selecting points](#selection) and [Tree ids and labels](#labels).
 8. **Save.** Press <kbd>Ctrl+S</kbd>. The edits are kept beside the dataset, and the other tabs read what is saved. See [Saving, undo and where edits live](#saving).
-9. **Measure every tree.** Open the **Metrics** tab, pick the dataset and press **Compute metrics**. For better diameters open **Stem fit · RANSAC** and press **Refine DBH (RANSAC)**; for volume open **Stem QSM · taper + volume** and press **Compute QSM**; then check the species in **Biomass & carbon**. See [The Metrics tab](#metrics-module).
+9. **Measure every tree.** Open the **Metrics** tab, pick the dataset and press **Measure the trees**. For better diameters press **Refine the diameters**; for volume press **Model the stems** under **3 · Stem volume**; then check the species in **4 · Biomass and carbon**. See [The Metrics tab](#metrics-module).
 10. **Export the table.** Press **Export CSV** above the table. The file has one row per tree: height, DBH and how it was measured, basal area, crown, the stem's position and lean, and — once computed — stem volume, biomass, carbon and CO₂e with their 95 % intervals.
 
 #### Where to go next
@@ -306,13 +306,13 @@ Across the very top: the project's name (click it to rename the project, see [Pr
 
 #### The top bar
 
-- The project and dataset names, with **•** after them while there are unsaved edits, and the dataset's point count. *working…* shows while a long job runs.
-- The mode chip, **CAMERA** or **EDIT**: what a left-drag in the view does. Click it or press <kbd>Space</kbd>. See [Selecting points](#selection).
+- The open dataset's name and its point count, with **● unsaved** while there are unsaved edits (the project is named in the tab bar above). *working…* shows while a long job runs.
+- The mode switch, **Camera** or **Edit**: what a left-drag in the view does. Click it or press <kbd>Space</kbd>. See [Selecting points](#selection).
 - **Search…** opens the [command palette](#command-palette), as does <kbd>Ctrl+K</kbd>.
 - **? Help** opens this guide, as does <kbd>Shift+?</kbd>.
 - **✕ Close** closes the dataset and returns to the start view, asking first if edits are unsaved.
 
-With no dataset open the view shows the start view: **Open data…**, **Open folder…** and the project's recent datasets.
+With no dataset open the view shows the start view: **Open data…**, **Open folder…** and the project's datasets.
 
 #### The activity bar
 
@@ -322,8 +322,8 @@ The bar on the left opens the panels: click an icon to open its panel, click it 
 |---|---|
 | **VIEW** | Display, Filters, Layers, Views & video, Cross-section slab, Scan inspection |
 | **EDIT** | Tools, History, Auto-segment, Terrain, Tree review, Branches, Subset / extract |
-| **MEASURE** | Survey, Height, Virtual caliper, Click-to-measure-tree, Stems, Stem centerline extraction, Stem taper, Plot boundary + expansion factors |
-| **ANALYSE** | QC, Point QC, Rescan advisor, Field-data validation, Forestry density metrics, Stem bucking, Thinning simulator, One-click report |
+| **MEASURE** | Survey, Height, Virtual caliper, Click-to-measure-tree, Stems, Stem centerlines, Stem taper, Plot boundary |
+| **ANALYSE** | QC flags, Point QC, Rescan advisor, Field validation, Density metrics, Stem bucking, Thinning simulator, Report |
 | **COMPARE** | Cloud registration, Fine registration, M3C2, Tree growth, Tree Skeleton Transfer, ALS ↔ TLS join |
 
 **Keyboard shortcuts** sits at the bottom of the bar (see [Keyboard shortcuts](#keys)). VIEW and EDIT start open and the others folded; the bar remembers what you fold. A folded group's header lights up while one of its panels is open, and **Filters** shows how many filters are on.
@@ -334,7 +334,7 @@ The bar starts **wide**, each tool's name beside its icon. **«** at its top nar
 
 The panels float over the view. Each has a title bar:
 
-- **Drag** the title bar to move the panel. It stays where you put it, also the next time.
+- **Drag** the title bar to move the panel. It stays where you put it, also the next time. A panel you have not moved opens at the top of the view, beside the panels already open, where it does not cover them.
 - The **caret** at its left, or a double-click on the title, folds the panel down to its title bar; its settings are kept.
 - **?** opens the panel's own page in this guide.
 - **✕** hides the panel; the activity bar opens it again.
@@ -354,11 +354,11 @@ The cloud fills the rest of the window; see [Moving around the cloud](#navigatio
 | Field | Shows |
 |---|---|
 | **cursor** | X, Y and Z of the point under the mouse, once the mouse rests. |
-| **visible** | Points drawn now / points loaded. |
+| **drawn** | Points drawn now / points loaded. |
 | **nodes** | Octree nodes drawn / loaded, and (+n) still loading. |
 | **selection** | Selected points, or *none*; *partial — zoom in* when a shape reached further than one pass reads. |
 | **filters** | Shown while filters are on; click it to open **Filters**. |
-| **total** | The dataset's points and tiles. |
+| **total** | The dataset's points, and the octree files they are in. |
 | **fps** | Frames drawn per second. |
 
 While a run rewrites the dataset, *● rewriting dataset — editing paused* shows at its left and editing waits. Above the status bar a banner shows an import's or export's progress and result; an export can be cancelled there. Notices — a finished job, a file that could not be opened — appear at the bottom right.
@@ -404,7 +404,7 @@ The **scale bar** beside the gizmo shows a round length. In a parallel view it h
 
 #### A quick distance
 
-<kbd>M</kbd>, or **Measure** in the **Tools** panel, measures between two clicked points: the 3D distance with its horizontal and vertical parts. A drag still turns the view, a third click starts a new measurement, and <kbd>M</kbd> again ends it. While it is on, nothing is selected. For heights, stems, lines and areas, use the **Measure** group: see [Height](#height) and [Survey](#survey).
+<kbd>M</kbd>, or **Measure a distance** in the **Tools** panel, measures between two clicked points: the 3D distance with its horizontal and vertical parts. A drag still turns the view, a third click starts a new measurement, and <kbd>M</kbd> again ends it. While it is on, nothing is selected. For heights, stems, lines and areas, use the **Measure** group: see [Height](#height) and [Survey](#survey).
 
 #### How much is drawn
 
@@ -429,11 +429,11 @@ A left-drag in the view either turns the camera or selects, depending on the mod
 - **Camera** — left-drag rotates; nothing can be selected.
 - **Edit** — left-drag draws a selection shape. Shift + left-drag still rotates, right-drag pans and the wheel zooms, so the camera is always within reach.
 
-Switch with <kbd>Space</kbd>, with the **CAMERA / EDIT** chip in the top bar, or under **Mode** in the **Tools** panel. In either mode, Shift + click on a point makes its tree the **active** tree id (in a deadwood colour mode, its deadwood id). While **Measure** is on, nothing is selected.
+Switch with <kbd>Space</kbd>, with the **CAMERA / EDIT** chip in the top bar, or under **1 · Mode** in the **Tools** panel. In either mode, Shift + click on a point makes its tree the **active** tree id (in a deadwood colour mode, its deadwood id). While measuring, nothing is selected.
 
 #### Shapes
 
-Choose the shape under **Tools → Selection**:
+Choose the shape under **Tools → 2 · Select**:
 
 - **Lasso** (the default) — hold the left button and draw freely; release to close the shape.
 - **Rect** — drag a rectangle.
@@ -461,15 +461,15 @@ Each new shape **adds** to the selection, so you can build one up from several. 
 | Give it the active tree id | <kbd>A</kbd>, or **Assign** in **Tools** |
 | Set it back to unassigned (tree id 0) | <kbd>R</kbd>, or **Reset** |
 | Label it stem, branch or leaf | <kbd>1</kbd>, <kbd>2</kbd>, <kbd>4</kbd>; <kbd>0</kbd> removes the label |
-| Label it as standing or laying deadwood | **Assign** under **Tools → Deadwood** |
-| Delete it | <kbd>Del</kbd>, or **Delete** under **Tools → Points**: hidden from the view and left out of every export and analysis; **Restore** brings it back |
+| Label it as standing or lying deadwood | **Assign** under **Tools → 3 · Label → Deadwood** |
+| Delete it | <kbd>Del</kbd>, or **Delete** under **Tools → Delete points**: hidden from the view and left out of every export and analysis; **Restore** brings it back |
 | Split it off as a new tree | **Tree review**; see [Tree review](#review) |
 | Make it a branch or a stem to measure | **New branch from selection** in [Branches](#branches); **Cut stem from selection** in [Stems](#stems) |
 | Just clear it | <kbd>Esc</kbd>, or **Deselect** |
 
 Assign, Reset and the labels clear the selection once they apply, so you see the result. <kbd>Ctrl+Z</kbd> brings back both the old labels and the selection, ready for the right button. Nothing here touches your source file; see [Saving, undo and where edits live](#saving).
 
-> A typical fix: switch to Edit, lasso the points that belong to another tree, make that tree the active one (Shift + click one of its points, or type its id in **Tools → Tree id**) and press <kbd>A</kbd>. More in [Tree ids and labels](#labels).
+> A typical fix: switch to Edit, lasso the points that belong to another tree, make that tree the active one (Shift + click one of its points, or type its id under **Tools → 3 · Label**) and press <kbd>A</kbd>. More in [Tree ids and labels](#labels).
 
 See also: [Tree ids and labels](#labels) · [Moving around the cloud](#navigation) · [Filters](#filters) · [Tree review](#review) · [Saving, undo and where edits live](#saving) · [Keyboard shortcuts](#keys)
 
@@ -492,9 +492,9 @@ Change the colour mode in the **Display** panel, or press <kbd>T</kbd> for tree 
 
 #### Tree ids
 
-A tree id is a whole number. **0 means unassigned**: points no tree owns, drawn grey. In **Tree id** mode every tree gets a colour of its own, and the **active tree** — the id the tools give — is drawn in the highlight colour (magenta by default; change it with **highlight** under **Tools → Tree id**).
+A tree id is a whole number. **0 means unassigned**: points no tree owns, drawn grey. In **Tree id** mode every tree gets a colour of its own, and the **active tree** — the id the tools give — is drawn in the highlight colour (magenta by default; change it with **Highlight colour** under **Tools → 3 · Label → More options**).
 
-- Set the active id with the stepper under **Tools → Tree id**, or Shift + click a point of the tree.
+- Set the active id with the stepper under **Tools → 3 · Label**, or Shift + click a point of the tree.
 - <kbd>N</kbd>, or **+ New**, makes the active id the next unused one, for a tree that has none yet.
 - Select points and press <kbd>A</kbd> (**Assign**) to give them the active id, or <kbd>R</kbd> (**Reset**) to set them back to 0.
 - **Reset every tree_id** clears the whole segmentation, after asking. It is written to disk at once and empties the undo history.
@@ -503,13 +503,13 @@ A tree id is a whole number. **0 means unassigned**: points no tree owns, drawn 
 
 #### Stem, branch and leaf
 
-The semantic label tells wood from foliage: **1 stem, 2 branch, 4 leaf**. The codes mean the same everywhere — the forest pass and the **Leaf–wood** drawer in Auto-segment, the RANSAC stem fit in the Metrics tab, the keys, and the `semantic_class` column of an export. In **Semantic** mode stems are brown, branches tan and leaves green.
+The semantic label tells wood from foliage: **1 stem, 2 branch, 4 leaf**. The codes mean the same everywhere — the forest pass and **Leaf and wood** in Auto-segment, the RANSAC stem fit in the Metrics tab, the keys, and the `semantic_class` column of an export. In **Semantic** mode stems are brown, branches tan and leaves green.
 
-To label by hand, choose **Semantic** under **Tools → Edit**, select points and press **Stem**, **Branch** or **Leaf**, or **Unlabel** to remove the label. The keys <kbd>1</kbd>, <kbd>2</kbd>, <kbd>4</kbd> and <kbd>0</kbd> do the same in any colour mode; in **Semantic** mode <kbd>A</kbd> labels stem and <kbd>R</kbd> removes the label. Leaf labels matter later: the QSM fits stems and branches to the wood only. (Among your saved edits a removed label is stored as code 3, "cleared"; it is not a class, and an export writes such a point as unlabelled, 0.)
+To label by hand, choose **Semantic** under **Tools → 3 · Label**, select points and press **Stem**, **Branch** or **Leaf**, or **Unlabel** to remove the label. The keys <kbd>1</kbd>, <kbd>2</kbd>, <kbd>4</kbd> and <kbd>0</kbd> do the same in any colour mode; in **Semantic** mode <kbd>A</kbd> labels stem and <kbd>R</kbd> removes the label. Leaf labels matter later: the QSM fits stems and branches to the wood only. (Among your saved edits a removed label is stored as code 3, "cleared"; it is not a class, and an export writes such a point as unlabelled, 0.)
 
 #### Deadwood
 
-A dataset imported with **Create standing & laying deadwood columns**, or given them later in **Auto-segment**, carries two more ids: **standing** deadwood (snags and dead standing trees) and **laying** deadwood (fallen logs). Choose **Deadwood** under **Tools → Edit**, pick **Standing** or **Laying**, set the id (**+ New** gives the next unused one), select a trunk or a log and press **Assign**; **Clear** sets the selection back to none. Shift + click an existing one to make it active again. Laying deadwood can also be detected in **Auto-segment**. The two export as the `standing_deadwood` and `laying_deadwood` columns.
+A dataset imported with **Create standing & laying deadwood columns**, or given them later in **Auto-segment**, carries two more ids: **standing** deadwood (snags and dead standing trees) and **lying** deadwood (fallen logs). Choose **Deadwood** under **Tools → 3 · Label**, pick **Standing** or **Lying**, set the id (**+ New** gives the next unused one), select a trunk or a log and press **Assign**; **Clear** sets the selection back to none. Shift + click an existing one to make it active again. Lying deadwood can also be detected in **Auto-segment**. The two export as the `standing_deadwood` and `laying_deadwood` columns.
 
 #### Classification
 
@@ -557,11 +557,11 @@ Opening another dataset, closing this one, or closing the window with unsaved ed
 - The history keeps the last 100 steps (fewer when they are huge: up to 50 million points in all).
 - Saving does **not** clear it: you can undo past a save, and save again.
 - Closing or reloading the dataset clears it.
-- A few actions are not on it: **Reset every tree_id** and the other whole-cloud resets, automatic runs that rewrite the dataset (ground classification, segmentation), and **Bake edits to disk**. The resets and the bake ask before they run.
+- A few actions are not on it: **Reset every tree_id…** and the other whole-cloud resets, automatic runs that rewrite the dataset (ground classification, segmentation), and **Bake edits to disk…**. The resets and the bake ask before they run.
 
 #### The History panel
 
-The **History** panel holds **Undo**, **Redo**, **Save edits**, the autosave switch, **Bake edits to disk** and **Export cloud**. After a long correction session, **Bake edits to disk** folds the saved tree id and semantic corrections into the converted cloud and shrinks `patches.bin`; deletions stay in the overlay. It saves first, cannot be undone, and resets the undo history. See [History](#history).
+The **History** panel holds **Undo**, **Redo**, **Save edits**, the autosave switch and **Export cloud…**, and under **More options** **Bake edits to disk…**. After a long correction session, baking folds the saved tree id and semantic corrections into the converted cloud and shrinks `patches.bin`; deletions stay in the overlay. It saves first, cannot be undone, and resets the undo history. See [History](#history).
 
 #### While a run rewrites the dataset
 
@@ -612,7 +612,7 @@ The **Help** entries make the palette a quick way into this guide: type *help se
 - Colours, looks and panels are only a few letters away: *int* for intensity, *canopy* for the *Canopy height* look, *slab* for the cross-section slab.
 - The palette belongs to the editor. The other tabs have their own buttons.
 
-> The palette knows commands, not data. To go to a tree by its id, use **Tree review** or the stepper under **Tools → Tree id**.
+> The palette knows commands, not data. To go to a tree by its id, use **Tree review** or the stepper under **Tools → 3 · Label**.
 
 See also: [Keyboard shortcuts](#keys) · [The editor window](#editor-layout) · [Display](#display) · [Survey](#survey) · [Filters](#filters)
 
@@ -672,7 +672,7 @@ See also: [Cloud registration](#register) · [Fine registration](#finereg) · [T
 
 The **Display** panel decides how the open cloud is drawn. Nothing in it changes your data: colours, shading and heights are a way of looking, and every edit, measurement and export uses the points as stored. It is the first panel of the **VIEW** group in the activity bar.
 
-The panel folds into sections: **Looks**, **Colour**, **Lighting & shading**, **Points**, **Heights**, **Performance** and **Appearance**. Click a section's header to fold or unfold it. A folded header still says what the section is set to (for example *Height · Forest* or *no EDL*), and the panel remembers which sections you keep open.
+Under a line on what it does, the panel folds into sections: **Looks**, **Colour**, **Lighting & shading**, **Points**, **Heights**, **Performance** and **Appearance**. Click a section's title to fold or unfold it. A folded section still says on the right what it is set to (for example *Height · Forest* or *no EDL*), and the panel remembers which sections you keep open.
 
 #### When to use it
 
@@ -682,7 +682,7 @@ The panel folds into sections: **Looks**, **Colour**, **Lighting & shading**, **
 
 #### Looks: a whole display in one click
 
-A look sets the colour mode, the ramp and its range, the shading, the lighting, the point size, the heights and the projection together. It never changes the filters or the point budget.
+A look sets the colour mode, the ramp and its range, the shading, the lighting, the point size, the heights and the projection together. It never changes the filters or the point budget. The look in use is lit; the section's line names it, or says *your own settings* when you have changed something since.
 
 | Look | What it shows |
 |---|---|
@@ -699,7 +699,7 @@ A look sets the colour mode, the ramp and its range, the shading, the lighting, 
 
 #### Colour
 
-**Colour by** picks what the colours mean:
+**Colour by** picks what the colours mean, from a grid of tiles each with a sample of its colours:
 
 | Mode | Colours by |
 |---|---|
@@ -714,26 +714,28 @@ A look sets the colour mode, the ramp and its range, the shading, the lighting, 
 | **Standing dead**, **Laying dead** | Deadwood labels; only with deadwood columns |
 | **Flat** | One grey |
 
-Any other numeric columns your file carried — reflectance, deviation, height above ground and so on — are listed under **Extras** with their range; click one to colour by it. <kbd>T</kbd> switches to **Tree id** at once; the other modes are in the command palette, and you can give each a key of its own in [Keyboard shortcuts](#keys).
+Any other numeric columns your file carried — reflectance, deviation, height above ground and so on — are listed under **Other columns** with their range; click one to colour by it. <kbd>T</kbd> switches to **Tree id** at once; the other modes are in the command palette, and you can give each a key of its own in [Keyboard shortcuts](#keys).
 
 **Tree metrics** adds a **Trees by** choice: **Height**, **DBH**, **Crown**, **Lean**, **QC flag** (critical, warning, info or no flag) and, once two epochs are paired in [Tree growth](#growth), **Δ DBH** and **Δ height**. The trees must be measured once: press **Measure the trees** (a pass over the whole cloud; the other panels then have the numbers too), **Measure again** after the segmentation changes, or ↻ to pick up measurements another panel has made. A tree without a measurement is drawn grey.
 
-##### Ramp and range
+##### Range and ramp
 
-For the continuous modes the panel offers a **Ramp** — Forest (the default), Viridis, Plasma, Magma, Inferno, Cividis, Turbo, Ocean, Spectral, RdYlGn, Grayscale, or **Custom** with two colours you pick. For heights, coordinates, intensity, extra columns and tree measurements it also shows the **Range**: a histogram of the loaded points with the part the ramp spans.
+For heights, coordinates, intensity, other columns and tree measurements the panel shows the **Range**: a histogram of the loaded points with the part the ramp spans.
 
 - Drag either end on the histogram, or type the two values (metres for heights and coordinates).
 - **Auto 2–98 %** cuts the weakest and strongest 2 % of the values, so a few very strong returns no longer take the whole ramp. Use it on intensity and reflectance.
 - **Full** spans every loaded value, **Reset** gives back the cloud's own range, ↻ reads the histogram again once more of the cloud has loaded.
 
-The range is kept for each colour mode separately. If **Intensity** shows a note that no cloud-wide intensity range is recorded (older imports), press **Compute intensity range** once; otherwise each tile is scaled on its own and the colours can band at tile edges.
+The range is kept for each colour mode separately. If **Intensity** shows a note that no intensity range is recorded for the cloud (older imports), press **Compute intensity range** once — the button fills as it reads the cloud; otherwise each tile is scaled on its own and the colours can band at tile edges.
+
+Under the range, the **Ramp** — Forest (the default), Viridis, Plasma, Magma, Inferno, Cividis, Turbo, Ocean, Spectral, RdYlGn, Grayscale, or **Custom** with two colours you pick.
 
 **Unlabelled colour** (in the Tree id, Tree metrics, Semantic and deadwood modes) is the colour of points without a label; **reset** gives back the default grey. **Colour legend** (on by default) shows the scale in the lower-left corner of the view. The legend is also a control: click a class or semantic swatch to hide those points (Alt-click shows only them), type the ramp's ends, or press **Auto** or **Reset**.
 
 #### Lighting & shading
 
-- **Eye-Dome lighting** (off by default) darkens edges by depth so shapes read in 3D; **strength** runs 0.1–3 (default 1.5). The command palette has *Enable Eye-Dome lighting* too.
-- **Shade by intensity** lays the return strength over any colour mode: weak returns darker, strong ones brighter, so stems and branches read inside tree and class colours. Switched on, its **strength** starts at 0.6 (0.1–1). It uses the intensity range, so if the shading looks flat, stretch the range under **Colour by → Intensity** first.
+- **Eye-Dome lighting** (off by default) darkens edges by depth so shapes read in 3D; **Strength** runs 0.1–3 (default 1.5). The command palette has *Enable Eye-Dome lighting* too.
+- **Shade by intensity** lays the return strength over any colour mode: weak returns darker, strong ones brighter, so stems and branches read inside tree and class colours. Switched on, its **Strength** starts at 0.6 (0.1–1). It uses the intensity range, so if the shading looks flat, stretch the range under **Colour by → Intensity** first.
 
 #### Points, heights, performance and appearance
 
@@ -741,9 +743,9 @@ The range is kept for each colour mode separately. If **Intensity** shows a note
 |---|---|---|
 | **Point size** | The size of every point on screen, 1–8 px | 1 px |
 | **Heights** | **As stored**, or **Above ground**: every view draws each point at its height over the classified ground under it, so a plot on a slope stands on a flat floor | As stored |
-| **height colour runs over** | With colour by Height: **Stored z** (the terrain shows in the colours) or **Above ground** (each tree coloured by its own height) | Stored z |
+| **Height colours run over** | With colour by Height: **Stored z** (the terrain shows in the colours) or **Above ground** (each tree coloured by its own height) | Stored z |
 | **Point budget** | The most points drawn at once, 1–100 M | 4 M |
-| **Appearance** | **Dark** or **White**, for the whole application; white is the background the Figures module renders on. **Reset** puts the **Panel layout** back, or **All preferences…** ([Resetting settings, layout and tours](#trouble-reset)) | Dark |
+| **Appearance** | **Dark** or **White**, for the whole application; white is the background the Figures module renders on. Under **Reset**, **Panel layout** puts the panels back, **All preferences…** everything ([Resetting settings, layout and tours](#trouble-reset)) | Dark |
 
 **Above ground** needs a ground classification ([Terrain](#ground)); without one the cloud is drawn as stored and the view says so. It changes only the picture: coordinates, edits and exports stay as stored.
 
@@ -762,11 +764,11 @@ See also: [Filters](#filters) · [Layers](#layers) · [Views & video](#viewtools
 
 ### Filters
 
-*Hiding points without deleting them: by tree id, class, semantic label, deadwood, intensity, return, extra column or an X/Y/Z extent — and how scene clouds follow.*
+*Hiding points without deleting them: by tree id, class, semantic label, an X/Y/Z extent, deadwood, intensity, return or extra column — presets, and how scene clouds follow.*
 
 The **Filters** panel hides points from view without touching them. A point is drawn only when it passes every active filter. Hidden points are not deleted, not changed and not written anywhere: switch a filter off, or press **Clear**, and they are back at once. Hidden points also cannot be selected, so filters are the way to edit one part of a dense cloud without catching the rest.
 
-The header says how many filters are on (*3 active*) and **Clear** switches them all off. While filters are on, a line counts the points shown, for example *812,400 / 2,904,113 loaded pts shown (28.0 %)*. It counts what is loaded now, not the whole file.
+Under the panel's first line, a line says how many filters are on (*3 active*, or *No filters on*), with **Clear** to switch them all off. While filters are on, the next line counts the points shown, for example *812,400 of 2,904,113 loaded points shown (28.0 %)*. It counts what is loaded now, not the whole file.
 
 #### When to use it
 
@@ -777,22 +779,24 @@ The header says how many filters are on (*3 active*) and **Clear** switches them
 
 #### The filters
 
-| Section | What it hides | Notes |
-|---|---|---|
-| **Tree id** | **Hide unassigned (id ≤ 0)**: points no tree owns. **Isolate one tree**: type an id, or **← active** for the active tree; **off** ends it. **Id range**: keep ids from min to max; leave max empty for "and up" | <kbd>H</kbd> and <kbd>I</kbd> switch the first two |
-| **Classification** | Click a class to hide it, click again to show it: Ground, Low veg, Med veg, High veg, Building, Noise, Water, Unassigned | Class names the file carried are used, and extra named classes get a chip of their own |
-| **Semantic** | Unlabelled, Stem, Branch, Leaf | Hide Unlabelled to see only labelled wood |
-| **Deadwood** | **Hide standing dead**, **Hide laying dead**, **Only deadwood** | Only deadwood does nothing on a dataset without deadwood columns |
-| **Intensity** | Keeps a range of raw intensity values | Raw stored 16-bit values; the useful range depends on the scanner |
-| **Returns** | Return numbers unset and 1–7 | Hide 2–7 to keep first returns (the canopy top), hide 1 to see under it; many terrestrial scans write 0 (unset) everywhere |
-| **Extra column** | Keeps a range of one numeric extra column, with a slider | Shown only when the dataset has extra columns |
-| **Extent** | **X (east)**, **Y (north)**, **Z (elev)**: a box in the dataset's coordinates, each axis with a slider | An empty field is open on that side |
+The filters most work needs are in sight: **Trees**, **Classes** and **Semantic**. **Extent**, **More filters** and **Presets** fold; folded, each says on its line what is on inside it, and one with a filter on is open when the panel opens.
 
-On the class, semantic and return chips, Alt-click (⌥-click on a Mac) shows only that one — every other code is hidden, including codes without a chip — and Alt-clicking it again shows everything. **invert** swaps hidden and shown.
+| Group | What it hides | Notes |
+|---|---|---|
+| **Trees** | **Hide unassigned (id ≤ 0)**: points no tree owns. **Isolate one tree**: type an id, or **← active** for the active tree. **Id range**: keep ids from min to max; leave max empty for "and up" | <kbd>H</kbd> and <kbd>I</kbd> switch the first two |
+| **Classes** | Click a class to hide it, click again to show it: Ground, Low veg, Med veg, High veg, Building, Noise, Water, Unassigned | Class names the file carried are used, and extra named classes get a chip of their own |
+| **Semantic** | Unlabelled, Stem, Branch, Leaf | Hide Unlabelled to see only labelled wood |
+| **Extent** | **X (east)**, **Y (north)**, **Z (elev)**: a box in the dataset's coordinates, each axis with a slider | An empty field is open on that side |
+| **More filters** → **Deadwood** | **Hide standing dead**, **Hide laying dead**, **Only deadwood** | Only deadwood does nothing on a dataset without deadwood columns |
+| **More filters** → **Intensity** | Keeps a range of raw intensity values | Raw stored 16-bit values; the useful range depends on the scanner |
+| **More filters** → **Returns** | Return numbers unset and 1–7 | Hide 2–7 to keep first returns (the canopy top), hide 1 to see under it; many terrestrial scans write 0 (unset) everywhere |
+| **More filters** → **Extra column** | Keeps a range of one numeric extra column, with a slider | Shown only when the dataset has extra columns |
+
+A filter that is on has **off** beside its name, which switches just that one off. On the class, semantic and return chips, Alt-click (⌥-click on a Mac) shows only that one — every other code is hidden, including codes without a chip — and Alt-clicking it again shows everything. **invert** swaps hidden and shown.
 
 #### Extent and height
 
-The **Z (elev)** range is absolute elevation. On flat ground that is fine; on a slope a Z range cuts the plot at a slant. To keep, say, only the 0–2 m understorey on a slope, add a height-above-ground column in [Terrain](#ground) (**Add height-above-ground column**) and set its range under **Extra column**.
+The **Z (elev)** range is absolute elevation. On flat ground that is fine; on a slope a Z range cuts the plot at a slant. To keep, say, only the 0–2 m understorey on a slope, add a height-above-ground column in [Terrain](#ground) (**Add height above ground**) and set its range under **More filters** → **Extra column**.
 
 Each slider shows the dataset's own bounds. Dragging an end to the edge leaves that side open; drag both ends to the edges, clear both fields or press **off** to switch the axis off.
 
@@ -802,7 +806,7 @@ Each slider shows the dataset's own bounds. Dragging an end to the edge leaves t
 
 #### Filters other panels set
 
-Some tools filter the view the same way while they are open, and give back what was there when they close: the plane slab of the [Cross-section slab](#slab) panel and of **Slice through** in [Views & video](#viewtools), the stem review of the forest pass, and the hidden point removal of [Scan inspection](#scaninspect). They are not counted in the header, and **Clear** does not switch them off — close their panel instead.
+Some tools filter the view the same way while they are open, and give back what was there when they close: the plane slab of the [Cross-section slab](#slab) panel and of **Slice through** in [Views & video](#viewtools), the stem review of the forest pass, and the hidden point removal of [Scan inspection](#scaninspect). They are not counted in the panel's line, and **Clear** does not switch them off — close their panel instead.
 
 #### Clouds in the scene follow
 
@@ -815,12 +819,12 @@ With both off, the scene cloud shows whole.
 
 #### Presets
 
-Under **Presets**, **save** stores the current filters under a name, the list puts a preset back, and **delete** removes the selected one. A preset keeps the general filters — hidden classes, semantic labels and returns, deadwood, the id, intensity, extra-column and X/Y/Z ranges — but not the isolated tree, the slab or the viewpoint tools, which belong to one dataset and session.
+Under **Presets**, type a name and press **Save** to store the current filters; with no name typed, **Save** replaces the preset chosen in the list, after asking. Choosing a preset in the list puts it back, and **Delete** removes the chosen one. A preset keeps the general filters — hidden classes, semantic labels and returns, deadwood, the id, intensity, extra-column and X/Y/Z ranges — but not the isolated tree, the slab or the viewpoint tools, which belong to one dataset and session.
 
 #### Tips and pitfalls
 
 - Filters never delete. To leave points out of every export, select them and press **Delete** in [Tools](#tools); to make a smaller dataset, use [Subset / extract](#subset).
-- Drew round points but nothing was selected? Hidden points cannot be selected — check the header for active filters.
+- Drew round points but nothing was selected? Hidden points cannot be selected — check the panel's line for active filters.
 - <kbd>H</kbd> is the quickest way to see what the segmentation has not covered: switch it on and off.
 - Ranges are in the active dataset's coordinates, so a preset with an X/Y/Z box saved on one plot may hide everything on another.
 
@@ -832,9 +836,9 @@ See also: [Display](#display) · [Tree review](#review) · [Cross-section slab](
 
 ### Layers
 
-*The scene and the datasets: rasters, analysis layers, other clouds, meshes, trajectories and feature files over the cloud, the coordinate system, and the project files.*
+*The scene and the datasets: rasters, analysis layers, other clouds, meshes, trajectories and feature files over the cloud, the project files, the coordinate system, and a cleaned, thinned or merged copy.*
 
-The **Layers** panel lists everything drawn in the view and every dataset of the project. The upper part, **Scene**, is what is on screen now; the lower part, **Datasets**, is every cloud the project holds. Each row of the scene has an eye to show or hide it and ✕ to take it off the view.
+The **Layers** panel lists everything drawn in the view and every dataset of the project. It comes in parts, top to bottom: **Scene** (what is on screen now), **Datasets** (every cloud the project holds), **Project files**, then for the active dataset **Coordinates** and **New dataset from this one**. Each row of the scene has an eye to show or hide it and ✕ to take it off the view.
 
 #### When to use it
 
@@ -849,26 +853,21 @@ The **Layers** panel lists everything drawn in the view and every dataset of the
 | Row | What it is | Controls |
 |---|---|---|
 | The active cloud | The dataset you edit (*active · editable*) | eye |
-| **Coordinate system** | The recorded coordinate system; when the dataset records none, the project's (*· project's*), or *not set* | pick one from the list, or **Other (proj4 string)…**; **Apply** |
-| **Height** | The vertical datum: **Ellipsoidal (GNSS)** or **Orthometric (national height system)**, with a label, a geoid model and a vertical EPSG code | **Apply**; ✕ clears |
-| **Geodetic data** | A folder of datum-shift (`.gsb`) and geoid (`.gtx`) grid files | **Browse…**; ✕ |
-| Scene clouds | Other datasets added with **+ scene**; read-only | eye, tint, colour mode, **sync filters**, **sync extent**, **→ active**, ✕ |
+| Scene clouds | Other datasets added with **+ scene**; read-only | eye, colour, colour mode, **sync filters**, **sync extent**, **→ active**, ✕ |
 | Rasters | DTM, DSM, CHM and the terrain derivatives | eye, opacity, **wire**, **save**, ✕ |
 | Analysis layers | What tools drew: M3C2 change maps, stem centrelines, taper profiles, skeletons and so on | eye, **save**, ✕ |
-| Trajectories, meshes, feature files | Layers opened from files | eye, ✕ |
 | Source tiles (N) | The tile map of a dataset imported from tiles: each file's extent with its number and name; **tile names on the map** hides the names ([Tiled data](#workflow-tiles)) | eye |
-
-**Coordinate system** and **Height** only *record* what the data already is. They never move a point or change a Z value — and a wrong record makes every later conversion wrong. A dataset that records no coordinate system is taken to be in the project's ([Projects](#projects)): the row shows it, the picker starts on it, and exports, GeoTIFFs and survey files state it; **Apply** records it on the dataset. Datum-shift and geoid grids are national data products you download yourself; point **Geodetic data** at their folder and the row lists what it found.
+| Trajectories, meshes, feature files | Layers opened from files | eye, ✕ |
 
 A raster's or analysis layer's **save** keeps it with the dataset, in its `layers/` folder; it comes back, hidden, the next time the dataset is opened. ✕ on a saved layer asks before it deletes the saved file. After [Terrain](#ground) computes the rasters, the CHM is shown and the others are listed hidden.
 
 #### Other clouds in the scene
 
-Under **Datasets**, **+ scene** adds a dataset to the view as a read-only overlay (**✓ in scene** takes it away again). Its row colours it **flat** in a tint you pick, or by **height**, **intensity**, **class**, **tree_id** or one of its extra columns. **sync extent** (on) clips it with the [Filters](#filters) panel's X/Y/Z extent; **sync filters** mirrors every filter onto it. **→ active** makes it the cloud you edit (you are asked about unsaved edits first). The clouds must share the coordinate system; [register](#register) them first if they do not.
+Under **Datasets**, **+ scene** adds a dataset to the view as a read-only overlay (**✓ in scene** takes it away again). Its row colours it **flat** in a colour you pick (click the swatch), or by **height**, **intensity**, **class**, **tree_id** or one of its extra columns. **sync extent** (on) clips it with the [Filters](#filters) panel's X/Y/Z extent; **sync filters** mirrors every filter onto it. **→ active** makes it the cloud you edit (you are asked about unsaved edits first). The clouds must share the coordinate system; [register](#register) them first if they do not.
 
 #### Layers from files
 
-**+ File…** opens a file as a layer over the cloud — or drop the file on the window. A point cloud (LAS, LAZ, E57) goes to the import instead. What a file is follows from its name:
+**+ File…** at the top of **Scene** opens a file as a layer over the cloud — or drop the file on the window. A point cloud (LAS, LAZ, E57) goes to the import instead. What a file is follows from its name:
 
 | File | Drawn as |
 |---|---|
@@ -884,27 +883,38 @@ Under **Datasets**, **+ scene** adds a dataset to the view as a read-only overla
 
 A CSV needs `x` and `y` (or `easting` and `northing`) columns; a point with no height is drawn as a pin through the cloud. The project remembers which of its files were shown and shows them again when you reopen it. See [File formats](#file-formats).
 
-**Project files** (with a project open) lists the files in the project's `imports/` folder, folder by folder. ● and ○ show or hide a layer file; a point cloud has **Import** (convert it into a dataset) or **Open** (when that is done); a QSM has **Show**. **all files** lists every other file too, ↻ lists again.
-
-#### Clean / downsample → new dataset
-
-Makes a cleaned or thinned copy of the active cloud. The original is kept and the copy appears under **Datasets**.
-
-| Method | What it does | Settings (default) |
-|---|---|---|
-| **SOR** | Removes points whose mean distance to their *k* nearest neighbours is above the cloud's mean plus a multiple of its standard deviation | **k** 8 (4–32), **σ × mult** 1.0 (0.5–3.0) |
-| **Radius** | Removes points with fewer than **min N** neighbours within **radius** | radius 0.05 m, min N 3 |
-| **Voxel** | Keeps one point per voxel, the one nearest the voxel's centre of mass | voxel 0.05 m |
-
-Type a name (the default adds `_sor`, `_radius` or `_voxel` and the size to the cloud's name) and press **Clean → new dataset** or **Downsample → new dataset**. The result line says how many points were kept.
-
-#### Merge primary + overlay → new dataset
-
-With a cloud in the scene, **Merge into new dataset** writes the active cloud and the overlay (pick which, if there are several) into one new dataset. Both must share the coordinate system. A new `source` column says where each point came from (0 the active cloud, 1 the overlay), so you can colour by it; other extra columns are dropped, while tree id, intensity, class, return and semantic labels come along.
+**Project files** (with a project open) lists the files in the project's `imports/` folder, folder by folder; click its title to fold it. ● and ○ show or hide a layer file; a point cloud has **Import** (convert it into a dataset) or **Open** (when that is done); a QSM has **Show**. **all files** lists every other file too, ↻ lists again.
 
 #### Datasets
 
 **Open data…** imports a new cloud (see [Opening data](#opening-data)); a file whose name a dataset already has asks whether to keep both or replace it. Click a dataset to open it as the active cloud; its row shows its points, scanner type and tiles. The bin deletes the dataset's folder from the project, after asking.
+
+#### Coordinates
+
+These rows only *record* what the data already is. They never move a point or change a Z value — and a wrong record makes every later conversion wrong.
+
+| Row | What it records | Controls |
+|---|---|---|
+| **Coordinate system** | The recorded coordinate system; when the dataset records none, the project's (*· project's*), or *not set* | pick one from the list, or **Other (proj4 string)…**; **Apply** |
+| **Height** (under **Height and geodetic grids**) | The vertical datum: **Ellipsoidal** (GNSS) or **Orthometric** (a national height system), with a label, a geoid model and a vertical EPSG code | **Apply**; ✕ clears |
+| **Geodetic data** (under **Height and geodetic grids**) | A folder of datum-shift (`.gsb`) and geoid (`.gtx`) grid files | **Browse…**; ✕ |
+
+A dataset that records no coordinate system is taken to be in the project's ([Projects](#projects)): the row shows it, the list starts on it, and exports, GeoTIFFs and survey files state it; **Apply** records it on the dataset. **Height and geodetic grids** folds; its line says the recorded height datum. Datum-shift and geoid grids are national data products you download yourself; point **Geodetic data** at their folder and the row lists what it found.
+
+#### New dataset from this one
+
+Makes a copy of the active cloud — cleaned, thinned, or merged with a cloud of the scene. The original is kept and the copy appears under **Datasets**. Pick the method from the list; only its settings show.
+
+| Method | What it does | Settings (default) |
+|---|---|---|
+| **Remove outliers** (SOR) | Removes points whose mean distance to their *k* nearest neighbours is above the cloud's mean plus a multiple of its standard deviation | **Neighbours** 8 (4–32), **Distance limit** 1.0 × σ (0.5–3.0) |
+| **Remove isolated points** (radius) | Removes points with fewer than **Fewest neighbours** within **Radius** | radius 0.05 m, fewest 3 |
+| **Thin out** (voxel) | Keeps one point per voxel, the one nearest the voxel's centre of mass | **Voxel** 0.05 m |
+| **Merge with a scene cloud** | Writes the active cloud and a cloud of the scene (**Merge with**, if there are several) into one dataset | — |
+
+Type a **Name of the new dataset** (the default adds `_sor`, `_radius` or `_voxel` and the size, or `+` and the other cloud's name, to the cloud's name) and press **Make the cleaned copy**, **Make the thinned copy** or **Merge into a new dataset**. The button fills as it works; the line under it says how many points were kept, or how many the merged dataset has.
+
+A merge needs both clouds in the same coordinate system. A new `source` column says where each point came from (0 the active cloud, 1 the other), so you can colour by it; other extra columns are dropped, while tree id, intensity, class, return and semantic labels come along. **Merge with a scene cloud** is in the list only while a cloud is in the scene.
 
 #### Tips and pitfalls
 
@@ -923,47 +933,53 @@ See also: [Terrain](#ground) · [Opening data](#opening-data) · [File formats](
 
 **Views & video** keeps camera positions and makes animations of the open dataset: a fly-through along views you set, a slab moved through the cloud, or several datasets of the same place one after another. Any animation can be recorded as a video file. Open a dataset first; the panel is in the **VIEW** group.
 
-#### X-ray
-
-**X-ray view** draws the cloud without depth: every point adds a little light, so dense structure — stems, walls, the edge of the ground — shows through the canopy. **strength** (0.01–0.5, default 0.12) sets how much one point adds. Eye-dome lighting is switched off while X-ray is on. A dark background and fewer, larger points ([Display](#display) → **Point size**) read like a radiograph. The command palette has *X-ray view on / off*.
+The panel has three parts: **Saved views**, **X-ray** and **Animation**.
 
 #### Saved views
 
 Type a name, or leave the suggested *View 1*, and press **Save view**: the camera and its projection (◇ perspective, ▭ parallel) are kept for this dataset on this computer. Click a saved view to go back to it, double-click it to rename it, **update** to replace it with the current camera, ✕ to delete it.
 
-#### Fly-through
+#### X-ray
+
+**X-ray view** draws the cloud without depth: every point adds a little light, so dense structure — stems, walls, the edge of the ground — shows through the canopy. **Strength** (0.01–0.5, default 0.12) sets how much one point adds. Eye-dome lighting is switched off while X-ray is on, and the panel says so. A dark background and fewer, larger points ([Display](#display) → **Point size**) read like a radiograph. The command palette has *X-ray view on / off*.
+
+#### Animation
+
+Pick the animation from the list — **Fly-through**, **Slice through** or **Time lapse** — and only its settings show. Under them, **Record as a video** and the button that plays it. While it plays the button fills with the progress, and **Stop** beside it ends it early.
+
+##### Fly-through
 
 1. Move the view to where the film should start and press **Add view**.
-2. Move again and **Add view**, as many times as you like. The numbered buttons go back to each view; **Remove last** and **Clear** edit the list.
-3. Set **seconds** (default 12) and press **Play**: the camera flies through the views in order along a smooth curve.
+2. Move again and **Add view**, as many times as you like. The numbered buttons after *Go to:* go back to each view; **Remove last** and **Clear** edit the list.
+3. Set the **Length** (12 s by default) and press **Play the fly-through**: the camera flies through the views in order along a smooth curve.
 
-**Loop** repeats until you press **Stop**. A fly-through needs at least two views; the views belong to the open dataset and are forgotten when you open another.
+**Loop until stopped** repeats until you press **Stop**. A fly-through needs at least two views; the views belong to the open dataset and are forgotten when you open another.
 
-#### Slice through
+##### Slice through
 
-A slab moved across the whole cloud. **Direction**: upward (horizontal slices), eastward, northward or toward a bearing (then give **bearing (°)**); **thickness (m)** (0.5) and **seconds** (15). **Play** runs it. It uses the plane slab of the [Filters](#filters) and puts back whatever was there when it ends.
+A slab moved across the whole cloud. **Direction**: **Upward** (horizontal slices), **Eastward**, **Northward** or **Bearing** (then give the **Bearing** in degrees from north); **Thickness** (0.5 m) and **Length** (15 s). **Play the slice** runs it. It uses the plane slab of the [Filters](#filters) and puts back whatever was there when it ends.
 
-#### Time lapse
+##### Time lapse
 
-Tick two or more datasets of the project and press **Play**: they are shown one after another, in the order you ticked them, **seconds each** (3) apiece. They must share the coordinate system — [register](#register) them first if needed. Datasets not already in the scene are added for the animation and taken away after.
+Tick two or more datasets of the project — the number beside each says its turn — and press **Play the time lapse**: they are shown one after another, in the order you ticked them, each for **Each shown for** (3 s). They must share the coordinate system — [register](#register) them first if needed. Datasets not already in the scene are added for the animation and taken away after.
 
 #### Recording a video
 
-1. Tick **Record a video of the next animation**.
-2. Play a fly-through, a slice or a time lapse. The progress line shows *● rec*; **stop** ends it early.
-3. When it ends, choose where to save the video: MP4 where the system can encode it, otherwise WebM.
+1. Tick **Record as a video**.
+2. Play a fly-through, a slice or a time lapse. The button reads *● Recording…*; **Stop** ends it early.
+3. When it ends, choose where to save the video: MP4 where the system can encode it, otherwise WebM. The panel says where it was saved.
 
-**Loop** does not repeat while recording. Keep the window on screen while the animation plays. Saving a video needs the desktop application.
+**Loop until stopped** does not repeat while recording. Keep the window on screen while the animation plays. Saving a video needs the desktop application.
 
 #### Settings
 
 | Setting | What it does | Default |
 |---|---|---|
-| X-ray **strength** | How much light one point adds | 0.12 |
-| Fly-through **seconds** | Length of the whole flight | 12 |
-| Slice **thickness (m)** | Thickness of the moving slab | 0.5 m |
-| Slice **seconds** | Length of the slice | 15 |
-| Time lapse **seconds each** | Time each dataset is shown | 3 |
+| X-ray **Strength** | How much light one point adds | 0.12 |
+| Fly-through **Length** | Length of the whole flight | 12 s |
+| Slice **Thickness** | Thickness of the moving slab | 0.5 m |
+| Slice **Length** | Length of the slice | 15 s |
+| Time lapse **Each shown for** | Time each dataset is shown | 3 s |
 
 #### Tips and pitfalls
 
@@ -989,10 +1005,10 @@ The **Cross-section slab** shows only the points within a thin slab: horizontal 
 
 #### Step by step
 
-1. Press **Show cross-section slab**; it reads **Slab on — cross-section live** while it is active. ↗ frames the slab in the view.
-2. Choose the **Orientation**: **Horizontal**, **N–S vertical**, **E–W vertical** or **Custom** (a **Bearing** from north and a **Tilt** from horizontal give the direction the slab faces).
-3. Drag the position slider to move the slab, and **Half-height** to set its thickness. The slab is twice the half-height thick.
-4. Press **Section view**: the camera looks straight along the slab in a parallel projection, so the cross-section is at true scale.
+1. Press **Show the slab**; it reads **Slab on — click to hide it** while the slab is shown. ↗ beside it frames the slab in the view. A preset shows the slab too.
+2. Under **1 · Place the slab**, pick a preset, or choose the **Orientation**: **Horizontal**, **N–S vertical**, **E–W vertical** or **Custom** (a **Bearing** from north and a **Tilt** from level give the direction the slab faces).
+3. Drag the position slider to move the slab, and **Half-height** to set its thickness. The slab is twice the half-height thick; the line above the slider says both.
+4. Under **2 · Look along it**, press **Section view**: the camera looks straight along the slab in a parallel projection, so the cross-section is at true scale.
 5. Step the slab through the plot by its own thickness with ◀ and ▶ — or <kbd>[</kbd> and <kbd>]</kbd> while the slab is on (change them in [Keyboard shortcuts](#keys)).
 
 #### Settings
@@ -1000,16 +1016,16 @@ The **Cross-section slab** shows only the points within a thin slab: horizontal 
 | Setting | What it does | Default |
 |---|---|---|
 | **Orientation** | Which way the slab lies | Horizontal |
-| **Anchor mode** (horizontal only) | **Absolute Z** reads the position as elevation; **Above ground** as height above the ground model under one spot (see below) | Absolute Z |
-| Position slider | Z, height above ground, X, Y or distance, by orientation | the middle of the cloud |
+| **Heights** (horizontal only) | **Absolute Z** reads the position as elevation; **Above ground** as height above the ground model under one spot (see below) | Absolute Z |
+| Position slider | **Height above ground**, **Elevation (Z)**, **X (east)**, **Y (north)** or **Distance from the middle**, by orientation | the middle of the cloud |
 | **Half-height** | Half the slab's thickness, 1–200 cm | 5 cm |
-| **Bearing**, **Tilt** | Custom only: the compass bearing (0 = north) and the tilt above horizontal of the slab's facing | 0°, 0° |
+| **Bearing**, **Tilt** | Custom only: the compass bearing (0 = north) and the tilt above level of the slab's facing | 0°, 0° |
 
 **Presets** set everything in one click: **DBH band (1.30 m ± 5 cm)**, **Stump (0 m ± 30 cm)**, **Mid-canopy (10 m ± 20 cm)**, **N–S vertical (mid-plot)** and **E–W vertical (mid-plot)** (both ± 15 cm). The first three are above ground.
 
 #### Heights above ground
 
-**Above ground** counts from the ground model — the classified ground (class 2) from [Terrain](#ground) — under one spot: the centre of the view when you choose the mode or a preset. The panel says where the spot is and the ground's elevation there. A horizontal slab is level, so on a slope it is at its height only near that spot; uphill it runs lower on the stems, downhill higher. Put the spot by the trees you are looking at:
+**Above ground** counts from the ground model — the classified ground (class 2) from [Terrain](#ground) — under one spot: the centre of the view when you choose it or a preset. The panel says where the spot is and the ground's elevation there. A horizontal slab is level, so on a slope it is at its height only near that spot; uphill it runs lower on the stems, downhill higher. Put the spot by the trees you are looking at:
 
 - **Ground at view centre** reads the ground again under the centre of the view.
 - **Pick a spot**, then click in the view — a stem cut by the slab, say: the ground is read under the click, not at its height.
@@ -1018,12 +1034,12 @@ Where the ground model has no ground under the spot, the panel counts from the m
 
 #### Tips and pitfalls
 
-- On a slope a level slab cuts the trees at different heights above their own ground. For a band that follows the ground everywhere, filter the `height_above_ground` column (made in [Terrain](#ground)) in [Filters](#filters); the panel points to it when the dataset has the column. For stem diameters at a height above the ground, use the [Stems](#stems) panel, which reads the ground under each stem.
+- On a slope a level slab cuts the trees at different heights above their own ground. For a band that follows the ground everywhere, filter the `height_above_ground` column (made in [Terrain](#ground)) in [Filters](#filters) → **More filters**; the panel points to it when the dataset has the column. For stem diameters at a height above the ground, use the [Stems](#stems) panel, which reads the ground under each stem.
 - Closing the panel takes the slab away and puts back whatever slab was there before.
 - The slab is not counted among the [Filters](#filters) panel's active filters, and its **Clear** leaves the slab on.
 - **Slice through** in [Views & video](#viewtools) moves the same kind of slab across the cloud as an animation.
 
-> For a breast-height check: **DBH band**, then **Section view**, then step with ◀ ▶. Colour by **Tree id** to see which stem went to which tree.
+> For a breast-height check: **DBH band (1.30 m ± 5 cm)**, then **Section view**, then step with ◀ ▶. Colour by **Tree id** to see which stem went to which tree.
 
 See also: [Views & video](#viewtools) · [Filters](#filters) · [Stems](#stems) · [Virtual caliper](#caliper) · [Tree review](#review) · [Moving around the cloud](#navigation)
 
@@ -1043,18 +1059,20 @@ See also: [Views & video](#viewtools) · [Filters](#filters) · [Stems](#stems) 
 
 #### Step by step
 
-1. Press **Pick viewpoint**, then click a point in the view (press the button again to cancel). The viewpoint's coordinates are shown.
-2. The panorama is computed at once: sky at the top, the full 360° around. Choose the **Colour** — **Range** (distance from the viewpoint), **Intensity**, **Class**, **Tree id** or **Semantic** — and the **Res**, **1024 × 512** or **2048 × 1024**. It is computed again when you change either.
-3. Read the line under the image: how many points contributed, the range of distances in metres, and the range of the colour values.
+The panel's three numbered parts are the steps.
+
+1. **1 · Viewpoint**: press **Pick viewpoint**, then click a point in the view (press the button again to cancel). The viewpoint's coordinates are shown, and the button becomes **Pick another viewpoint**.
+2. **2 · Panorama** is computed at once: sky at the top, the full 360° around. Choose the **Colour** — **Range** (distance from the viewpoint), **Intensity**, **Class**, **Tree id** or **Semantic** — and the **Size**, **1024 × 512** or **2048 × 1024**. It is computed again when you change either.
+3. Read the line under the image: how many points were seen, the range of distances in metres, and the range of the colour values.
 4. **Save PNG** saves the panorama exactly as shown, named like `panorama-range-1024x512.png`.
-5. Press **Enable Hidden Point Removal**: the 3D view now shows only the points visible from the viewpoint. **Tolerance** keeps points at nearly the same distance visible together; tighten it for stricter hiding.
+5. **3 · Hide what it cannot see**: press **Enable Hidden Point Removal**; the 3D view now shows only the points visible from the viewpoint, and the button says it is on. **Tolerance** keeps points at nearly the same distance visible together; tighten it for stricter hiding.
 
 #### Settings
 
 | Setting | What it does | Default |
 |---|---|---|
 | **Colour** | What the panorama is coloured by | Range |
-| **Res** | Panorama size in pixels | 1024 × 512 |
+| **Size** | Panorama size in pixels | 1024 × 512 |
 | **Tolerance** | How far behind the nearest point in a direction a point may lie and still show, 1–50 cm | 5 cm |
 
 #### What you get
@@ -1076,16 +1094,16 @@ See also: [Filters](#filters) · [Layers](#layers) · [Rescan advisor](#rescan) 
 
 ### Tools
 
-*The editing panel: camera or edit mode, measuring a distance, the selection tools, and giving the selection a tree id, a stem/branch/leaf label or a deadwood id — or deleting it.*
+*The editing panel, in three steps: camera or edit mode (and measuring a distance), the selection tools, and giving the selection a tree id, a stem/branch/leaf label or a deadwood id — or deleting it.*
 
-The **Tools** panel is where points are selected and labelled. What it edits follows the colour mode: in **Tree id** colours you give points a tree id, in **Semantic** colours a stem, branch or leaf label, in a deadwood colour mode a deadwood id. Every change is an edit you can undo with <kbd>Ctrl+Z</kbd>; save with <kbd>Ctrl+S</kbd> (see [History](#history)). For the ideas behind the labels, see [Labels](#labels).
+The **Tools** panel is where points are selected and labelled. It reads in the order of the work: **1 · Mode**, **2 · Select**, **3 · Label**, and apart from them **Delete points**. What it labels follows the colour mode: in **Tree id** colours you give points a tree id, in **Semantic** colours a stem, branch or leaf label, in a deadwood colour mode a deadwood id. Every change is an edit you can undo with <kbd>Ctrl+Z</kbd>; save with <kbd>Ctrl+S</kbd> (see [History](#history)). For the ideas behind the labels, see [Labels](#labels).
 
-#### Mode
+#### 1 · Mode
 
-- **Camera** / **Edit** decides what a left-drag does: in Camera it rotates the view, in Edit it draws a selection. <kbd>Space</kbd> switches between them. In Edit mode Shift+drag still rotates, and Shift+click picks the id of the point under the cursor as the active id.
-- **Measure** (<kbd>M</kbd>) gives the 3D distance between two points you click. Dragging still rotates; Esc clears the measurement and leaves the selection alone; <kbd>M</kbd> again ends it. For lines, areas and heights see [Survey](#survey) and [Height](#height).
+- **Camera** / **Edit** decides what a left-drag does: in Camera it turns the view, in Edit it draws a selection. <kbd>Space</kbd> switches between them. In Edit mode Shift+drag still turns the view, and Shift+click a tree to make its id the active one. The line under the switch says what a drag does now.
+- **Measure a distance** (<kbd>M</kbd>) gives the 3D distance between two points you click. Dragging still turns the view; Esc clears the measurement and leaves the selection alone; <kbd>M</kbd> again ends it. For lines, areas and heights see [Survey](#survey) and [Height](#height).
 
-#### Selection
+#### 2 · Select
 
 | Control | What it does |
 |---|---|
@@ -1095,33 +1113,33 @@ The **Tools** panel is where points are selected and labelled. What it edits fol
 | **Visible** | Select only the front surface you see |
 | **Through** | Select every point under the shape through the whole depth, including points not loaded yet |
 
-Each new shape adds to the selection; hold Alt while you draw to take points away. <kbd>Esc</kbd> or **Deselect** clears it. Hidden points (see [Filters](#filters)) are never selected, so isolate a tree first to edit only its points. Selection is off in Camera mode, and the panel says so. More in [Selecting points](#selection).
+Each new shape adds to the selection; hold Alt while you draw to take points away. The line at the foot of the section counts the selected points; **Deselect** (or <kbd>Esc</kbd>) clears them without changing any label. Hidden points (see [Filters](#filters)) are never selected, so isolate a tree first to edit only its points. Selection is off in Camera mode and while measuring, and the panel says so. More in [Selecting points](#selection).
 
-#### Edit
+#### 3 · Label
 
-**Tree id**, **Semantic** and — when the dataset has deadwood columns — **Deadwood** switch the colour mode and the section shown below. In any other colour mode (height, intensity, class) the panel only says how to start.
+**Tree id**, **Semantic** and — when the dataset has deadwood columns — **Deadwood** switch the colour mode and the controls under them. In any other colour mode (height, intensity, class) the panel only says how to start. Under each, **More options** holds the whole-cloud reset and, for tree ids and deadwood, the **Highlight colour**.
 
 ##### Tree id
 
-1. Set the active id with − and + or type it; **+ New** (<kbd>N</kbd>) takes the next unused id. Shift+click a tree in the view to make its id active.
+1. Set the active id with − and + or type it beside **Tree**; **+ New** (<kbd>N</kbd>) takes the next unused id. Shift+click a tree in the view to make its id active.
 2. Select the points.
-3. **Assign** (<kbd>A</kbd>) gives them the active id; **Reset** (<kbd>R</kbd>) sets them back to 0, unassigned.
+3. **Assign** (<kbd>A</kbd>) gives them the active id; **Reset** (<kbd>R</kbd>) sets them back to 0, no tree.
 
-**highlight** sets the colour the active tree is drawn in (pink by default). **Reset every tree_id** sets every point of the cloud back to 0, after asking: it is saved at once and cannot be undone.
+**More options → Highlight colour** sets the colour the active tree is drawn in (pink by default). **Reset every tree_id…** sets every point of the cloud back to 0, after asking: it is saved at once and cannot be undone.
 
 ##### Semantic
 
-Select points and press **Stem**, **Branch** or **Leaf** (<kbd>1</kbd>, <kbd>2</kbd>, <kbd>4</kbd>); **Unlabel** (<kbd>0</kbd>) removes the label. No active tree is needed, and it works on any visible tree. **Clear every semantic label** wipes the labels of the whole cloud, after asking; it is saved at once.
+Select points and press **Stem**, **Branch** or **Leaf** (<kbd>1</kbd>, <kbd>2</kbd>, <kbd>4</kbd>); **Unlabel** (<kbd>0</kbd>) removes the label. Each button shows its key. No active tree is needed, and it works on any tree you can see. **More options → Clear every semantic label…** wipes the labels of the whole cloud, after asking; it is saved at once.
 
 ##### Deadwood
 
-1. Pick **Standing** (dead standing trees) or **Laying** (fallen logs).
-2. Set the active id; **+ New** takes the next free one in that channel. Shift+click an existing one to make it active and edit it again.
+1. Pick **Standing** (dead standing trees) or **Lying** (fallen logs).
+2. Set the active id beside **Id**; **+ New** takes the next free one in that channel. Shift+click an existing one to make it active and edit it again.
 3. Select the dead tree or log and press **Assign**; **Clear** unlabels the selection.
 
-The labels export as the `standing_deadwood` and `laying_deadwood` columns. **Reset every … deadwood id** wipes one channel of the whole cloud, after asking. To find fallen logs automatically, see [Auto-segment](#segment).
+The labels export as the `standing_deadwood` and `laying_deadwood` columns. **More options → Reset every standing deadwood id…** (or lying) wipes one channel of the whole cloud, after asking. To find fallen logs automatically, see [Auto-segment](#segment).
 
-#### Points
+#### Delete points
 
 **Delete** (<kbd>Del</kbd>) removes the selected points from the view and from every export, terrain model and analysis. **Restore** brings back deleted points inside the selection. Both are edits like any other: undoable, and never written into your original file.
 
@@ -1142,33 +1160,33 @@ See also: [Selecting points](#selection) · [Tree ids and labels](#labels) · [H
 
 Edits in the editor — tree ids, stem/branch/leaf labels, deadwood ids, deleted points — are kept as a list of changes on top of the dataset. The **History** panel undoes and redoes them, saves them, and exports the cloud with them applied. Your original file is never changed.
 
-#### The buttons
+#### The panel, top to bottom
 
-| Button | What it does |
+| Control | What it does |
 |---|---|
 | **Undo** / **Redo** | Step back or forward through the edits (<kbd>Ctrl+Z</kbd>, <kbd>Ctrl+Shift+Z</kbd>) |
 | **Save edits** | Writes the edits to the dataset's edit file, `patches.bin` (<kbd>Ctrl+S</kbd>). It reads *Saving…*, *Saved · 12 s ago* or *Save failed*, and can always be pressed |
-| **Autosave edits (2 min)** | When ticked, unsaved edits are saved by themselves once they have waited two minutes. Off by default |
-| **Bake edits to disk** | Folds the tree-id and stem/branch/leaf corrections into the dataset itself and empties them from the edit file |
-| **Export cloud** | Saves, then exports the cloud as LAS, LAZ, TXT, PLY or E57 with every edit and column |
+| **Autosave edits (2 min)** | When ticked, unsaved edits are saved by themselves once they have waited two minutes. Off by default; the line under it says which way it is set |
+| **Export cloud…** | Saves, then exports the cloud as LAS, LAZ, TXT, PLY or E57 with every edit and column |
+| **More options → Bake edits to disk…** | Folds the tree-id and stem/branch/leaf corrections into the dataset itself and empties them from the edit file |
 
 #### Saving
 
 Saving writes the edit file in the dataset folder, and the dataset opens with your edits the next time. If a save fails, the error is shown under the button; press it again to try again. With **Autosave** off only your own saves write anything, and closing without saving discards the session's edits — see [Saving your work](#saving).
 
+#### Exporting
+
+**Export cloud…** saves first and then asks for a file; every column the dataset carries, and every edit, goes along. Deleted points are left out. See [Exporting results](#workflow-export) and [File formats](#file-formats).
+
 #### Baking
 
-A long correction session makes the edit file grow. **Bake edits to disk**, after asking:
+A long correction session makes the edit file grow. **Bake edits to disk…**, under **More options**, after asking:
 
 1. saves the edits,
 2. writes the tree-id and semantic corrections into the dataset,
 3. clears them from the edit file.
 
-Deleted points and deadwood labels stay in the edit file as they were. Baking clears the undo history and cannot be undone. The result line says how many corrections were baked and how many records are left in the edit file. If it reports edits that matched no point, nothing was dropped: the edit file was kept whole.
-
-#### Exporting
-
-**Export cloud** saves first and then asks for a file; every column the dataset carries, and every edit, goes along. Deleted points are left out. See [Exporting results](#workflow-export) and [File formats](#file-formats).
+Deleted points and deadwood labels stay in the edit file as they were. Baking clears the undo history and cannot be undone. The result under the button says how many corrections were baked and how many records are left in the edit file. If it reports edits that matched no point, nothing was dropped: the edit file was kept whole.
 
 #### Tips and pitfalls
 
@@ -1184,31 +1202,31 @@ See also: [Saving, undo and where edits live](#saving) · [Tools](#tools) · [Ex
 
 *Finding the trees automatically — the forest pass from the stems, CHM watershed, tree isolation, Li 2012 — plus leaf–wood separation and fallen-log detection.*
 
-**Auto-segment** finds the individual trees and gives every point of each tree its tree id. It also separates wood from leaves and finds fallen logs. Each method is a drawer in the panel: open one, check its settings, and run it.
+**Auto-segment** finds the individual trees and gives every point of each tree its tree id. It also separates wood from leaves and finds fallen logs. Pick the method from the list at the top of the panel — each row says what scans it suits, and the line under the list when to take it. Only the chosen method's settings show: the main ones first, the rest under **More options**, whose line says which of them are not at their defaults. The method you used last is the one the panel opens with.
 
-Every method needs the **ground classified first**: run [Terrain](#ground) → **Classify ground** before anything here.
+Every method needs the **ground classified first**: run [Terrain](#ground) → **Find the ground** before anything here.
 
-Every run replaces a whole column for the whole cloud — the tree ids, the stem/branch/leaf labels, or the laying-deadwood ids — and is saved into the dataset at once. It is not an edit: <kbd>Ctrl+Z</kbd> cannot take it back. The panel asks before it starts, and warns when the cloud already has tree ids. **Cancel** stops a run without changing anything, because the labels are written only at the end.
+Every run replaces a whole column for the whole cloud — the tree ids, the stem/branch/leaf labels, or the laying-deadwood ids — and is saved into the dataset at once. It is not an edit: <kbd>Ctrl+Z</kbd> cannot take it back. The panel says so above the button and asks before it starts, and warns when the cloud already has tree ids. **Cancel** stops a run without changing anything, because the labels are written only at the end.
 
 #### Which method?
 
 | Method | Best for | Needs | Writes |
 |---|---|---|---|
-| **Forest — stems to trees** (recommended) | Terrestrial and mobile scans (TLS, MLS) that see the stems | Ground classified | Tree ids, and stem/branch/leaf |
-| **Tree crowns** (CHM watershed) | Clouds seen from above (airborne), open stands | Ground classified | Tree ids |
-| **Tree isolation** (cut-pursuit, TLS) | Dense TLS/MLS where crowns interlock | Ground classified, noise removed | Tree ids |
-| **Li 2012** (top-down) | Point clouds where suppressed trees stand under dominant ones | Ground classified | Tree ids |
-| **Leaf–wood** | A wood-only cloud for QSM and biomass | Ground classified | Stem/branch/leaf |
-| **Laying deadwood** | Fallen logs | Ground classified, deadwood columns | Laying-deadwood ids |
+| **Stems to trees** (recommended) | Terrestrial and mobile scans (TLS, MLS) that see the stems | Ground classified | Tree ids, and stem/branch/leaf |
+| **Crowns from canopy** (CHM watershed) | Clouds seen from above (airborne), open stands | Ground classified | Tree ids |
+| **Tree isolation** (treeiso) | Dense TLS/MLS where crowns interlock | Ground classified, noise removed | Tree ids |
+| **Top-down** (Li 2012) | Point clouds where suppressed trees stand under dominant ones | Ground classified | Tree ids |
+| **Leaf and wood** | A wood-only cloud for QSM and biomass | Ground classified | Stem/branch/leaf |
+| **Lying deadwood** | Fallen logs | Ground classified, deadwood columns | Laying-deadwood ids |
 
-After a tree segmentation, open [Tree review](#review) and press **Scan trees** to list and check the trees. The whole route is in [Segmenting a plot](#workflow-segment-plot).
+After a tree segmentation the panel links to [Tree review](#review): press **Scan trees** there to list and check the trees. The whole route is in [Segmenting a plot](#workflow-segment-plot).
 
 #### The forest pass: stems to trees
 
-The **Forest — stems to trees** drawer (open by default) finds the stems — circles in thin slices above the ground, and the flow of every branch down to them — then grows each tree from its stem over the wood; foliage goes with the branch it hangs from. Because it starts from the stems, interlocking crowns are cut where their wood meets, not where a canopy model happens to dip. Wood and leaf come from the local shape of the points, what each carries down to the ground and, when the cloud has a Reflectance column, the scanner's reflectance.
+**Stems to trees** finds the stems — circles in thin slices above the ground, and the flow of every branch down to them — then grows each tree from its stem over the wood; foliage goes with the branch it hangs from. Because it starts from the stems, interlocking crowns are cut where their wood meets, not where a canopy model happens to dip. Wood and leaf come from the local shape of the points, what each carries down to the ground and, when the cloud has a Reflectance column, the scanner's reflectance.
 
 1. Classify the ground in [Terrain](#ground).
-2. Open **Forest — stems to trees** and check the settings.
+2. Pick **Stems to trees** and check the settings.
 3. Press **Find stems and trees** and confirm.
 4. Read the result: trees, stems fitted, stems found from the flow only, the wood share, merged stems, pairs to check, and the time. A second line counts the trees at the edge and in the understory.
 5. Correct the stems (below) and press **Re-grow trees**.
@@ -1216,21 +1234,21 @@ The **Forest — stems to trees** drawer (open by default) finds the stems — c
 | Setting | What it does | Default |
 |---|---|---|
 | **Voxel** | The working resolution, 0.02–0.2 m. 4 cm keeps thin branches; 5–6 cm is faster on large or sparse clouds | 0.04 m |
-| **Ground cut** | Points lower than this above the ground stay out, so grass and litter do not join stems together; stem feet below it still get their tree | 0.25 m |
-| **Edge buffer** | Trees this close to the edge of the data are flagged *edge* (seen from one side) — flagged, not removed | 2 m |
-| **Understory below** | Trees lower than this are flagged *understory* | 2 m |
-| **Use reflectance** | Blends the Reflectance column into the wood call; greyed out when there is none | on |
-| **Write stem / branch / leaf** | Also writes the semantic labels, so a QSM models the wood only | on |
-| **Block size** | Splits a large area into blocks of this side, each run with **Block margin** around it; a tree belongs to the block its stem stands in, so it keeps one id across the borders. 0: one run, or blocks of a size the data allow when one run would not fit | 0 |
-| **Block margin** | The points around a block (or the chosen tiles) the run sees: at least the widest crown | 10 m |
+| **Ground cut** (More options) | Points lower than this above the ground stay out, so grass and litter do not join stems together; stem feet below it still get their tree | 0.25 m |
+| **Edge buffer** (More options) | Trees this close to the edge of the data are flagged *edge* (seen from one side) — flagged, not removed | 2 m |
+| **Understory below** (More options) | Trees lower than this are flagged *understory* | 2 m |
+| **Use the scanner's reflectance** (More options) | Blends the Reflectance column into the wood call; greyed out when there is none | on |
+| **Also label stem, branch and leaf** | Also writes the semantic labels, so a QSM models the wood only | on |
+| **Block size** (More options) | Splits a large area into blocks of this side, each run with **Block margin** around it; a tree belongs to the block its stem stands in, so it keeps one id across the borders. 0: one run, or blocks of a size the data allow when one run would not fit | 0 |
+| **Block margin** (More options) | The points around a block (or the chosen tiles) the run sees: at least the widest crown | 10 m |
 
-On a dataset imported from tiles, chips under the block settings name the tiles: tick some and the button becomes **Find stems and trees in N tiles**, which grows only their trees again with the points around them as margin — a tree found where it was keeps its id, and the rest of the cloud is not touched. See [Tiled data](#workflow-tiles).
+On a dataset imported from tiles, **Only some tiles** lists the tiles: choose some and the button becomes **Find stems and trees in N tiles**, which grows only their trees again with the points around them as margin — a tree found where it was keeps its id, and the rest of the cloud is not touched. See [Tiled data](#workflow-tiles).
 
 The stems, the trees and the run's report are kept in the dataset's `forest/` folder. [Tree review](#review) shows what the forest pass says about the selected tree: at the edge, understory, no stem circle, may be one tree with another.
 
 ##### Correcting the stems
 
-After a run the drawer's **Stems** box counts the stems: green fitted with a circle, amber found from the flow only, blue added by you. While the panel is open, **show** draws each in the view as a short pin from the ground to breast height with the stem's circle there — the ring's size is its diameter; the picked tree's stems run up to the top of what each claims. Closing the panel takes the markers off the view. Choose a click mode and click in the view; click the mode's button again to move the view.
+After a run, **Correct the stems** counts the stems: green fitted with a circle, amber found from the flow only, blue added by you. While the panel is open, **show** draws each in the view as a short pin from the ground to breast height with the stem's circle there — the ring's size is its diameter; the picked tree's stems run up to the top of what each claims. Closing the panel takes the markers off the view. Choose a click mode and click in the view; click the mode's button again to move the view.
 
 - **Pick** shows a stem and the other stems of its tree. Under it, **Look** frames and isolates the tree, **Own tree** makes the stem a tree of its own, **Delete** removes it.
 - **Add** adds a stem where you click — anywhere up a missed stem.
@@ -1255,47 +1273,47 @@ The marks are kept in `forest/seed_review.json`.
 
 When the run lists them (on mobile scans), **Review near-tie branches** goes through the branches the forest pass nearly gave to another tree, the largest first. **Right ▶** marks a branch right where it is, **Move to tree N** gives its points to the other tree (an ordinary edit: <kbd>Ctrl+Z</kbd> puts them back), **Look** frames it again, **End review** stops. Its keys: <kbd>Enter</kbd>, <kbd>M</kbd>, <kbd>L</kbd>, <kbd>ArrowLeft</kbd> / <kbd>ArrowRight</kbd> and <kbd>Esc</kbd>.
 
-#### Tree crowns (CHM watershed)
+#### Crowns from canopy (CHM watershed)
 
 Finds treetops on a canopy height model and grows a crown from each. It builds its own CHM, so you do not have to compute the rasters first.
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Cell size** | CHM resolution | 0.5 m |
-| **Min tree height** | Tops below this are ignored | 2 m |
-| **Smoothing** | Blur that suppresses false tops, in cells; 0 = off | 1 |
-| **Crown radius** | Smallest search window for a treetop | 1.5 m |
-| **…per height** | The window grows this much per metre of height | 0.05 m/m |
-| **Max crown radius** | Cap on the window | 5 m |
+| **Lowest tree** | Tops below this are not trees | 2 m |
+| **Cell size** | The canopy model's resolution | 0.5 m |
+| **Smoothing** (More options) | Blur that suppresses false tops, in cells; 0 = off | 1 |
+| **Crown radius** (More options) | Smallest search window for a treetop | 1.5 m |
+| **…per metre of height** (More options) | The window grows this much per metre of height | 0.05 m/m |
+| **Largest radius** (More options) | Cap on the window | 5 m |
 
-Press **Segment trees**. A suppressed tree under a taller crown is not a top on the CHM and is missed; use the forest pass or Li 2012 there.
+Press **Find crowns**. A suppressed tree under a taller crown is not a top on the CHM and is missed; use the forest pass or Li 2012 there.
 
-#### Tree isolation (cut-pursuit, TLS)
+#### Tree isolation (treeiso)
 
-Bottom-up segmentation for dense terrestrial or mobile scans, better than the CHM crowns where canopies interlock and the understorey hides. Remove the noise first — **Clean** in [Layers](#layers) or [Point QC](#pointqc) — as the method cannot recover from it. The main settings: **Voxel size** 0.1 m (the reference method uses 0.05 m: finer keeps interlocking crowns apart but is slower), **λ superpoints** 1.0, **λ segments** 20, **Occlusion gap** 2.0 m (the largest gap taken as occlusion within one tree), **Min tree pts** 20. **Stage parameters** holds the rest, with **Reset to reference defaults**. Press **Isolate trees**.
+Bottom-up segmentation for dense terrestrial or mobile scans, better than the CHM crowns where canopies interlock and the understorey hides. Remove the noise first — **Remove outliers** in [Layers](#layers) or [Point QC](#pointqc) — as the method cannot recover from it. The main settings: **Voxel** 0.1 m (the authors use 0.05 m: finer keeps interlocking crowns apart but is slower) and **Occlusion gap** 2.0 m (the widest gap still taken to be inside one tree). **More options** holds the rest — **λ1, clusters** 1.0, **λ2, segments** 20, **Fewest points** 20, and the stage parameters — with **Back to the paper's values**. Press **Isolate trees**.
 
-#### Li 2012 (point cloud, top-down)
+#### Top-down (Li 2012)
 
-Walks the points from the highest down and grows each into the nearest tree. There is no canopy raster, so a suppressed stem under a dominant tree can still be found. Settings: **Voxel size** 0.5 m, **dt1 (below Zu)** 1.5 m, **dt2 (above Zu)** 2 m, **Zu** 15 m, **LM window** 2 m, **Min height** 2 m, **Min tree pts** 30, **DTM cell** 0.5 m. The voxel must stay well below dt1 and dt2; the panel warns when it is not, because almost every point would then become a tree of its own. Press **Segment (Li 2012)**. To compare detectors against ground-based trees, use [ALS ↔ TLS join](#crosssensor).
+Walks the points from the highest down and grows each into the nearest tree. There is no canopy raster, so a suppressed stem under a dominant tree can still be found. Settings: **Lowest tree** 2 m, **Spacing below Zu** 1.5 m and **Spacing above Zu** 2 m; under **More options** **Zu** 15 m, **Voxel** 0.5 m, **Treetop window** 2 m, **Fewest points** 30 and **Ground cell** 0.5 m. The voxel must stay well below the spacings; when it does not, the panel says so and the button waits, because almost every point would become a tree of its own. Press **Find trees**. To compare detectors against ground-based trees, use [ALS ↔ TLS join](#crosssensor).
 
-#### Leaf–wood
+#### Leaf and wood
 
 Labels every point stem, branch or leaf from the shape of its neighbourhood: planar wood is stem, linear wood is branch, scattered points are leaf. It overwrites the stem/branch/leaf labels.
 
 | Setting | What it does | Default |
 |---|---|---|
 | **Search radius** | Neighbourhood size, at branch scale | 0.06 m |
-| **Min neighbours** | With fewer, a point is leaf | 8 |
-| **Min linearity** | Branch test; higher is stricter | 0.6 |
-| **Min planarity** | Trunk-surface test | 0.55 |
-| **Max scatter** | Foliage veto; lower is stricter wood | 0.35 |
-| **Smoothing** | Majority-vote clean-up passes; 0 = off | 2 |
+| **Fewest neighbours** (More options) | With fewer, a point is leaf | 8 |
+| **Linearity** (More options) | Branch test; higher is stricter | 0.6 |
+| **Planarity** (More options) | Trunk-surface test | 0.55 |
+| **Most scatter** (More options) | Foliage veto; lower is stricter wood | 0.35 |
+| **Smoothing** (More options) | Majority-vote clean-up passes; 0 = off | 2 |
 
-Press **Separate leaf / wood**. The result gives the wood and leaf points and the wood share; colour by **Semantic** to see it. A clean wood set feeds [QSM and biomass](#workflow-qsm-biomass).
+Press **Separate leaf and wood**. The result gives the wood and leaf points and the wood share; colour by **Semantic** to see it. A clean wood set feeds [QSM and biomass](#workflow-qsm-biomass).
 
-#### Laying deadwood
+#### Lying deadwood
 
-Finds fallen logs near the ground: points that are locally linear with a near-horizontal axis, clustered into separate trunks. It is a start for the **Deadwood** tool in [Tools](#tools). Settings: **Ground cell** 0.5 m; **Height min** and **Height max** 0.05–1.5 m above the ground; **Search radius** 0.4 m (larger than a trunk's diameter); **Min linearity** 0.6; **Max axis tilt** 0.4 (about 24° from horizontal — steeper counts as standing); **Cluster gap** 0.3 m; **Min log points** 20; **Min log length** 0.6 m. Press **Detect deadwood**. A dataset imported without deadwood columns shows **Add deadwood columns** instead, which adds them in place (8 bytes per point) without a new import.
+Finds fallen logs near the ground: points that are locally linear with a near-horizontal axis, clustered into separate trunks. It is a start for the **Deadwood** tool in [Tools](#tools). Settings: **From** and **to** 0.05–1.5 m above the ground, and **Shortest log** 0.6 m; under **More options** **Ground cell** 0.5 m, **Search radius** 0.4 m (larger than a trunk's diameter), **Linearity** 0.6, **Steepest axis** 0.4 (about 24° from level, shown beside it — steeper counts as standing), **Gap in a log** 0.3 m and **Fewest points** 20. Press **Find logs**. A dataset imported without deadwood columns shows **Add deadwood columns** instead, which adds them in place (8 bytes per point) without a new import.
 
 #### Tips and pitfalls
 
@@ -1316,52 +1334,54 @@ The **Terrain** panel finds the bare ground and builds terrain models from it. C
 
 #### Step by step
 
-1. Pick the **Algorithm**: **PMF** (Progressive Morphological Filter) or **CSF** (Cloth Simulation Filter).
-2. Check **Cell size** and **Tolerance** — 0.5 m and 0.2 m suit plot-scale terrestrial and mobile scans — and the method's own settings.
-3. Press **Classify ground · PMF** (or **· CSF**). The ground points get class 2 and the view switches to **Class** colours.
-4. Look at the result from the side. Not right? Change the settings and classify again: every run starts from scratch.
-5. Under **Terrain models**, choose the **DSM method** and press **Compute DTM · DSM · CHM**.
-6. If you need it, add a height-above-ground column or export a normalised cloud.
+The panel has three parts, in the order they are done: **1 · Ground points**, **2 · Terrain models** and **3 · Height above ground**.
+
+1. Under **1 · Ground points**, pick the method: **Morphological** (PMF, the Progressive Morphological Filter) or **Cloth** (CSF, the Cloth Simulation Filter). The line under it says when each is the one to take.
+2. Check **Cell size** — 0.5 m suits a plot — and, under **More options**, the method's own settings.
+3. Press **Find the ground**. The ground points get class 2 and the view switches to **Class** colours.
+4. Look at the result from the side. Not right? Change the settings and run it again: every run starts from scratch.
+5. Under **2 · Terrain models**, choose how the **Canopy** surface is made and press **Make terrain models**.
+6. If you need it, add the height above ground under **3**, or export a copy with heights above ground.
 
 #### Ground settings
 
 | Setting | What it does | Default |
 |---|---|---|
 | **Cell size** | Raster (PMF) or cloth (CSF) resolution; also the cell of the terrain models | 0.5 m |
-| **Tolerance** | Height above the bare earth still counted as ground | 0.2 m |
-| **Slope budget** (PMF) | The rise over run the terrain may have; 0.2 is about 11°. Raise it on steep ground | 0.2 |
-| **Initial threshold** (PMF, Advanced) | The smallest object the first window removes | 0.3 m |
-| **Max threshold** (PMF, Advanced) | Cap so the large windows do not take canopy back in. At the defaults it never binds, so raise **Slope budget** first | 2.5 m |
-| **Max window** (PMF, Advanced) | Width of the largest opening; it must be wider than the widest crown | 20 m |
-| **Rigidity** (CSF) | Cloth stiffness 1–4: 1 for steep relief, 4 for flat ground | 2 |
+| **Tolerance** (More options) | Height above the bare earth still counted as ground | 0.2 m |
+| **Slope** (PMF, More options) | The rise over run the terrain may have; 0.2 is about 11°. Raise it on steep ground | 0.2 |
+| **First threshold** (PMF, More options) | The smallest object the first window removes | 0.3 m |
+| **Threshold cap** (PMF, More options) | Keeps the widest openings from taking canopy back. At the defaults it never binds, so raise **Slope** first | 2.5 m |
+| **Widest opening** (PMF, More options) | Width of the largest opening; it must be wider than the widest crown | 20 m |
+| **Rigidity** (CSF, More options) | Cloth stiffness 1–4: 1 for steep relief, 4 for flat ground | 2 |
 
 PMF is the standard bare-earth filter. CSF lets a stiff cloth settle onto the terrain from below and bridges canopy and buildings, which helps on complex relief. The classification is written into the dataset at once and is not an undoable edit. **Cancel** stops a run without changing anything.
 
 #### Terrain models
 
-**Compute DTM · DSM · CHM** saves your edits (deleted points are left out), then writes the rasters at the **Cell size** into the dataset's `terrain/` folder, each as an ESRI ASCII grid (`.asc`) and a GeoTIFF (`.tif`) that opens straight in QGIS or ArcGIS.
+**Make terrain models** saves your edits (deleted points are left out), then writes the rasters at the **Cell size** into the dataset's `terrain/` folder, each as an ESRI ASCII grid (`.asc`) and a GeoTIFF (`.tif`) that opens straight in QGIS or ArcGIS.
 
 - **DTM** — the ground surface, from the class-2 points.
-- **DSM** — the top surface. **p2r** takes the highest point per cell (fast); **pit-free** fills small canopy gaps so they do not show as pits in the CHM.
+- **DSM** — the top surface. **Canopy** → **Highest point** takes the highest point per cell (fast, p2r); **Pit-free** fills small canopy gaps so they do not show as pits in the CHM.
 - **CHM** — canopy height: each point's height above the DTM, highest per cell, so it is right on slopes.
 
 The panel reports the grid size, the highest CHM value and the DTM's range. The rasters appear in [Layers](#layers): the CHM shown, the others hidden, together with slope, aspect, TPI, filled DEM, flow accumulation, wetness index (TWI), streams, plan and profile curvature, ruggedness (TRI), heat load index (HLI) and hillshades, all computed from the DTM. Each is labelled with the classifier and the DSM method, so a PMF and a CSF CHM can sit side by side.
 
 #### Height above ground
 
-- **Add height-above-ground column** adds a `height_above_ground` column (4 bytes per point) computed from the classified ground. Z stays as it was, so exports keep the real elevations. The view then colours by it, and you can filter on it under **Extra column** in [Filters](#filters). Points with no ground beneath them get no height, and the panel says how many. If such a column already exists — imported or made before — use **Colour by it**, or **Reset column** to compute it again.
-- **Export normalized cloud…** writes a copy (LAS, LAZ, TXT, PLY or E57) whose Z is the height above the ground. Points with no ground beneath them are left out, and the panel says how many.
+- **Add height above ground** adds a `height_above_ground` column (4 bytes per point) computed from the classified ground. Z stays as it was, so exports keep the real elevations. The view then colours by it, and you can filter on it under **More filters** → **Extra column** in [Filters](#filters). Points with no ground beneath them get no height, and the panel says how many. If such a column already exists — imported or made before — the panel names it, with **Colour by it**, and **Remove…** to compute it again.
+- **Export a copy with heights above ground…** writes a copy (LAS, LAZ, TXT, PLY or E57) whose Z is the height above the ground. Points with no ground beneath them are left out, and the panel says how many.
 - For the picture only, [Display](#display) → **Heights** → **Above ground** draws every point at its height above the ground without changing anything.
 
-#### Reset
+#### Starting over
 
-**Clear ground** sets every class-2 point back to unclassified; **Clear all** does that for every class. Use it when a classification that came with the file is in the way.
+Under **More options**, **Start over** has **Clear ground**, which sets every class-2 point back to unclassified, and **Clear all classes**, which does that for every class. Use it when a classification that came with the file is in the way.
 
 #### Tips and pitfalls
 
-- Canopy or shrubs left as ground: widen **Max window** past the widest crown, or lower **Tolerance**. Hilltops or banks shaved off: raise **Slope budget**, or try CSF with a lower **Rigidity**.
+- Canopy or shrubs left as ground: widen **Widest opening** past the widest crown, or lower **Tolerance**. Hilltops or banks shaved off: raise **Slope**, or try CSF with a lower **Rigidity**.
 - The terrain models and the height column read the classification as it is when you press the button: classify again, then compute again.
-- Hide the ground afterwards with the **Classification** chips in [Filters](#filters).
+- Hide the ground afterwards with the **Classes** chips in [Filters](#filters).
 
 See also: [Auto-segment](#segment) · [Layers](#layers) · [Display](#display) · [Filters](#filters) · [From a plot to reviewed trees](#workflow-segment-plot) · [Density metrics](#density)
 
@@ -1373,18 +1393,20 @@ See also: [Auto-segment](#segment) · [Layers](#layers) · [Display](#display) �
 
 **Tree review** walks through the segmented trees one at a time. It lists every tree id in the cloud; picking one isolates it, loads every one of its points in full detail and flies the camera to it, so you can fix it with the [Tools](#tools) panel — lasso stray points into it or out of it, split it, merge it with another — then mark it reviewed and go on. It needs tree ids: from [Auto-segment](#segment), a tree_id column the file brought, or ids you assigned.
 
+The panel reads in the order of the work: **1 · Scan the trees**, **2 · Go through the trees**, **3 · Tree N** (what is known of the selected tree), **4 · Around tree N** (what is shown round it) and **5 · Fix tree N**.
+
 #### Step by step
 
-1. Press **Scan trees**. It saves your edits, then counts every tree in the whole cloud — point counts and footprints, not only what is loaded.
+1. Press **Scan trees**. It saves your edits, then counts every tree in the whole cloud — point counts and footprints, not only what is loaded. Afterwards the button reads **Re-scan trees**.
 2. Click a tree in the list, type an id under *go to tree id…* and press **Go**, or step with ‹ and › (<kbd>ArrowLeft</kbd> and <kbd>ArrowRight</kbd> do the same). The tree becomes the active id, is isolated and framed.
-3. Switch on **Show unassigned (id 0) nearby** and **Show other trees nearby** to see what lies round it.
+3. Under **4 · Around tree N**, switch on **Show unassigned (id 0) nearby** and **Show other trees nearby** to see what lies round it.
 4. Fix it, in **Tree id** colours: lasso points and press <kbd>A</kbd> to give them this tree's id, or **Reset** in [Tools](#tools) to unassign them; split or merge (below).
 5. Press **✓ Reviewed** (<kbd>R</kbd>), or **⚑ Flag** (<kbd>F</kbd>) to come back to it later. The next tree opens by itself.
 
 > While a tree is selected here, the panel's keys come first and do only their own thing: <kbd>R</kbd> marks the tree and leaves the selected points alone, even though R is also the editor's *Reset selection to 0* (<kbd>R</kbd>) by default. Unassign with the Tools panel's **Reset**, or give one of the two another key in [Keyboard shortcuts](#keys). With no tree selected, the keys are the editor's again.
 6. Save with <kbd>Ctrl+S</kbd> as you go.
 
-#### The list
+#### Going through the trees
 
 The line above the list counts the trees (*38 / 257 trees* while filters narrow it). The chips:
 
@@ -1396,7 +1418,7 @@ The line above the list counts the trees (*38 / 257 trees* while filters narrow 
 | **merge** | Merge mode (below) |
 | **all**, **todo**, **⚑**, **✓** | Every tree, the ones not reviewed yet, the flagged ones, the reviewed ones |
 
-Each row shows the tree's colour, its mark, its species, a QC dot when the checks flag it, and its points with height and footprint — or height and DBH once metrics are computed. The *unassigned* row holds every point no tree owns.
+Under the chips come *go to tree id…*, the ‹ › stepper with the selected tree, and **✓ Reviewed** and **⚑ Flag**, each showing its key. Each row of the list shows the tree's colour, its mark, its species, a QC dot when the checks flag it, and its points with height and footprint — or height and DBH once metrics are computed. The *unassigned* row holds every point no tree owns.
 
 ##### Search filters
 
@@ -1417,40 +1439,38 @@ Narrow the list to the trees worth a look, then step through only those with ‹
 
 **clear** switches every filter off. **Strays suspected** and **Neighbour m** need a recent **Re-scan trees**.
 
+#### The selected tree
+
+**3 · Tree N** sets the tree's **Species**, which the biomass and carbon estimates use. **Compute metrics** measures every tree (it needs the ground classified) and then shows a card for the selected tree: **Height**, **DBH**, **Basal area**, **Crown area**, **Crown ⌀**, **Points**, **Stem X**, **Stem Y** and **Base Z**. Under it come the distance to the nearest tree (*suspiciously close* under 1 m), the [QC](#qc) findings with what to do about each, and the forest pass's notes. Press **↻ recompute** after merges and splits.
+
 #### A tree and its surroundings
 
-While a tree is isolated, a box of options opens:
+While a tree is isolated, **4 · Around tree N** sets what is shown round it. **Show all** ends the isolation.
 
 - **Show unassigned (id 0) nearby** — the grey points no tree owns, round this tree. Pull the ones that belong into it.
 - **Show other trees nearby** — the neighbours' points in their own colours, to see where one crown ends and the next begins. A list of the neighbours appears, nearest first: click one to show or hide it, **all** or **none**, or → to go to that tree instead.
-- **Highlight strays outside the ring** (on) — this tree's points beyond the margin are drawn large and yellow, so a stray cluster ten metres off cannot hide. When points lie far outside the framed box, a note says so and **Frame all** frames every point of the tree.
-- **margin** — how far the surroundings reach beyond the tree's box, in metres; 2 m by default, with no upper limit. Untick **same** to give each direction its own reach: W, E, S, N, ↓ (down) and ↑ (up).
+- **Highlight points apart from the tree** (on) — this tree's points outside the margin ring that are apart from it, with a gap of about a metre or more between them and the rest of the tree, are drawn large and yellow, so a stray cluster ten metres off cannot hide. A crown that runs on past the ring, joined to the tree by its own points, keeps the tree's colour. When points lie far outside the framed box, a note says so and **Frame all** frames every point of the tree.
+- **Margin** — how far the surroundings reach beyond the tree's box, in metres; 2 m by default, with no upper limit. Untick **same** to give each direction its own reach: W, E, S, N, ↓ (down) and ↑ (up).
 - **Height band (above base)** — shows the nearby points only between two heights above the tree's base. Presets **stump** (0–0.5 m), **dbh** (1.0–1.6 m), **stem** (0–4 m), **crown** (5 m up) and **full**; drag either end of the slider. **…cut the isolated tree too** applies the band to the tree itself, making a true horizontal slice.
-- **Depth-cue the grey background** (on, **strength** 70 %) — nearer grey points lighter, farther ones darker. It works in Tree id colours with the unassigned points shown.
-- **Show all** ends the isolation.
+- **More options → Depth-cue the grey background** (on, **strength** 70 %) — nearer grey points lighter, farther ones darker. It works in Tree id colours with the unassigned points shown.
 
-The line *streamer · records … loaded … points … drawn* tells how much of the tree is loaded and drawn; it helps when part of a tree seems missing.
-
-##### Taking in the grey points
-
-With **Show unassigned (id 0) nearby** on, **Select visible grey** selects every grey point now on screen — narrow the margin and the height band first — and **Assign N →** gives them to the isolated tree. Save to keep it.
+Under **More options** too, the line *streamer · records … loaded … points … drawn* tells how much of the tree is loaded and drawn; it helps when part of a tree seems missing.
 
 ##### Pull apart
 
 With other trees shown, **Pull apart · view only** draws chosen neighbours aside, so interleaved branches come apart. Click a neighbour's chip to move it aside or back, or **all**; give the distance (2 m) and the direction — **away** from the isolated tree, or **N**, **E**, **S**, **W**. **✥ drag** moves the pulled trees with a left-drag in the view; **reset** puts them back, as does going to another tree or closing the panel. Only the picture moves: lasso, assign and split act on the real points, and a point whose id you change is drawn at once where its new tree is. Filters, measurements and exports use the real coordinates.
 
-#### Splitting and merging
+#### Fixing: splitting, taking in, merging
 
-- **Split**: with a tree isolated, lasso the part that is another tree and press **Split off lassoed points → new tree**. The part gets the next free id, is saved and is isolated so you can check it; the original keeps its id.
-- **Merge**: press the **merge** chip, click the rows of the trees to merge, type the target id (the active tree by default) and press **Merge into tree N**. The merges are listed (*tree 12 → 8*); ✕ undoes one, **clear all** undoes every one. Merges are kept with the dataset, and the list is scanned again after each.
+**5 · Fix tree N** holds what the panel does for you; lassoing points into the tree or out of it is the [Tools](#tools) panel's **Assign** and **Reset**.
 
-#### Metrics, flags and notes
-
-**Compute metrics** measures every tree (it needs the ground classified) and shows a card for the selected tree: **Height**, **DBH**, **Basal area**, **Crown area**, **Crown ⌀**, **Points**, **Stem X**, **Stem Y** and **Base Z**. Under it come the distance to the nearest tree (*suspiciously close* under 1 m), the [QC](#qc) findings with what to do about each, and the forest pass's notes. Press **↻ recompute** after merges and splits.
+- **Split**: lasso the part that is another tree and press **Split off lassoed points → new tree**. The part gets the next free id, is saved and is isolated so you can check it; the original keeps its id.
+- **Take in the grey points** (with **Show unassigned (id 0) nearby** on): **Select visible grey** selects every grey point now on screen — narrow the margin and the height band first — and **Assign N →** gives them to the isolated tree. Save to keep it.
+- **Merge**: press the **merge** chip, click the rows of the trees to merge, type the target id (the active tree by default) and press **Merge into tree N**. The merges are listed under the list (*tree 12 → 8*); ✕ undoes one, **clear all** undoes every one. Merges are kept with the dataset, and the list is scanned again after each.
 
 #### Review marks and species
 
-**✓ Reviewed** and **⚑ Flag** set a mark (press again to take it off) and jump to the next tree; *reviewed 38 / 257 · 8 flagged* shows the progress. Each button's tooltip names its key; the keys can be changed in [Keyboard shortcuts](#keys). **Species** sets the selected tree's species, which the biomass and carbon estimates use. To give a whole stand one species, narrow the list with the filters, pick the species above **Assign → N trees** and confirm. The marks are kept in `review.json` and the species in `species.json`, beside the dataset.
+**✓ Reviewed** and **⚑ Flag** set a mark (press again to take it off) and jump to the next tree; *reviewed 38 / 257 · 8 flagged* shows the progress. Each button's tooltip names its key; the keys can be changed in [Keyboard shortcuts](#keys). To give a whole stand one species, narrow the list with the filters, open **Species for the listed trees** under the list, pick the species, press **Assign → N trees** and confirm. The marks are kept in `review.json` and the species in `species.json`, beside the dataset.
 
 #### Tips and pitfalls
 
@@ -1469,22 +1489,27 @@ See also: [Auto-segment](#segment) · [Tools](#tools) · [Filters](#filters) · 
 
 The **Branches** panel measures branches by hand. You cut a branch's points out of an isolated tree, read its base diameter with virtual calipers — one reading, or two at right angles — and measure its length along the branch. Every branch and reading is kept in `branches.json` in the dataset folder and exports as CSV.
 
-Start in [Tree review](#review) and isolate the tree: all of its points are then loaded, so a branch is cut and measured on every point it has.
+Start in [Tree review](#review) and isolate the tree: all of its points are then loaded, so a branch is cut and measured on every point it has. Until a tree is isolated the panel says so, with a link to Tree review.
+
+The panel reads in the order of the work: **1 · Cut out**, **2 · Branches**, **3 · Base diameter**, **4 · Length** and **5 · Export**. Each step's result, or what went wrong, is shown under it.
 
 #### Step by step
 
 1. **Cut out.** Press **Lasso** (it switches to Edit mode with the lasso), draw round one branch's points, and press **New branch from selection**. The branch gets a colour of its own and keeps it in every colour mode and after a restart. **Add to active** and **Remove from active** correct it later.
-2. **Base diameter.** With the branch active (click it in the list), press **Section at base**: a thin section is cut across the branch, the base offset in from the end nearer the stem. Or press **Pick section** and click where to read it.
-3. The panel draws the section, looking along the branch, with the caliper jaws closed on it. **cross** takes two readings at right angles (the first turned to the narrowest direction) and their mean; **single** takes one. Turn the jaws with **Direction** (**narrowest** turns them back), move the section along the branch with −10, −2, +2 and +10 mm, or drag a jaw onto the bark by hand when the outermost points are stray returns (**snap jaws** closes them on the points again).
-4. Press **Save as base diameter**, or **Save as other** for a reading elsewhere on the branch.
-5. **Length.** **Click along the branch** from base to tip; press **Pause (to turn the view)** to move the view, then **Go on clicking**. **from base end** puts the base in as the first point; **undo point** and **clear** fix mistakes. Or press **Follow the branch** to follow its points from the base to the farthest point, or **Straight** for the straight line from end to end. Press **Save as branch length**.
-6. Mark the branch done with ✓ in the list and go on to the next.
+2. **Pick it.** Click the branch in the list under **2 · Branches** to make it the active one; its name and a note can be edited under the list.
+3. **Base diameter.** Press **Section at base**: a thin section is cut across the branch, the base offset in from the end nearer the stem. Or press **Pick section** and click where to read it.
+4. The panel draws the section, looking along the branch, with the caliper jaws closed on it. **Cross** takes two readings at right angles (the first turned to the narrowest direction) and their mean; **Single** takes one. Turn the jaws with **Direction** (**narrowest** turns them back), move the section along the branch with −10, −2, +2 and +10 mm, or drag a jaw onto the bark by hand when the outermost points are stray returns (**snap jaws** closes them on the points again).
+5. Press **Save as base diameter**, or **Save as other** for a reading elsewhere on the branch.
+6. **Length.** **Click along the branch** from base to tip; press **Pause (to turn the view)** to move the view, then **Go on clicking**. **From base end** puts the base in as the first point; **Undo point** and **Clear** fix mistakes. Or press **Follow the branch** to follow its points from the base to the farthest point, or **Straight** for the straight line from end to end. Press **Save as branch length**.
+7. Mark the branch done with ✓ in the list and go on to the next.
 
 #### Settings
 
+The section settings are under **More options** in **3 · Base diameter**, whose line names the ones not at their defaults; **Path cell** is under **More options** in **4 · Length**.
+
 | Setting | What it does | Default |
 |---|---|---|
-| **cross** / **single** | Two readings at right angles and their mean, or one reading | cross |
+| **Cross** / **Single** | Two readings at right angles and their mean, or one reading | Cross |
 | **Section thickness** | Thickness of the slice the diameter is read on, 2–50 mm | 10 mm |
 | **Search radius** | How far from the section's centre its points are taken, 10–300 mm | 60 mm |
 | **Axis from ±** | How much of the branch on either side is used to find its direction, 10–300 mm | 60 mm |
@@ -1496,11 +1521,11 @@ Under the section the panel shows the *circle fit* (the diameter of a circle fit
 
 #### Keeping track
 
-- **paint branches** draws every cut branch in its own colour; **all**, **hide cut** (hides the branches already cut, so what is left shows) and **only active** choose what is shown.
-- **this tree** limits the list to the isolated tree's branches.
+- **Paint branches** draws every cut branch in its own colour; **All**, **Hide cut** (hides the branches already cut, so what is left shows) and **Only active** choose what is shown.
+- **This tree only** limits the list to the isolated tree's branches.
 - Each row shows the branch's points, base diameter (Ø) and length; ✓ marks it done, ⌖ frames it, ✕ deletes the branch and its readings (its points stay in the cloud).
 - The active branch has a name and a note you can edit, and ↻ reads its points again after more of the cloud has loaded.
-- **also label the points branch (semantic 2)** gives the cut points the branch label too — an edit to the cloud, saved with it.
+- **Also label the points branch (semantic 2)** gives the cut points the branch label too — an edit to the cloud, saved with it.
 
 #### What you get
 
@@ -1514,7 +1539,7 @@ Under the section the panel shows the *circle fit* (the diameter of a circle fit
 
 #### Tips and pitfalls
 
-- *The active branch has no loaded points*: isolate its tree in Tree review, or press ↻. The measure box says how many of the branch's points are loaded.
+- *The active branch has no loaded points*: isolate its tree in Tree review, or press ↻. The line beside the branch's name says how many of its points are loaded.
 - Points that are not loaded are left out of the point exports, and the panel says how many.
 - In Edit mode each lasso adds to the selection; hold Alt while drawing to take points away. Shift+drag rotates the view.
 
@@ -1537,20 +1562,21 @@ See also: [Tree review](#review) · [Stems](#stems) · [Virtual caliper](#calipe
 
 #### Step by step
 
-1. Set the ranges. An empty bound is open on that side; with both empty the range is not used. **X**, **Y**, **Z** and the extra columns have sliders over their full range, and the view previews the X/Y/Z box while you set it.
-2. Under **Classification**, untick the classes you do not want. Exactly those are left out; every other class, with or without a chip, is kept.
-3. Type a name under **New dataset name**; the default is the cloud's name with `_subset`. A name a dataset in the project already has is refused rather than written over.
-4. Press **Create subset cloud**. **Cancel** stops and removes the partial dataset.
-5. When it reports *✓ N pts → "name"*, open the new dataset from [Layers](#layers).
+The panel reads in three steps: **1 · Area**, **2 · Which points** and **3 · New dataset**.
+
+1. Under **1 · Area**, set the **X**, **Y** and **Z** ranges, in the dataset's coordinates. An empty field is open on that side; with both empty the range is not used. Each has a slider over its full range, and the view previews the box while you set it.
+2. Under **2 · Which points**, click the **Classes** you do not want. Exactly those are left out; every other class, with or without a chip, is kept. **More ranges** holds **Intensity**, **Tree id** and a range for each numeric extra column; its line names the ones set.
+3. Under **3 · New dataset**, type a **Name**; the default is the cloud's name with `_subset`. A name a dataset in the project already has is refused rather than written over.
+4. Press **Make the new dataset**. **Cancel** stops and removes the partial dataset.
+5. When it reports the points in the new dataset, open it from [Layers](#layers) — the link under the result opens that panel.
 
 #### Settings
 
-| Section | Ranges |
+| Where | Ranges |
 |---|---|
-| **Spatial (world units)** | **X**, **Y**, **Z**, in the dataset's coordinates |
-| **Attributes** | **Intensity** (raw value), **tree_id** |
-| **Classification** | A chip per class: Ground, Low veg, Med veg, High veg, Building, Noise, Water, Unassigned, Unclassified (class 1) and any class the file names. Untick one to drop that class; all ticked sends no constraint |
-| **Extras** | One range per numeric extra column, such as reflectance or height above ground |
+| **1 · Area** | **X**, **Y**, **Z**, in the dataset's coordinates |
+| **2 · Which points → Classes** | A chip per class: Ground, Low veg, Med veg, High veg, Building, Noise, Water, Unassigned, Unclassified (class 1) and any class the file names. Click one to leave that class out; with every class kept no constraint is sent |
+| **2 · Which points → More ranges** | **Intensity** (raw value), **Tree id**, and one range per numeric extra column, such as reflectance or height above ground |
 
 #### What you get
 
@@ -1558,8 +1584,8 @@ A new dataset, written beside the source in the project. Your edits and merges a
 
 #### Tips and pitfalls
 
-- Unticking a class drops only that class: a class with no chip of its own is always kept. The line under the chips says which classes are dropped.
-- **Z** is elevation. On a slope, add a height-above-ground column in [Terrain](#ground) and limit it under **Extras** instead.
+- Leaving a class out drops only that class: a class with no chip of its own is always kept. The line under the chips says which classes are dropped.
+- **Z** is elevation. On a slope, add a height-above-ground column in [Terrain](#ground) and limit it under **More ranges** instead.
 - To hide points without making a new dataset, use [Filters](#filters). Closing this panel removes the preview box.
 
 See also: [Filters](#filters) · [Layers](#layers) · [Exporting everything](#workflow-export) · [Terrain](#ground)
@@ -1572,9 +1598,9 @@ See also: [Filters](#filters) · [Layers](#layers) · [Exporting everything](#wo
 
 *Measure lines and areas, draw contour lines, compute cut-and-fill volumes and voxel change, and make ortho images, section profiles, meshes and DXF files.*
 
-The **Survey** panel measures and maps the open dataset: lengths and areas you click in the view, contour lines of the ground, cut-and-fill volumes, voxel change against another scan, ortho images, section profiles, triangle meshes and DXF exports. Open it from the **MEASURE** group of the activity bar or **Tools ▶ Survey & Measure…**. The command palette (<kbd>Ctrl+K</kbd>) has a "Survey: …" command for each tab that opens it directly.
+The **Survey** panel measures and maps the open dataset: lengths and areas you click in the view, contour lines of the ground, cut-and-fill volumes, voxel change against another scan, ortho images, section profiles, triangle meshes and DXF files. Open it from the **MEASURE** group of the activity bar or **Tools ▶ Survey & Measure…**. The command palette (<kbd>Ctrl+K</kbd>) has a "Survey: …" command for each tool that opens it directly.
 
-All tabs share one line that you click in the view. The tools run over the whole dataset on disk, not only what is drawn on screen, and write their files into the dataset's folder.
+Pick the tool from the eight buttons at the top: **Measure**, **Contours**, **Volume**, **Change**, **Ortho**, **Profile**, **Mesh** and **DXF**. Under them, **1 · Line** (or **1 · Area**) is the line you click in the view, which every tool but Change uses, and **2 · …** the tool itself: its main settings, the rest under **More options** (the line beside it says what is changed there), where its files go, the button that runs it and, under the button, what came of it. The tools run over the whole dataset on disk, not only what is drawn on screen, and write their files into the dataset's folder.
 
 #### When to use it
 - Distances, perimeters, plan areas and slopes on the plot.
@@ -1583,16 +1609,19 @@ All tabs share one line that you click in the view. The tools run over the whole
 - What changed between two scans of the same place, voxel by voxel.
 - Ortho images, section profiles, meshes and DXF for GIS and CAD.
 
-#### The line every tab uses
+#### 1 · The line
 1. Press **Pick points**. Each click in the view now adds a point on the cloud. The view cannot be turned while picking: press **Pause picking** to move around, then **Add points** to go on.
 2. **Undo** removes the last point, **Clear** removes all of them.
-3. Tick **Area (closed)** to join the last point to the first. Volume, Ortho, Mesh and Export limit themselves to the area; Profile cuts its section along the line.
-4. **File name** names the files a tab writes, with the tab's own ending: `_line` or `_area` (Measure), `_volume`, `_ortho_top` or `_ortho_side`, `_profile`, `_mesh` and `_points` (Export). The default is `survey`, so Volume writes `survey_volume.tif`. Under the field each tab says where its files go: Mesh into `mesh/`, the others into `survey/` in the dataset's folder. A file of that name already there is kept: the new one gets `_2`, `_3`… Contours and Change do not use the name.
+3. Tick **Area (closed)** to join the last point to the first. Volume needs an area (or **Whole dataset**); Contours, Ortho, Mesh and DXF can limit themselves to it with **Only inside the area**; Profile cuts its section along the line.
+
+The section's line says what the tool does with it: needed, or optional.
 
 > Draw an area in the top view (<kbd>F1</kbd>) with parallel projection (<kbd>5</kbd>): the corners land where you see them.
 
-#### The tabs
-| Tab | What it does | Files written |
+#### Where the files go
+Every tool but Contours and Change has a **File name** above its button, and says under it which files it writes: the name with the tool's own ending, `_line` or `_area` (Measure), `_volume`, `_ortho_top` or `_ortho_side`, `_profile`, `_mesh` and `_points` (DXF). The default is `survey`, so Volume writes `survey_volume.tif`. Mesh writes into `mesh/`, the others into `survey/` in the dataset's folder. One **File name** serves every tool.
+
+| Tool | What it does | Files written |
 |---|---|---|
 | **Measure** | 3D and plan length or perimeter, plan area, height range, rise | `survey/<name>_line` (or `_area`) `.geojson`, `.dxf`, `.csv` |
 | **Contours** | Contour lines of the ground model, also drawn in the view | `terrain/contours_<interval>m.geojson`, `.dxf` (named by the interval) |
@@ -1601,42 +1630,44 @@ All tabs share one line that you click in the view. The tools run over the whole
 | **Ortho** | A top or side ortho image | `survey/<name>_ortho_top.png` with `.pgw` and `.tif`, or `survey/<name>_ortho_side.png` with `.json` |
 | **Profile** | A section along the line | `survey/<name>_profile.csv`, `.svg`, `.dxf` |
 | **Mesh** | A 2.5D or closed 3D triangle mesh; meshes and trajectories shown in the view | `mesh/<name>_mesh.ply`, optionally `.obj`, `.stl`, `.dxf` |
-| **Export** | The points as DXF, one layer per class | `survey/<name>_points.dxf` |
+| **DXF** | The points as DXF, one layer per class | `survey/<name>_points.dxf` |
 
-No file is ever replaced: when one of a run's files is already there, the run takes the next free name (`survey_volume_2.tif`), and the panel lists the files it wrote.
+No file is ever replaced: when one of a run's files is already there, the run takes the next free name (`survey_volume_2.tif`), and the panel lists the files it wrote under the button.
+
+#### The tools
 
 ##### Measure
-Two points make a distance; three or more with **Area (closed)** make an area. The panel shows **Length (3D)** and **Length (plan)** (for an area, **Perimeter**), **Area (plan)**, **Height range** and, for an open line, **Rise, first → last** in metres and degrees, with the x, y, z of every vertex. **Save line (GeoJSON, DXF, CSV)** writes the line with its measures. The GeoJSON carries the dataset's coordinate system when it is known, or the project's when the dataset records none; the CSV has one row per vertex.
+Two points make a distance; three or more with **Area (closed)** make an area. **2 · Measures** shows **Length (3D)** and **Length (plan)** (for an area, **Perimeter**), **Area (plan)**, **Height range** and, for an open line, **Rise, first → last** in metres and degrees, updated as you click. **The points** opens the x, y, z of every vertex. **Save the line (GeoJSON, DXF, CSV)** (**Save the area …** for an area) writes the line with its measures. The GeoJSON carries the dataset's coordinate system when it is known, or the project's when the dataset records none; the CSV has one row per vertex.
 
 ##### Contours
-Contour lines of a ground model built from the ground points (class 2), so classify the ground in [Terrain](#ground) first. **interval (m)** 0.5; **index every** 5 (every fifth line is a bold index line); **DTM cell (m)** 0.5; **smoothing** 2 (passes of a 3 × 3 mean over the ground model); **shortest (m)** 2 (shorter lines, small bumps and pits, are left out); **Only the area** (on when an area is drawn; the ground model outside the plot is extrapolated). **Draw contour lines** reports the number of lines and levels, the ground height range and the total length, and draws them in the view (**Show in the view**). The GeoJSON gives each line its `elevation` and whether it is an `index` line; the DXF has layers CONTOUR and CONTOUR_INDEX.
+Contour lines of a ground model built from the ground points (class 2), so classify the ground in [Terrain](#ground) first. **Interval** 0.5 m; **Only inside the area** (on when an area is drawn; the ground model outside the plot is extrapolated). Under **More options**: **Index line every** 5 (every fifth line is a bold index line); **Ground model cell** 0.5 m; **Smoothing** 2 passes of a 3 × 3 mean over the ground model; **Shortest line** 2 m (shorter lines, small bumps and pits, are left out). **Draw contour lines** reports the number of lines and levels, the ground height range and the total length, and draws them in the view (**Show in the view**). The GeoJSON gives each line its `elevation` and whether it is an `index` line; the DXF has layers CONTOUR and CONTOUR_INDEX.
 
 ##### Volume
-For each cell inside the area, the height of a **Surface** above or below a **Reference**. Surface: **top (highest point)** (default; a pile, a canopy), **lowest point**, **ground (class 2)** or **mean height**. Reference: **plane along the edge** (default; a plane fitted to the surface along the area's edge, for a pile on uneven ground), **level plane at…** a height you type in **plane z (m)**, **level at the lowest cell**, or **ground model (DTM)**. **cell (m)** 0.1. **classes**: only these classes make the surface, for example `1, 2`; empty means all. **Fill gaps** (on) gives an empty cell inside the area the mean of its neighbours, such as the shadowed side of a pile. **Whole dataset (no area)** works without an area. **Compute volume** reports **Above the reference (fill)**, **Below the reference (cut)** and **Net (fill − cut)** in m³, the **Area** and the share of it that had points, and the **Highest / deepest** cell. The `.tif` is a GeoTIFF of the height difference per cell; the `.json` holds the figures and the area.
+For each cell inside the area, the height of a **Surface** above or below a **Reference**. **Surface**: **Highest** (default; the highest point of a cell: a pile, a canopy), **Lowest**, **Ground** (the lowest ground point, class 2) or **Mean**. **Reference**: **Plane along the edge** (default; a plane fitted to the surface along the area's edge, for a pile on uneven ground), **Level plane at a height** you type in **Plane height (z)**, **Level at the lowest cell**, or **Ground model (DTM)**. **Whole dataset (no area)** works without an area. Under **More options**: **Cell** 0.1 m; **Classes**: only these classes make the surface, for example `1, 2`; empty means all; **Fill gaps** (on) gives an empty cell inside the area the mean of its neighbours, such as the shadowed side of a pile. Without an area the panel says so above the button, and the button waits. **Compute the volume** reports the **Net** volume, **Above the reference (fill)** and **Below the reference (cut)** in m³, the **Area** and the share of it that had points, and the **Highest / deepest** cell. The `.tif` is a GeoTIFF of the height difference per cell; the `.json` holds the figures and the area.
 
 ##### Change
-Compares this dataset with another scan of the same place in the project, voxel by voxel. The two must be in the same coordinates: register them first with [Cloud registration](#register) or [Fine registration](#finereg). **Compare with** picks the other dataset; **voxel (m)** 0.1; **points per voxel** 1 (a voxel with fewer points counts as empty); **Tolerate a voxel of offset** (on: a voxel is unchanged when the other scan has a point in it or in any of its 26 neighbours, which absorbs registration noise); **Write voxel_change column** (on). **Compare** reports **New (only here)**, **Gone (only there)** and **Unchanged** voxels with their volumes, and how many points are in new voxels. **Show the gone voxels (red)** draws the gone ones as red dots. With the column on, every point of this dataset gets `voxel_change` (1 = in a new voxel, 0 = unchanged) and the dataset reopens; colour by it in [Display](#display). The CSV lists the x, y, z of every gone voxel.
+Compares this dataset with another scan of the same place in the project, voxel by voxel. The two must be in the same coordinates: register them first with [Cloud registration](#register) or [Fine registration](#finereg). **Compare with** picks the other dataset; **Voxel** 0.1 m; **Write a voxel_change column on the points** (on). Under **More options**: **Points per voxel** 1 (a voxel with fewer points counts as empty); **Tolerate a voxel of offset (registration noise)** (on: a voxel is unchanged when the other scan has a point in it or in any of its 26 neighbours). **Compare** reports **New (only here)**, **Gone (only there)** and **Unchanged** voxels with their volumes, and how many points are in new voxels. **Show the gone voxels (red)** draws the gone ones as red dots. With the column on, every point of this dataset gets `voxel_change` (1 = in a new voxel, 0 = unchanged) and the dataset reopens; colour by it in [Display](#display). The CSV lists the x, y, z of every gone voxel.
 
 ##### Ortho
-**View**: **top (plan)** or **side (elevation)**. For a side view, **looking toward (°)** is the direction of view clockwise from grid north (0 = looking north), and **from (m)** / **to (m)** keep only the points that far in front of (negative) or behind the plane through the area's centre. **pixel (m)** 0.02. **Colour**: RGB colour (when the cloud has red, green and blue), **height** (default), **intensity**, **class** or any other column. **Relief shading** (on) lights the nearest surface from the upper left. **Only the area** (on). **Make the image** reports the image size and the share of pixels with a point. A top view is written as a PNG with a world file and an RGBA GeoTIFF; a side view as a PNG and a JSON describing its plane.
+**View**: **Top (plan)** or **Side (elevation)**. For a side view, **Looking toward** is the direction of view in degrees clockwise from grid north (0 = looking north). **Pixel** 0.02 m. **Colour**: RGB colour (when the cloud has red, green and blue), **height** (default), **intensity**, **class** or any other column. **Only inside the area** (on). Under **More options**: **Relief shading** (on) lights the nearest surface from the upper left; for a side view, **Depth** from / to keeps only the points that far in front of (negative) or behind the plane through the area's centre. **Make the image** reports the image size and the share of pixels with a point. A top view is written as a PNG with a world file and an RGBA GeoTIFF; a side view as a PNG and a JSON describing its plane.
 
 ##### Profile
-Cuts a section along the line (two points or more; bends are allowed). **corridor width (m)** 0.5: points this close to the line, half to each side, are in the section; the corridor is drawn in the view. **Vertical scale** 1 : 1, 2 ×, 5 × or 10 × for the drawing. **Cut the section** draws the points coloured by class with the ground line in brown, and gives the length, point count and height range. The CSV has one row per point: `station`, `offset`, `z`, `x`, `y`, `class`, `intensity`. The SVG is the drawing; the DXF has the line in plan (layer SECTION_LINE) and the ground in 3D (SECTION_GROUND).
+Cuts a section along the line (two points or more; bends are allowed). **Corridor width** 0.5 m: points this close to the line, half to each side, are in the section; the corridor is drawn in the view. **Vertical**: the vertical scale of the drawing, 1 : 1, 2 ×, 5 × or 10 ×. **Cut the section** draws the points coloured by class with the ground line in brown, and gives the length, point count and height range. The CSV has one row per point: `station`, `offset`, `z`, `x`, `y`, `class`, `intensity`. The SVG is the drawing; the DXF has the line in plan (layer SECTION_LINE) and the ground in 3D (SECTION_GROUND).
 
 ##### Mesh
-**Method**: **2.5D (height field)** (default; terrain, a pile, a roof: one height per cell) or **3D (closed surface)** (any shape: a stump, a rock, a stem section). **cell (m)** or **voxel (m)** 0.1. For 2.5D, **Height of a cell** (highest point by default, lowest point, ground or mean) and **Fill gaps** (on); for 3D, **points per voxel** 1. Both: **classes** (empty = all), **z from (m)** / **z to (m)** for a height window, **smoothing** 0 (smoothing passes that do not shrink the mesh), **decimate (m)** 0 (vertices closer than this merge), **Only the area** (on). Files: PLY always, **OBJ** (on), **STL** and **DXF** (3D faces; large). **Make the mesh** reports triangles and vertices, surface area, the enclosed volume of a closed 3D mesh, and the height range, and shows the mesh in the view.
+**Method**: **2.5D height field** (default; terrain, a pile, a roof: one height per cell) or **3D closed surface** (any shape: a stump, a rock, a stem section). **Cell** or **Voxel** 0.1 m. For 2.5D, **Height** of a cell: **Highest** (default), **Lowest**, **Ground** or **Mean**; for 3D, **Points per voxel** 1. **Only inside the area** (on). Under **More options**: **Classes** (empty = all), **Heights (z)** from / to for a height window, **Smoothing** 0 passes (they do not shrink the mesh), **Decimate** 0 m (vertices closer than this merge), **Fill gaps** (2.5D, on), and the files: PLY always, **OBJ** (on), **STL** and **DXF** (3D faces; large). **Make the mesh** reports triangles and vertices, surface area, the enclosed volume of a closed 3D mesh, and the height range, and shows the mesh in the view.
 
 **Meshes in the view** lists every mesh with visibility, colour, opacity and ✕. **Show a mesh file (OBJ, STL, PLY)…** shows a mesh from another program; it must be in this dataset's coordinate system. **Trajectories in the view**: **Show a trajectory (.txt)…** draws the path a mobile scanner walked, from a text file of `time x y z` lines, with the start and end marked.
 
-##### Export
-Writes the points as DXF point entities with one layer per class (`CLASS_2` and so on). **classes** (empty = all), **z from (m)** / **z to (m)**, **every n-th** 1, **at most** 5000000 points, **Only the area** (on). **Write DXF** reports the points per layer. A selection over the limit stops with a message: keep every n-th point or draw a smaller area, since CAD programs slow down past a few million points. LAS, LAZ, text, PLY and E57 are in **File ▶ Export…**.
+##### DXF
+Writes the points as DXF point entities with one layer per class (`CLASS_2` and so on). **Classes** (empty = all) and **Only inside the area** (on). Under **More options**: **Heights (z)** from / to, **Every n-th point** 1 and **At most** 5000000 points. **Write DXF** reports the points per layer. A selection over the limit stops with a message: keep every n-th point or draw a smaller area, since CAD programs slow down past a few million points. LAS, LAZ, text, PLY and E57 are in **File ▶ Export…**.
 
 #### Tips and pitfalls
-- One **File name** serves every tab, and each tab adds its own ending, so two tabs never write the same file; running a tab again keeps the earlier files and numbers the new ones (`_2`, `_3`…). Delete files you no longer need from the dataset's folder.
-- Contours, the **ground** surface and the **ground model (DTM)** reference need ground points (class 2): run [Terrain](#ground) first.
-- A running tool shows a progress bar with **stop**. An error shows in red under the panel; ✕ dismisses it.
+- One **File name** serves every tool, and each tool adds its own ending, so two tools never write the same file; running a tool again keeps the earlier files and numbers the new ones (`_2`, `_3`…). Delete files you no longer need from the dataset's folder.
+- Contours, the **Ground** surface and the **Ground model (DTM)** reference need ground points (class 2): run [Terrain](#ground) first.
+- A running tool fills its button with the progress; **Cancel** beside it stops the run. Another tool's button waits meanwhile, and a line under the panel says which tool is running, with **Stop it**. An error shows in red under the button; ✕ dismisses it.
 - Opening another dataset clears the line and the results; the settings stay.
-- Save your edits (<kbd>Ctrl+S</kbd>) before **Change** with the column on: it rewrites the dataset's points and reopens it.
+- Save your edits (<kbd>Ctrl+S</kbd>) before **Change** with the column on: it rewrites the dataset's points and reopens it. The panel says so above the button.
 - For a quick straight distance without the panel, <kbd>M</kbd> toggles the distance measure in the view.
 
 See also: [Height between two points](#height) · [Terrain](#ground) · [Display](#display) · [Layers](#layers) · [Cloud registration](#register) · [Exporting everything](#workflow-export) · [File formats](#file-formats)
@@ -1655,31 +1686,33 @@ The **Height** panel works like a hypsometer on the cloud: click two points and 
 - A quick check of a height another panel reports.
 
 #### Step by step
-1. Press **Pick two points**. The view cannot be turned while picking; Esc stops.
+1. Under **1 · Two points**, press **Pick two points**. The button now says which point to click; the view cannot be turned while picking, and **Cancel** or Esc stops.
 2. Click the first point (the root), then the second (the top). The order does not matter: the scale always stands on the lower point.
 3. Read the height. The scale reaches the next full step above the higher point, so a 27.4 m tree reads on 0–30 m with lines every 5 m. Rings at each line are helper lines readable from any side, and the higher point is carried across onto the scale.
-4. Not quite on the root? **First again** or **Second again** picks one end again and keeps the other. **Clear** removes both.
-5. Type a **Note** (for example "tree 12, crown base") and press **Keep**. Repeat for other trees.
-6. Press **CSV** to save the kept readings as `heights.csv`.
+4. Not quite on the root? **Click again: First point** or **Second point** picks one end again and keeps the other. **Clear** removes both. **Pick two new points** starts over.
+5. Under **2 · Keep the reading**, type a note (for example "tree 12, crown base") and press **Keep**, or Enter. Repeat for other trees.
+6. Press **Save as CSV** to save the kept readings as `heights.csv`.
 
 #### Settings
+Under **The scale in the view**, whose line says how the scale is set:
+
 | Setting | What it does | Default |
 |---|---|---|
-| **Step** | Distance between the scale's lines: Auto, or 0.5 to 20 m | Auto: the finest step giving at most eight intervals |
+| **Step** | Distance between the scale's lines: **Auto**, or 0.5 to 20 m | Auto: the finest step giving at most eight intervals |
 | **Ring radius** | Radius of the helper rings, 0–5 m; 0 is auto | Auto: a twentieth of the scale, between 0.3 and 3 m |
-| **Helper rings** | Rings around the scale at each line | On |
-| **Labels** | Numbers on the lines | On |
+| **Helper rings at every line** | Rings around the scale at each line | On |
+| **Labels on the lines** | Numbers on the lines | On |
 
 #### What you get
 - The **height between the points** in large type, then **Straight line** (the 3D distance), **Horizontal**, **Angle from level** (90° is straight up), **Lower z** and **Higher z**.
 - A small copy of the scale beside the numbers.
-- **Kept**: your readings, newest first, each with height, distance and note.
+- The kept readings, newest first, each with height, distance and note, and ✕ to remove one.
 - The CSV has one row per kept reading, oldest first: `height_m`, `distance_3d_m`, `horizontal_m`, `slope_deg`, the base and top x, y, z, and the note.
 
 #### Tips and pitfalls
 - The height is between the two clicked points, not above a ground model. Click the ground at the stem's foot, not a root flare or a stone.
 - A click lands on the visible point under the cursor. Turn the view so the top is seen against the sky; isolating the tree (<kbd>I</kbd>) hides its neighbours.
-- Kept readings are cleared when another dataset opens and are not saved with the dataset: press **CSV** first.
+- Kept readings are cleared when another dataset opens and are not saved with the dataset: press **Save as CSV** first.
 - For heights above the ground model of many trees, use [Click-to-measure-tree](#treehandle), [Stems](#stems) or the [Metrics module](#metrics-module).
 
 See also: [Virtual caliper](#caliper) · [Click-to-measure-tree](#treehandle) · [Stems](#stems) · [Survey](#survey)
@@ -1698,28 +1731,28 @@ The **Virtual caliper** reads a stem's diameter where you click it, as a caliper
 - Diameters at any height: a stump, below a fork, a top diameter.
 
 #### Step by step
-1. Adjust **Slab half-height** and **Search radius** if the defaults do not suit the stems.
-2. Press **Pick stem point**. The button now says to click a stem in the viewport; press it again to cancel.
+1. Set **Search radius** if the default does not suit the stems: the line under it says how large a stem it covers.
+2. Press **Pick a point on a stem**. The button now asks you to click the stem; **Cancel** (or the button again) stops waiting.
 3. Click the stem at the height you want. The panel collects the points in a horizontal slice at that height within the search radius of the click, drops strays (a twig, a leaf, a neighbouring stem) and fits a circle.
-4. The reading appears at the top of **Measurements**. Press **Pick stem point** again for the next one: each pick takes one click.
-5. ↻ on a row fits that reading again with the current slider values, without clicking again. ✕ removes it.
-6. **CSV** saves all readings as `caliper-measurements.csv`.
+4. The reading appears at the top of **Readings**, under the button. Press **Pick a point on a stem** again for the next one: each pick takes one click.
+5. ↻ on a row fits that reading again with the current settings, without clicking again. ✕ removes it.
+6. **Save as CSV** saves all readings as `caliper-measurements.csv`.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
-| **Slab half-height** | Half the thickness of the slice the circle is fitted to, 1–50 cm | 5 cm (a 10 cm slice) |
-| **Search radius** | How far from the click points are taken, 5–250 cm. The panel shows the largest stem diameter it covers. | 50 cm |
+| **Search radius** | How far from the click points are taken, 5–250 cm. The line under it gives the largest stem diameter it covers. | 50 cm |
+| **Slice thickness** (More options) | The thickness of the slice the circle is fitted to, 2–100 cm: half of it above the click, half below | 10 cm |
 
 #### What you get
-- Each row: **z** (the slice's height in the dataset's coordinates, not above the ground), **Ø** the diameter in cm, **RMSE** of the circle fit in mm, **coverage**, **n**, the points used, and **rejected**, the points dropped as strays before the fit (yellow when they are half as many as the points used or more).
+- Each row: **Ø** the diameter in cm, **at z** (the slice's height in the dataset's coordinates, not above the ground), the **fit error** of the circle (RMSE) in mm, **coverage**, the **points** used, and **rejected**, the points dropped as strays before the fit (yellow when they are half as many as the points used or more).
 - Coverage is the share of 12 directions around the stem that have points. The row's edge is green at 83 % or more (ten directions), yellow from 50 %, red below.
 - The CSV columns: `idx` (the row's place in the list, newest first), `z_m`, `diameter_cm`, `radius_m`, `rmse_mm`, `coverage`, `n_points`, `n_rejected` (the row's **rejected**), `center_x`, `center_y`.
 
 #### Tips and pitfalls
 - Coverage of 50 % means one side only, typical of a single scan position or a mobile pass along one side. Treat such a diameter with care.
 - A high **rejected** count (`n_rejected` in the CSV) next to a plausible diameter means the click caught more than the stem: narrow the **Search radius** and press ↻.
-- "Only N points landed in the slab": widen the slab or the radius, or click closer to the stem.
+- "Only N points landed in the slab": make the slice thicker or the radius wider, or click closer to the stem.
 - z is not a height above the ground. For a diameter at a set height above the ground (DBH at 1.3 m, d6 at 6 m), use [Stems](#stems) or [Click-to-measure-tree](#treehandle).
 - The readings stay in the panel for the session: close it and open it again on the same dataset and they are there; another dataset has a list of its own. They are not saved with the dataset and are gone when the application closes: save the CSV.
 
@@ -1739,12 +1772,12 @@ See also: [Stems](#stems) · [Click-to-measure-tree](#treehandle) · [Stem taper
 - Finding leaning trees and the direction they lean.
 
 #### Step by step
-1. Classify the ground in [Terrain](#ground) if the dataset has no ground points.
+1. Classify the ground in [Terrain](#ground) if the dataset has no ground points. An error about the ground links there.
 2. Set **Search radius** wide enough for the crown if you want crown figures.
-3. Press **Pick a stem** and click any point on the stem. "Measuring…" shows while the cloud is read.
-4. A row "Tree 1" (2, 3 …) appears with its figures, and the stem's centreline is drawn in the view. Repeat for more trees.
-5. **Hide line** / **Show line** takes the centrelines off the view and back; ✕ removes a tree.
-6. **CSV** saves the list as `tree-handles.csv`.
+3. Press **Pick a stem** and click any point on the stem. The button says "Measuring the tree…" while the cloud is read; **Cancel** stops waiting for the click.
+4. A row "Tree 1" (2, 3 …) appears under **Trees** with its figures, and the stem's centreline is drawn in the view. Repeat for more trees.
+5. **Hide centrelines** / **Show centrelines** takes the centrelines off the view and back; ✕ removes a tree.
+6. **Save as CSV** saves the list as `tree-handles.csv`.
 
 #### Settings
 | Setting | What it does | Default |
@@ -1752,13 +1785,13 @@ See also: [Stems](#stems) · [Click-to-measure-tree](#treehandle) · [Stem taper
 | **Search radius** | Radius of the cylinder around the click that is read, 50–500 cm. The DBH fit itself uses only points within 50 cm of the click. Widen it for very large stems or to take in more of the crown. | 150 cm |
 
 #### What you get
-- **Ø**: DBH in cm, from a circle fitted to a 10 cm slice at 1.3 m above the ground, with its **DBH coverage**. "—" when that slice had too few points.
+- **Ø**: DBH in cm, from a circle fitted to a 10 cm slice at 1.3 m above the ground, with its **DBH coverage**. "—" when that slice had too few points. The row's edge is green when the slice was seen all round, yellow from one side, red when barely seen.
 - The height in m: the highest point in the cylinder above the ground under the click.
-- **base z**: the ground elevation under the click.
-- **crown r**: crown radius, the distance from the stem axis that 95 % of the crown points lie within.
+- **crown radius**: the distance from the stem axis that 95 % of the crown points lie within.
 - **crown base**: the lowest height at which the tree spreads wider than 1.6 times the stem radius; 0 when none is found.
 - **lean** in degrees from vertical, and its direction: a compass point and bearing (N, NE …) when the dataset has a coordinate system, otherwise an angle marked "local". The value turns yellow at 5° and red at 10°.
-- **chain**: the number of centreline circles fitted, one every 0.5 m from 1.3 m up.
+- **ground at z**: the ground elevation under the click; the number of **points** read.
+- **centreline … circles**: the number of centreline circles fitted, one every 0.5 m from 1.3 m up.
 - The CSV adds x, y and `dbh_rmse_mm`, and names the bearing column `lean_bearing_deg_from_north` or `lean_bearing_deg_local_frame`, so a file read later cannot be mistaken for the other.
 - The centrelines are one layer, "Click-to-measure", in [Layers](#layers), where they can be hidden, saved with the dataset or removed.
 
@@ -1779,7 +1812,7 @@ See also: [Virtual caliper](#caliper) · [Stem taper](#taper) · [Stem centerlin
 
 The **Stems** panel measures one tree's stem with virtual calipers: a thin section is cut across the stem, perpendicular to its own axis, and read with jaws (one reading, or two at right angles) that you can turn and drag by hand. Diameters are taken at a height above the ground: DBH at 1.3 m, d6 at 6 m, any height you type or click, or a whole taper series. It also gives the tree's height and the stem's length. Everything is saved in `branches.json` beside the dataset as you go.
 
-It works on one segmented tree: isolate it in [Tree review](#review), or in Edit mode Shift+click the tree to make its id active and press <kbd>I</kbd>. Heights are above the classified ground when the dataset has one. Open the panel from the **MEASURE** group or **Tools ▶ Stems…**.
+It works on one segmented tree: isolate it in [Tree review](#review) (the panel links there), or in Edit mode Shift+click the tree to make its id active and press <kbd>I</kbd>. Heights are above the classified ground when the dataset has one. Open the panel from the **MEASURE** group or **Tools ▶ Stems…**. The panel is in three numbered steps, in the order the work is done.
 
 #### When to use it
 - DBH and d6 for volume functions, read and checked by eye on each tree.
@@ -1788,40 +1821,40 @@ It works on one segmented tree: isolate it in [Tree review](#review), or in Edit
 - Re-measuring a tree whose automatic DBH looks wrong.
 
 #### Step by step
-1. Isolate the tree. The panel shows **1 · Stem of tree N** and its point count; ↻ reads the points again after more of the cloud has streamed in.
-2. Choose the **Points** to measure on: **whole tree** (the search radius and stem tracking keep the branches out), **stem-labelled** (only points labelled stem, for example after [Tree Skeleton Transfer](#tst)) or **cut stem**.
-3. For a cut stem, press **Lasso** (Edit mode with the lasso), draw around the stem's points and press **Cut stem from selection**. **Add selection to the stem** and **Remove selection** adjust it. Tick **also label the cut points stem (semantic 1)** to write the label into the cloud as well.
-4. Under **2 · Diameter**, press **DBH 1.3 m** or **d6 6 m**, type a height and press **at … m**, or press **Pick height** and click the stem. The ground is found on the first measurement and shown on the **Ground** line.
-5. Check the section drawing. **Direction** turns the jaws and **narrowest** turns them to where the section is narrowest; drag a jaw to set it by hand; **Move along the stem** by 2 or 10 mm up or down; **snap jaws** closes them on the points again.
-6. Press **Save as DBH**, **Save as d6** or **Save as other**. A new DBH (or d6) turns the previous one into "other".
+1. Isolate the tree. **1 · The stem** shows the tree and its point count.
+2. Choose the **Points** to measure on: **Whole tree** (the search radius and stem tracking keep the branches out), **Stem-labelled** (only points labelled stem, for example after [Tree Skeleton Transfer](#tst)) or **Cut stem**.
+3. For a cut stem, press **Lasso** (Edit mode with the lasso), draw around the stem's points and press **Cut stem from selection**. **Add selection to the stem** and **Remove selection** adjust it. Tick **Also label the cut points stem (semantic 1)** to write the label into the cloud as well.
+4. Under **2 · Diameter**, press **DBH 1.3 m** or **d6 6 m**, type **Another height** and press **at … m**, or press **Pick height** and click the stem. The ground is found on the first measurement and shown on the **Ground** line of step 1.
+5. Check the section drawing, with **Ø** and the jaws' readings above it. **Direction** turns the jaws and **narrowest** turns them to where the section is narrowest; drag a jaw to set it by hand; **Move along the stem** by 2 or 10 mm up or down; **snap jaws** closes them on the points again.
+6. Press **Save as DBH**, **Save as d6** or **Save as other**. A new DBH (or d6) turns the previous one into "other". What was saved shows under the buttons.
 7. For a taper series, set **Taper series from** and **every** (m) and press **Read series**. Every height up to a metre below the top is read with the jaws closed on the points and saved as "other" at its height; heights without enough stem points are skipped and counted.
-8. Under **3 · Height and length**: **Tree height** goes from the ground to the highest of the points measured on; **Follow the stem** walks from the foot along the points to the farthest one; **Click along the stem** lets you click points up it (**Pause** to turn the view). Save with **Save as tree height** or **Save as stem length**, or **Save as other**.
-9. Export with **Stems CSV** or **Readings CSV**.
+8. Under **3 · Height and length**: **Tree height** goes from the ground to the highest of the points measured on; **Follow the stem** walks from the foot along the points to the farthest one; **Click along the stem** lets you click points up it (**Pause (to turn the view)**, then **Go on clicking**; **Clear** starts the clicks over). Save with **Save as tree height** or **Save as stem length**, or **Save as other**.
+9. Export with **Stems CSV** or **Readings CSV**, at the top of **Stems measured**.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
 | **cross** / **single** | Two readings at right angles and their mean, or one reading | cross |
-| **Section thickness** | Thickness of the section, 5–100 mm | 20 mm |
-| **Search radius** | How far from the stem axis points are taken, 50–1500 mm | 400 mm |
-| **Ignore outermost** | Share of points let outside each jaw (loose bark, noise), 0–10 % | 0 % |
+| **Section thickness** (Diameter, More options) | Thickness of the section, 5–100 mm | 20 mm |
+| **Search radius** (Diameter, More options) | How far from the stem axis points are taken, 50–1500 mm | 400 mm |
+| **Ignore outermost** (Diameter, More options) | Share of points let outside each jaw (loose bark, noise), 0–10 % | 0 % |
 | **Taper series from** / **every** | Lowest height and step of the series | 0.5 m / 1 m |
-| **Path cell** | Grid size of the path **Follow the stem** walks, 10–200 mm | 50 mm |
+| **Path cell** (Height and length, More options) | Grid size of the path **Follow the stem** walks, 10–200 mm | 50 mm |
 
 #### Where the ground is
-Heights are measured above the classified ground (class 2) under the stem's foot. With no ground class they are above the stem's lowest point; the **Ground** line says which. Press **pick** and click the ground beside the stem to set it by hand; **auto** goes back. Classify the ground in [Terrain](#ground) for heights you can trust.
+Heights are measured above the classified ground (class 2) under the stem's foot. With no ground class they are above the stem's lowest point; the **Ground** line says which. Press **Click the ground** and click the ground beside the stem to set it by hand; **Automatic** goes back. **Reload points** reads the tree's points again after more of the cloud has streamed in. Classify the ground in [Terrain](#ground) for heights you can trust.
 
 #### What you get
-- Under the section: **d1**, **d2** and **Ø** (their mean) in mm, the circle-fit diameter, the **coverage** and the number of section points. Below 50 % coverage the stem was seen from one side: the reading across the seen side is sound, the one along it is not.
+- Above the section: **Ø** (the mean of the readings) and **d1**, **d2** in mm; under it the circle-fit diameter, the **coverage** and the number of section points. Below 50 % coverage the stem was seen from one side: the reading across the seen side is sound, the one along it is not.
 - **Saved on …**: every reading of this stem, sorted by height (its taper), with **show** to redraw that section, buttons to make a reading the DBH or d6, and ✕. A primary length shows as **LEN**, others as **L**.
-- **Stems (n)**: every stem measured in the dataset, with DBH and d6 in cm and height (h) or length (L) in m. ✓ marks it done, ⌖ frames the camera on it, ✕ deletes the record (its points stay). With no tree isolated, click a row to work on that stem.
+- **Stems measured (n)**: every stem measured in the dataset, with DBH and d6 in cm and height (h) or length (L) in m. ✓ marks it done, ⌖ frames the camera on it, ✕ deletes the record (its points stay). With no tree isolated, click a row to work on that stem.
 - `branches.json` in the dataset folder keeps every stem and reading with where and how it was taken (section centre, axis, thickness, jaw direction, height above ground), so each number can be traced and shown again. It is written on every change.
 - **Stems CSV** (`stems.csv`): one row per stem with `tree_id`, `dbh_mm`, `d6_mm`, `length_m`, `height_m`, the number of readings and the note.
 - **Readings CSV** (`stem-measurements.csv`): one row per reading with its `role` (dbh, d6, other), `value` in mm or m, `height_above_ground_m`, `d1_mm`, `d2_mm`, coverage, section points and position: the stem's taper.
 
 #### Tips and pitfalls
 - The CSVs give diameters in millimetres; the panel's list of stems gives them in centimetres.
-- For a stem length, measure on **stem-labelled** or **cut stem** points: on the whole tree **Follow the stem** may run out along a branch.
+- For a stem length, measure on **Stem-labelled** or **Cut stem** points: on the whole tree **Follow the stem** may run out along a branch.
 - Stems share `branches.json` with the [Branches](#branches) panel. Importing the source data again rebuilds the dataset and removes the file.
 - Labelling cut points as stem is an edit to the cloud: save it (<kbd>Ctrl+S</kbd>).
 
@@ -1833,7 +1866,7 @@ See also: [Branches](#branches) · [Tree review](#review) · [Virtual caliper](#
 
 *Trace the stem axis of every segmented tree as a 3D polyline with its length and lean, using the trunk part of a TreeQSM reconstruction.*
 
-**Stem centerlines** traces the trunk of every segmented tree as a polyline through fitted circles, and reports each stem's length and lean. It runs only the trunk part of a TreeQSM reconstruction, without the branches, so it is much quicker than a full QSM. It needs the trees segmented ([Auto-segment](#segment) or by hand) and the ground classified ([Terrain](#ground)). Open it from the **MEASURE** group of the activity bar.
+**Stem centerlines** traces the trunk of every segmented tree as a line through fitted circles up its centre, and reports each stem's length and lean. It runs only the trunk part of a TreeQSM reconstruction, without the branches, so it is much quicker than a full QSM. It needs the trees segmented ([Auto-segment](#segment) or by hand) and the ground classified ([Terrain](#ground)); the panel links to both. Open it from the **MEASURE** group of the activity bar.
 
 #### When to use it
 - Leaning, curved or forked stems, where one DBH slice does not describe the stem.
@@ -1842,26 +1875,28 @@ See also: [Branches](#branches) · [Tree review](#review) · [Virtual caliper](#
 
 #### Step by step
 1. Segment the trees, classify the ground and save (<kbd>Ctrl+S</kbd>).
-2. Leave the settings at their defaults for a first run.
-3. Press **Run centreline extraction**. The button shows the progress. **Cancel** stops between trees and keeps those already fitted.
-4. Each tree appears under **Trees (n)** with its stem length, number of nodes and lean, and its polyline is drawn in the view.
-5. **CSV** saves `stem-centerlines.csv`. **Clear** removes the result and its layer.
+2. Leave **More options** as they are for a first run.
+3. Press **Trace the stems**. The button fills with the progress. **Cancel** stops between trees and keeps those already fitted.
+4. Under the button, each tree appears under **Trees (n)** with its stem length, lean and number of nodes, and its line is drawn in the view.
+5. **Save as CSV** saves `stem-centerlines.csv`. **Clear** removes the result and its layer.
 
 #### Settings
+Both are under **More options**, whose line says when either is changed.
+
 | Setting | What it does | Default |
 |---|---|---|
-| **PatchDiam1** | Size of the cover patches the stem is built from, 2–20 cm. Smaller resolves finer stem detail at the cost of more patches and time. | 8 cm (TreeQSM's own default) |
-| **Min tree points** | Trees with fewer points are skipped, 0–2000. 0 attempts every tree. | 0 |
+| **Patch size** | Size of the cover patches the stem is built from (TreeQSM's PatchDiam1), 2–20 cm. Smaller resolves finer stem detail at the cost of more patches and time. | 8 cm (TreeQSM's own default) |
+| **Fewest points** | Trees with fewer points are skipped, 0–2000. 0 (shown as "any") attempts every tree. | 0 |
 
 #### What you get
-- Per tree: the tree id, the stem length in m along the polyline, the number of nodes, and the **lean** in degrees (yellow from 5°, red from 10°).
+- Per tree: the tree id, the stem length in m along the line, the **lean** in degrees (yellow from 5°, red from 10°), and the number of nodes.
 - The CSV: `tree_id`, `length_m`, `lean_deg`, `n_nodes`.
 - A layer "Stem centrelines" named after the dataset in [Layers](#layers), where it can be hidden, saved with the dataset or removed.
 
 #### Tips and pitfalls
-- "No tree yielded a centreline": the cloud carries no tree ids, or no tree had enough points above the ground.
-- On a large plot the run takes minutes; the progress shows how far it is, and a stopped run keeps what it fitted.
-- Raising **Min tree points** skips small and partly hidden trees instead of attempting them.
+- "No tree gave a centreline": the cloud carries no tree ids, or no tree had enough points above the ground.
+- On a large plot the run takes minutes; the button shows how far it is, and a stopped run keeps what it fitted.
+- Raising **Fewest points** skips small and partly hidden trees instead of attempting them.
 - The result stays in the panel for the session, also when you close the panel while a run is going: open it again on the same dataset to see the result or the progress. It is not saved with the dataset: save the CSV, or the layer in [Layers](#layers).
 
 See also: [Auto-segment](#segment) · [Terrain](#ground) · [Click-to-measure-tree](#treehandle) · [Stem taper](#taper) · [Layers](#layers) · [Stem volume, biomass and carbon](#workflow-qsm-biomass)
@@ -1880,36 +1915,36 @@ See also: [Auto-segment](#segment) · [Terrain](#ground) · [Click-to-measure-tr
 - Checking a stem whose automatic DBH looks wrong.
 
 #### Step by step
-1. Set **Search radius**, **Section spacing** and **Stump height**.
-2. Press **Pick a stem** and click a point on the stem.
+1. Set **Search radius**; **Section spacing** and **Stump height** are under **More options**.
+2. Press **Pick a stem** and click a point on the stem. **Cancel** stops waiting for the click.
 3. The panel finds the ground under the click and fits a circle to a 10 cm slice every section spacing from the stump height upward. It follows the stem as it leans and drops a section whose centre jumps more than 40 cm, which is a branch caught instead of the stem.
-4. Read the figures, the taper drawing and the **Bucking (apteeraus)** table.
-5. To cut by other rules, open **Assortments** and change a class's lengths, minimum top diameter or price, add a class or remove one. The bucking table follows at once, without measuring again.
-6. **Export CSV** saves `stem-taper.csv`. **Hide overlay** / **Show overlay** takes the fitted profile off the view and back. **Clear** drops the measurement, its overlay and its entry in the Report.
+4. Under the button, read the figures with the stem's outline beside them, and the **Bucking (apteeraus)** table.
+5. To cut by other rules, open **Assortments** and change a class's **lengths (m)**, **min top** diameter or price, add a class or remove one. The bucking table follows at once, without measuring again.
+6. **Save as CSV** saves `stem-taper.csv`. **Hide the profile in the view** / **Show the profile in the view** takes the fitted profile off the view and back. **Clear** drops the measurement, its profile and its entry in the Report.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
 | **Search radius** | Radius of the cylinder around the click that is read, 40–500 cm | 100 cm |
-| **Section spacing** | Height between fitted sections, 10–100 cm | 30 cm |
-| **Stump height** | Height of the lowest section above the ground, 0–100 cm; the bucking's first cut is here too | 10 cm |
-| **Assortments** | The log classes, in priority order: **lengths (m)** separated by commas (taken when you leave the field or press Enter), **min top** diameter in cm and the price per m³. The same table as [Stem bucking](#bucking), saved for every project. | Sawlog, Pulpwood, Energy (see [Stem bucking](#bucking)) |
+| **Section spacing** (More options) | Height between fitted sections, 10–100 cm | 30 cm |
+| **Stump height** (More options) | Height of the lowest section above the ground, 0–100 cm; the bucking's first cut is here too | 10 cm |
+| **Assortments** | The log classes, in priority order: **lengths (m)** separated by commas (taken when you leave the field or press Enter), **min top** diameter in cm and the price per m³; **+ Add class** and **Reset to Nordic defaults**. The same table as [Stem bucking](#bucking), saved for every project; its line names the classes. | Sawlog, Pulpwood, Energy (see [Stem bucking](#bucking)) |
 
 #### What you get
 - **DBH** in cm, read from the profile at 1.3 m above the ground; **Height** in m, the highest point in the cylinder above the ground; **Stem volume** in m³ and litres, summed as truncated cones between the fitted sections; the number of **Sections** and **Points**.
-- The taper drawing: the stem's outline from the profile.
+- The stem's outline from the profile, beside the figures.
 - **Bucking (apteeraus)**: logs cut from the stump height upward by the rules of [Stem bucking](#bucking): at every cut the first class in the table whose minimum top diameter a log can meet, cut to its longest length that meets it, and never above the highest fitted section. With the defaults that is Sawlog (3.7–5.5 m, 16 cm top), then Pulpwood (2.7–5.0 m, 7 cm), then Energy (2.0–5.0 m, 5 cm). Each class shows its number of logs, volume and value in the currency set in Stem bucking, then **Total merchantable** with its value and **Stump + top / waste**: the stump below the first cut and the measured stem above the last.
 - The CSV: one row per section with `hag_m` (height above ground), `z_m`, `diameter_cm`, `rmse_mm`, `coverage` and `n_points`; DBH, height and stem volume are repeated on every row.
-- The measurement is passed to the [Report](#report) panel, and the profile is a layer in [Layers](#layers). The report's taper table has a column for every class of the table, under its name, a class you added included.
+- The measurement is passed to the [Report](#report) panel (the panel links there), and the profile is a layer in [Layers](#layers). The report's taper table has a column for every class of the table, under its name, a class you added included.
 
 #### Tips and pitfalls
 - The volume covers the stem up to the highest section that could be fitted, usually below the crown top.
 - One stem at a time: a new click replaces the previous measurement.
 - The assortments are one table with [Stem bucking](#bucking): a change in either panel shows in both, and it stays across restarts. For many trees at once, use Stem bucking.
 - A taller neighbour inside the search radius raises the height: narrow the radius in a dense stand.
-- The measurement stays in the panel for the session: close it and open it again on the same dataset and it is there, with its entry in the Report. It is not saved with the dataset: export the CSV to keep it.
+- The measurement stays in the panel for the session: close it and open it again on the same dataset and it is there, with its entry in the Report. It is not saved with the dataset: save the CSV to keep it.
 
-See also: [Stem bucking](#bucking) · [One-click report](#report) · [Click-to-measure-tree](#treehandle) · [Stems](#stems) · [Terrain](#ground)
+See also: [Stem bucking](#bucking) · [Report](#report) · [Click-to-measure-tree](#treehandle) · [Stems](#stems) · [Terrain](#ground)
 
 <a id="plotbound"></a>
 
@@ -1919,7 +1954,7 @@ See also: [Stem bucking](#bucking) · [One-click report](#report) · [Click-to-m
 
 The **Plot boundary** panel defines the plot that per-hectare figures are divided by: a circle (centre and radius) or a rectangle, in the dataset's coordinates. It saves the boundary beside the dataset as `plot.json`, where the [Report](#report), the [Thinning simulator](#thinning) and the [Inventory module](#inventory-module) read it, so they all use the same plot area. It also shows per-hectare statistics with an edge correction for trees on the boundary, and those three count the trees inside the boundary with the same edge correction.
 
-The statistics come from the per-tree metrics, so the trees must be segmented ([Auto-segment](#segment)) and the ground classified ([Terrain](#ground)). Stem volume per hectare appears once a QSM has been computed for the dataset. When the panel opens it loads the per-tree metrics, which can take a few seconds on a large plot. Open it from the **MEASURE** group of the activity bar.
+The statistics come from the per-tree metrics, so the trees must be segmented ([Auto-segment](#segment)) and the ground classified ([Terrain](#ground)). Stem volume per hectare appears once a QSM has been computed for the dataset. When the panel opens it loads the per-tree metrics, which can take a few seconds on a large plot. Open it from the **MEASURE** group of the activity bar. The panel is in three numbered steps.
 
 #### When to use it
 - Before a report: without a boundary, per-hectare figures fall back to an area estimated from the trees.
@@ -1927,35 +1962,35 @@ The statistics come from the per-tree metrics, so the trees must be segmented ([
 - Comparing edge-correction methods on the same plot.
 
 #### Step by step
-1. Choose **Circular** or **Rectangular**.
-2. Circular: type **Centre X**, **Y** and **Radius (m)**, or press **Pick centre from cloud** and click the plot centre (the centre stake, say). **Auto-fit** centres a circle on the trees and reaches the farthest stem. The area in hectares updates as you type.
-3. Rectangular: type **X min / max** and **Y min / max**, or press **Auto-fit from tree bbox**.
-4. Press **Apply boundary** (auto-fit applies at once). ↗ flies the camera to the plot; **Clear** removes the boundary.
-5. Choose **Edge corr** and read the statistics.
-6. Optionally press **Clip 3D viewport to plot extent** to limit the view to the plot.
+1. Under **1 · The boundary**, choose **Circle** or **Rectangle**.
+2. Circle: type the **Centre** X and Y and the **Radius** in m, or press **Pick the centre in the view** and click the plot centre (the centre stake, say). **Fit to the trees** centres a circle on the trees and reaches the farthest stem. The area in hectares updates as you type.
+3. Rectangle: type **X** and **Y** min and max, or press **Fit to the trees**.
+4. Press **Apply boundary** (**Fit to the trees** applies at once). The boundary is then described under the button, with **Fly to the plot**, **Clip the view to the plot** and **Clear the boundary**.
+5. Under **2 · Edge correction**, choose how boundary trees count.
+6. Read **3 · Per hectare**.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
-| **Plot** | Circular or Rectangular | Circular |
-| **Radius (m)** | The circle's radius | 15 |
-| **Edge corr** | **None**: in or out by stem centre. **Halfcount**: trees inside but within the buffer of the edge count 0.5. **Crown area**: each tree counts by the share of its crown inside the plot. | Crown area |
-| **Buffer (m)** | Width of the halfcount band, 0.1–3 m | 1.0 |
+| **Circle** / **Rectangle** | The plot's shape | Circle |
+| **Radius** | The circle's radius in m | 15 |
+| **Edge correction** | **None**: in or out by stem centre. **Halfcount**: trees inside but within the buffer of the edge count 0.5. **Crown area**: each tree counts by the share of its crown inside the plot. | Crown area |
+| **Buffer** | Width of the halfcount band, 0.1–3 m | 1.0 m |
 
 #### What you get
-- A plan view, north up: trees as dots sized by DBH, green when fully inside, yellow when counted in part, grey outside; the boundary dashed.
-- **Plot area** in hectares, and how many trees are fully in, partial and out.
+- A plan view, north up: trees as dots sized by DBH, green when fully inside, yellow when counted in part, grey outside; the boundary dashed. The section's line counts the trees in, partly in and out.
+- **Plot area** in hectares.
 - **Stems / ha**: the sum of the trees' weights divided by the area. **Basal area / ha** in m²/ha. **Lorey's mean H**: the basal-area-weighted mean height in m, over the trees with both a diameter and a height. With a QSM, **Stem volume / ha** in m³/ha with its 95 % confidence interval.
-- `plot.json` beside the dataset, written whenever you apply, auto-fit or clear.
+- `plot.json` beside the dataset, written whenever you apply, fit to the trees or clear.
 
 #### Tips and pitfalls
-- Coordinates are the dataset's. In a cloud that is not georeferenced, take the centre from the cloud with **Pick centre from cloud** rather than typing field GNSS coordinates.
+- Coordinates are the dataset's. In a cloud that is not georeferenced, take the centre from the cloud with **Pick the centre in the view** rather than typing field GNSS coordinates.
 - The edge correction is a preference, not part of `plot.json`: it stays as you set it, for every dataset and after a restart, and the Report, the Thinning simulator and the Inventory tab count boundary trees with it.
-- Clipping a circular plot limits the view to the circle's bounding square, not the circle. The clip is an X/Y range in [Filters](#filters).
-- Auto-fit gives a plot just large enough for the stems; a field plot's own radius is usually the better choice.
+- **Clip the view to the plot** limits a circular plot to the circle's bounding square, not the circle. The clip is an X/Y range in [Filters](#filters).
+- **Fit to the trees** gives a plot just large enough for the stems; a field plot's own radius is usually the better choice.
 - Crown area falls back to the stem centre for a tree with no crown area.
 
-See also: [One-click report](#report) · [Thinning simulator](#thinning) · [The Inventory tab](#inventory-module) · [Density metrics](#density) · [The Metrics tab](#metrics-module) · [Filters](#filters)
+See also: [Report](#report) · [Thinning simulator](#thinning) · [The Inventory tab](#inventory-module) · [Density metrics](#density) · [The Metrics tab](#metrics-module) · [Filters](#filters)
 
 ## Quality, metrics and reports
 
@@ -1965,7 +2000,7 @@ See also: [One-click report](#report) · [Thinning simulator](#thinning) · [The
 
 *Flags the trees whose measurements look wrong (missing DBH, fused or fragmented crowns, odd slenderness, outliers) so you know which trees to fix first.*
 
-The **QC — flags** panel checks every segmented tree against the rest of the plot and lists the ones that look suspect: a stem with no diameter fit, two trees fused into one, a fragment of a crown, a diameter that does not fit the tree's height. Each row says which check fired, why, and what to do. Clicking a row isolates that tree in the view so you can fix it on the spot in [Tree review](#review).
+The **QC flags** panel checks every segmented tree against the rest of the plot and lists the ones that look suspect: a stem with no diameter fit, two trees fused into one, a fragment of a crown, a diameter that does not fit the tree's height. Each row says which check fired, why, and what to do. Clicking a row isolates that tree in the view so you can fix it on the spot in [Tree review](#review).
 
 It needs segmented trees ([Auto-segment](#segment)) and classified ground ([Terrain](#ground)), because height and DBH are measured above the ground surface; DBH is fitted over 1.2–1.4 m above ground. The four QSM checks appear only after a QSM has been computed in the [Metrics module](#metrics-module). The panel only reads: it never changes the cloud.
 
@@ -1975,26 +2010,26 @@ It needs segmented trees ([Auto-segment](#segment)) and classified ground ([Terr
 - Before a report or an export, as a last check that every tree has a sensible DBH and height.
 
 #### Step by step
-1. Open **QC — flag suspect trees** in the **ANALYSE** group of the left bar.
-2. Click **Compute metrics**. This measures every tree (height, DBH, crown) in one pass over the cloud, and saves your edits first. If another panel has already measured this cloud, the flags appear at once.
-3. Read the summary line, for example *12/15 flags on 9 of 240 trees*: flags shown / all flags, on how many distinct trees.
-4. Narrow the list with the severity chips (**critical**, **warn**, **info**; info is hidden at first) and the check chips (one per kind of flag, with its count; **all checks** shows them all again).
-5. Choose **sort**: **severity** puts the worst first, to triage the plot; **tree** keeps a tree's flags together, to fix one tree at a time.
-6. Click a row: the tree is isolated, made the active tree and framed in the view. Fix it, save (<kbd>Ctrl+S</kbd>), then click **Re-run metrics**.
-7. Click **Show on trees** to colour every tree in the view by its worst flag: red critical, amber warning, blue info, green none.
+1. Open **QC flags** in the **ANALYSE** group of the left bar.
+2. Press **Measure and check the trees**. This measures every tree (height, DBH, crown) in one pass over the cloud, and saves your edits first; the button fills as it goes, and **Cancel** stops it. If another panel has already measured this cloud, the flags appear at once.
+3. Read the line under the button, for example *9 of 240 trees flagged · 15 flags*.
+4. Narrow the list with **Show** — **critical**, **warning** and **info**, each with its count; info is hidden at first — and **Checks**, one per kind of flag with its count; **all checks** shows them all again. The line under the list says how many flags are shown.
+5. Choose the **Order**: **Worst first** puts the worst flags at the top, to triage the plot; **By tree** keeps a tree's flags together, to fix one tree at a time.
+6. Click a row: the tree is isolated, made the active tree and framed in the view. Fix it, save (<kbd>Ctrl+S</kbd>), then press **Measure again**.
+7. Press **Colour the trees by flag** to colour every tree in the view by its worst flag: red critical, amber warning, blue info, green none.
 
 #### The checks
 "Robust σ" below is the plot's spread measured from the median absolute deviation, so a few bad trees do not hide the others.
 
 | Check | Severity | Fires when | What to do |
 |---|---|---|---|
-| **no DBH fit** | critical | No circle could be fitted at breast height. Volume, basal area and biomass all depend on DBH. | Run **Refine DBH (RANSAC)** in the Metrics module, or check that the trunk is visible at 1.3 m. |
+| **no DBH fit** | critical | No circle could be fitted at breast height. Volume, basal area and biomass all depend on DBH. | Run **Refine the diameters** in the Metrics tab, or check that the trunk is visible at 1.3 m. |
 | **crown too big** | warning | Crown area more than 3 robust σ above the plot median (or over 3× the median when the crowns show no spread). | Probably two trees fused. Isolate it, lasso the half to peel off and use **Split off lassoed points → new tree** in Tree review. |
 | **crown too small** | warning | Crown area under 15 % of the median and fewer than 10 % of the median point count. | A fragment of a neighbour's crown. Merge it into the right tree. |
 | **slenderness** | warning | DBH ÷ height outside 0.3–4.0 cm per metre, which no real tree is. | The DBH fit caught a branch, or the height includes noise above the canopy. Check by eye. |
 | **height–DBH curve** | warning | DBH over 1.6× or under 0.6× what the plot's own height–diameter curve gives for that height (needs 15 trees with both). | The stem fit caught a branch, a neighbour or a buttress, or the height is wrong (broken top, merged crown). |
 | **tall outlier** | info | Height more than 4 robust σ above the plot median. | A real emergent tree, or a stray noise point in the crown. Inspect. |
-| **short outlier** | info | Under 3 m and more than 3 robust σ below the median. | A shrub or seedling. Consider a higher **Min tree height** when segmenting. |
+| **short outlier** | info | Under 3 m and more than 3 robust σ below the median. | A shrub or seedling. Consider a higher **Lowest tree** when segmenting. |
 | **few points** | info | Fewer than 5 % of the median point count. | Occluded or far from the scanner; its metrics are noisier. |
 | **QSM log** | warning | The QSM fit itself warned, for example a stem that thickens upwards. | Read the reason and check the stem. |
 | **QSM coverage** | warning | The QSM saw less than 50 % of the stem's circumference. | Add a scan position on the missing side; see [Rescan advisor](#rescan). |
@@ -2003,14 +2038,14 @@ It needs segmented trees ([Auto-segment](#segment)) and classified ground ([Terr
 
 #### What you get
 - The list itself, and the same flags as badges in [Tree review](#review).
-- **CSV** saves `qc-flags.csv` with `tree_id, check, severity, reason, hint` for every flag, whatever the chips hide.
-- **Show on trees** switches the [Display](#display) colour mode to *Tree metrics* with *QC flag*.
+- **Export CSV** saves `qc-flags.csv` with `tree_id, check, severity, reason, hint` for every flag, whatever **Show** and **Checks** hide.
+- **Colour the trees by flag** switches the [Display](#display) colour mode to *Tree metrics* with *QC flag*.
 
 #### Tips and pitfalls
-- A yellow note saying the metrics no longer match the cloud means trees were merged, split or re-segmented since they were measured: the ids in the list may point at other trees. Click **Re-run metrics**.
-- **↻** re-reads the tree list and the QSM from disk without measuring again; it is what lets the panel notice that the metrics are out of date.
+- A note saying the measurements no longer match the cloud means trees were merged, split or re-segmented since they were measured: the ids in the list may point at other trees. Press **Measure again**.
+- **Reload the tree list**, under the list, re-reads the tree list and the QSM from disk without measuring again; it is what lets the panel notice that the measurements are out of date.
 - A row that is dimmed has no known position; step to that id in Tree review instead.
-- Closing the panel forgets its list; reopening shows it again only if the metrics are still valid.
+- Closing the panel forgets its list; reopening shows it again only if the measurements are still valid.
 
 See also: [Tree review](#review) · [Auto-segment](#segment) · [The Metrics tab](#metrics-module) · [Rescan advisor](#rescan) · [Display](#display)
 
@@ -2032,41 +2067,46 @@ It needs segmented trees; a cloud with no tree ids is taken as one tree. Classif
 
 #### Step by step
 1. Save your edits (<kbd>Ctrl+S</kbd>): the run works on the dataset as saved.
-2. Open **Point QC — reflectance / outlier / wind** in the **ANALYSE** group.
-3. Check the reflectance band and column, and choose the outlier method. Leave the rest at the defaults for a first run.
-4. To try a few trees first, type their ids in **tree ids** (spaces or commas between them) and untick **write the point_quality column** for a report-only run.
-5. Click **Run point QC**. **Cancel** stops it; nothing is written until the end.
-6. Read the result and any notes. With the column written, colour the cloud by `point_quality` in [Display](#display), or keep a range of it in [Filters](#filters).
+2. Open **Point QC** in the **ANALYSE** group.
+3. Check the band under **Reflectance to keep**, **From** and **to**, and choose how to **Find outliers by**: **Neighbours in a radius** or **Nearest neighbours**. Leave **More options** as it is for a first run.
+4. To try a few trees first, type their ids in **Only trees** (spaces or commas between them), and untick **Write the point_quality column** for a report-only run.
+5. Press **Check the points**. **Cancel** stops it; nothing is written until the end.
+6. Read the result under the button and any notes. With the column written, **Colour by point_quality** colours the cloud by it; or keep a range of it in [Filters](#filters).
 
 #### Settings
+| Setting | What it does | Default |
+|---|---|---|
+| **Reflectance to keep**: **From**, **to** | The band to keep, in the column's units (dB for a reflectance column). | −20, 5 |
+| **Find outliers by** | **Neighbours in a radius**: a point with fewer than **Fewest neighbours** within the radius is an outlier. **Nearest neighbours**: a point whose mean distance to its **Neighbours (k)** nearest neighbours is more than **Spread limit** standard deviations above the tree's average is an outlier. The line under the choice says it with the numbers set. | Neighbours in a radius |
+| **Only trees** | Trees to process; blank means all. | blank |
+| **Write the point_quality column** | Off: report only, the dataset is not touched. | on |
+
+**More options** holds the rest, in groups; the line beside it names the settings not at their defaults.
+
 | Group | Setting | What it does | Default |
 |---|---|---|---|
-| Reflectance | **min**, **max** | The band to keep, in the column's units (dB for a reflectance column). | −20, 5 |
-| Reflectance | **column** | Column holding reflectance. Blank: a column named `reflectance` (or `reflectance_db`, `refl`, `reflectivity`, `scalar_reflectance`), else intensity (0–65535). | blank |
-| Outlier | **radius** or **density (kNN)** | Radius: a point with fewer than **min neighbours** within the radius is an outlier. Density: a point whose mean distance to its **k** nearest neighbours is more than **std ×** standard deviations above the tree's average is an outlier. | radius |
-| Outlier | **r low (m)**, **r high (m)**, **min neighbours** | Radius low and high in the tree, and the neighbours required. | 0.04, 0.12, 3 |
-| Outlier | **k**, **std ×** | For the density method. | 8, 3.0 |
-| Wind | **r low (m)**, **r high (m)** | Neighbourhood radius low and high in the tree. | 0.03, 0.10 |
-| Wind | **other scans low**, **other scans high** | How many other scan positions must have points in the neighbourhood, low and high in the tree. | 2, 1 |
-| Wind | **scan-id column** | Column with the scan-position id. Blank: `point_source_id`, `pointcloud_id`, `scan_id` or `pointsourceid` if present. | blank |
-| Height ramp | **h low**, **h high** | Where the ramp starts and ends, as fractions of each tree's own height (0 its lowest point, 1 its top). Below **h low** the low values apply, above **h high** the high values, linearly between. | 0.60, 0.75 |
-| Height ramp | **strata** | The tree is cut into this many height bands; each band uses the ramp value at its middle. | 5 |
-| Scope | **min points / tree** | Trees with fewer points are not evaluated. | 50 |
-| Scope | **DTM cell (m)** | Cell size of the ground surface used for heights. | 0.5 |
-| Scope | **tree ids** | Trees to process; blank means all. | blank |
-| Scope | **write the point_quality column** | Off: report only, the dataset is not touched. | on |
+| Reflectance | **Column** | Column holding reflectance. Blank: a column named `reflectance` (or `reflectance_db`, `refl`, `reflectivity`, `scalar_reflectance`), else intensity (0–65535). | blank |
+| Outliers | **Radius low in the tree**, **Radius high in the tree**, **Fewest neighbours** | For **Neighbours in a radius**: the radius low and high in the tree, and the neighbours required. | 0.04 m, 0.12 m, 3 |
+| Outliers | **Neighbours (k)**, **Spread limit** | For **Nearest neighbours**. | 8, 3.0 × SD |
+| Wind | **Radius low in the tree**, **Radius high in the tree** | The neighbourhood radius low and high in the tree. | 0.03 m, 0.10 m |
+| Wind | **Other scans low**, **Other scans high** | How many other scan positions must have points in the neighbourhood, low and high in the tree. | 2, 1 |
+| Wind | **Scan-id column** | Column with the scan-position id. Blank: `point_source_id`, `pointcloud_id`, `scan_id` or `pointsourceid` if present. | blank |
+| Low and high in the tree | **Ramp from**, **Ramp to** | Where the ramp starts and ends, as fractions of each tree's own height (0 its lowest point, 1 its top). Below **Ramp from** the low values apply, above **Ramp to** the high values, linearly between. | 0.60, 0.75 |
+| Low and high in the tree | **Height bands** | The tree is cut into this many height bands; each band uses the ramp value at its middle. | 5 |
+| Scope | **Smallest tree** | Trees with fewer points are not evaluated. | 50 points |
+| Scope | **Ground cell** | Cell size of the ground surface used for heights. | 0.5 m |
 
-**Reset** puts every field back to its default.
+**Back to the defaults**, at the end of **More options**, puts every field back to its default.
 
 #### What you get
 - The `point_quality` column: **1** kept, **2** reflectance, **3** outlier, **4** wind, **0** not evaluated (no tree id, deleted, or a tree below the size floor).
-- A summary: trees and points evaluated; kept, reflectance, outlier and wind counts with their share of the evaluated points; how many were not evaluated; what was evaluated; and which columns the reflectance and scan ids came from.
+- The result under the button: trees and points checked; **Kept**, **Reflectance**, **Outliers** and **Wind** with their share of the checked points; how many were not checked; what was checked; and which columns the reflectance and scan ids came from.
 - Notes when something limited the run: no ground, a dB-looking band tested against intensity, or no scan id (the wind stage did not run; the other two did).
-- **By height decile (top first)**: kept points, outliers and wind points for each tenth of tree height. Outliers piling up in the top deciles mean the crown radius (**r high**) is too tight.
-- **Remove the point_quality column** takes the column out of the dataset again. The labels are gone for good.
+- **By height in the tree, top first**: kept points, outliers and wind points for each tenth of tree height. Outliers piling up in the top tenths mean the crown radius (**Radius high in the tree**) is too tight.
+- **Remove the point_quality column**, under the result once the column exists, asks and then takes the column out of the dataset again. The labels are gone for good.
 
 #### Tips and pitfalls
-- A run limited to **tree ids** rewrites only those trees' points; every other point keeps the label an earlier run gave it. So a large dataset can be done a few trees at a time. A run with **tree ids** blank rewrites the whole column.
+- A run limited to **Only trees** rewrites only those trees' points; every other point keeps the label an earlier run gave it. So a large dataset can be done a few trees at a time. A run with **Only trees** blank rewrites the whole column.
 - If the note says the band looks like dB but intensity was used, almost every point falls outside it. Import the reflectance column, or set the band in intensity units.
 - The wind stage only acts on trees that more than one scan position saw.
 
@@ -2080,39 +2120,39 @@ See also: [Display](#display) · [Filters](#filters) · [Opening data](#opening-
 
 The **Rescan advisor** answers two questions while you can still go back to the plot: which trees did the scans see poorly, and where should the next scanner position go? It draws a top-down map of the plot with every tree coloured by how much of its stem's circumference the scans covered, arrows pointing to the side each poorly seen stem was not seen from, and numbered suggested scan positions.
 
-It reads the QSM, so first compute one in the [Metrics module](#metrics-module) (**Compute QSM**). The QSM divides each stem slice into twelve 30° sectors around the stem and notes which sectors hold points. A tree's **confidence** is the share of sectors seen, averaged up the stem with the thicker slices counting more: 100 % means seen all round.
+It reads the QSM, so first compute one in the [Metrics tab](#metrics-module) (**Model the stems**). The QSM divides each stem slice into twelve 30° sectors around the stem and notes which sectors hold points. A tree's **confidence** is the share of sectors seen, averaged up the stem with the thicker slices counting more: 100 % means seen all round.
 
 #### When to use it
 - In the field, before packing up, to decide whether one more scan is worth it and where.
 - In the office, to see why some trees have wide volume intervals or *QSM coverage* flags in [QC](#qc).
 
 #### Step by step
-1. Compute the QSM, then open **Rescan advisor — coverage heatmap** in the **ANALYSE** group. If the panel was already open, click **Refresh**.
-2. Read the summary line: number of trees, **mean conf** (mean coverage) and how many trees are **shadowed**.
-3. Move **Shadow <** to set which trees count as shadowed, and **Cluster radius** to set how close suggestions must be to merge.
-4. Read the green numbered crosshairs on the map; the small **+N** beside each is how many shadowed trees it would relight. The list under **Suggested next scan positions** gives their coordinates.
-5. Click a tree dot on the map, or a row under **Worst-covered trees**, to isolate that tree in the view.
-6. Save the positions with **CSV**, or choose the coordinate system and click **GPX**.
+1. Compute the QSM, then open **Rescan advisor** in the **ANALYSE** group. If the panel was already open, press **Read the stem models again** under **More options**.
+2. Read the line above the map: the number of trees, how much of their stems was seen round on average, and how many trees are **shadowed**.
+3. Move **Shadowed below** to set which trees count as shadowed. Under **More options**, **Merge within** sets how close suggestions must be to merge into one.
+4. Read the green numbered crosshairs on the map; the small **+N** beside each is how many shadowed trees it would see. **Where to scan next** lists their coordinates, most useful first.
+5. Click a tree dot on the map, or a row under **Worst-seen trees**, to isolate that tree in the view.
+6. Save the positions with **Export CSV**; or choose the cloud's coordinate system under it and press **Export GPX**.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
-| **Shadow <** | Trees with coverage below this are shadowed (a tree exactly at it is not): they get an arrow and propose a scan position. 30–95 %. | 70 % |
-| **Cluster radius** | Proposed positions closer than this are merged into one. 1–10 m. | 3.0 m |
-| **shadow arrows** | Draw the arrows. | on |
-| **rescan spots** | Draw the suggested positions. | on |
-| GPX coordinate system | The system the cloud's coordinates are in: the one recorded for the dataset, ETRS-TM35FIN (EPSG:3067), or a UTM zone (1–60, N or S). | the recorded one, else **not set** |
+| **Shadowed below** | Trees with coverage below this are shadowed (a tree exactly at it is not): they get an arrow and propose a scan position. 30–95 %. | 70 % |
+| **Merge within** (More options) | Proposed positions closer than this are merged into one. 1–10 m. | 3.0 m |
+| **Draw the arrows to the unseen side** (More options) | Draw the arrows. | on |
+| **Draw the suggested positions** (More options) | Draw the suggested positions. | on |
+| The cloud's coordinate system | For GPX: **Recorded** (the one recorded for the dataset), **TM35FIN** (ETRS-TM35FIN, EPSG:3067), or **UTM** with its **Zone** (1–60) and **North** or **South**. | **Recorded** when the dataset has one, else **Not set** |
 
 #### What you get
-- **Map**: north up, with a scale bar. Dots run from red (low coverage) through yellow (50 %) to green (seen all round); bigger dots are thicker trees. The yellow arrow points from a shadowed tree towards its widest run of unseen sectors; a longer arrow means a wider gap.
-- **Suggested positions**: each shadowed tree proposes a point a few metres out on its unseen side (18 % of the plot's diagonal, between 2 and 8 m); proposals within the cluster radius are merged into their average. Positions that relight the most trees come first.
-- **Worst-covered trees**: up to 20 shadowed trees, worst first, with coverage, DBH and the width of the gap in degrees.
+- **Map**: north up, with a scale bar; the key under it says what the colours mean. Dots run from red (low coverage) through yellow (half round) to green (seen all round); bigger dots are thicker trees. The yellow arrow points from a shadowed tree towards its widest run of unseen sectors; a longer arrow means a wider gap.
+- **Where to scan next**: each shadowed tree proposes a point a few metres out on its unseen side (18 % of the plot's diagonal, between 2 and 8 m); proposals within **Merge within** of each other are merged into their average. Positions that see the most shadowed trees come first.
+- **Worst-seen trees**: up to 20 shadowed trees, worst first, with coverage, DBH and the width of the gap in degrees.
 - `rescan-positions.csv`: first the positions (`idx, x, y, trees_relit`), then a blank line and every shadowed tree (`tree_id, x, y, confidence, shadow_azimuth_deg, gap_width_deg`). Coordinates are in the cloud's own system, not GPS. The azimuth is in degrees counter-clockwise from the +X (east) axis, not a compass bearing.
 - `rescan-positions.gpx`: one waypoint per position, named *Scan 1*, *Scan 2* and so on, in WGS84 latitude and longitude, for a handheld GPS or a phone.
 
 #### Tips and pitfalls
-- **GPX** stays disabled until a coordinate system is chosen. The program cannot detect it, and the wrong one puts the waypoints far from the plot. Record the dataset's system in [Layers](#layers) and it is picked automatically.
-- With an older QSM the per-sector data is missing: the colours still work, but arrows and positions need the QSM computed again.
+- **Export GPX** stays off until a coordinate system is chosen. The program cannot detect it, and the wrong one puts the waypoints far from the plot. Record the dataset's system in [Layers](#layers) and it is picked automatically.
+- With an older QSM the per-sector data is missing, and the panel says so: the colours still work, but arrows and positions need the QSM computed again.
 - Coverage says how much of the circumference was seen, not how densely. A suggestion is a starting point: check the sight lines on site.
 
 See also: [The Metrics tab](#metrics-module) · [QC flags](#qc) · [Layers](#layers) · [Stem volume, biomass and carbon](#workflow-qsm-biomass)
@@ -2125,7 +2165,7 @@ See also: [The Metrics tab](#metrics-module) · [QC flags](#qc) · [Layers](#lay
 
 The **Field validation** panel checks the program's measurements against trees you measured in the field. Load a table of field trees with their positions; the panel pairs each field tree with a segmented tree and reports how far the two disagree, for DBH and for height, with a scatter plot.
 
-It needs segmented trees with per-tree metrics, which need classified ground. When the panel opens it uses metrics another panel has already measured, or measures the trees itself; if there are none, click **Compute metrics**. The diameter compared is the best one available: the RANSAC diameter where **Refine DBH (RANSAC)** has been run in the [Metrics module](#metrics-module), otherwise the circle fitted over 1.2–1.4 m above ground.
+It needs segmented trees with per-tree metrics, which need classified ground. When the panel opens it uses metrics another panel has already measured, or measures the trees itself; if there are none, press **Measure the trees**. The diameter compared is the best one available: the RANSAC diameter where **Refine the diameters** has been run in the [Metrics tab](#metrics-module), otherwise the circle fitted over 1.2–1.4 m above ground.
 
 #### The field file
 - A text table (`.csv`, `.txt` or `.tsv`), one tree per row. The separator (semicolon, tab, comma or space), a header row and a decimal comma are detected.
@@ -2136,13 +2176,13 @@ It needs segmented trees with per-tree metrics, which need classified ground. Wh
 For example, a header `id;x;y;dbh;height` and a row `12;385120,4;6672301,9;24,7;18,2`.
 
 #### Step by step
-1. Open **Field-data validation** in the **ANALYSE** group.
-2. Click **Load field CSV…** and pick the file. The line above the dropdowns shows the row count, the separator, whether a header was found and whether a decimal comma was detected.
-3. Check the dropdowns: **X (easting)**, **Y (northing)**, **DBH (cm)**, **Height (m)**, **Species**, **Field id**.
-4. Set **Search radius**: how far apart a field tree and a segmented tree may stand and still be paired (0.5–6 m, default 2 m).
-5. Read the match line: *matched*, *field unmatched* (no tree within the radius) and *not claimed* (segmented trees with no field partner).
-6. Switch between **DBH** and **Height** to see each one's figures and scatter plot.
-7. Click **CSV** to save the pairs.
+1. Open **Field validation** in the **ANALYSE** group.
+2. Under **1 · Field trees**, press **Load the field table…** and pick the file. The line under the button shows the file, the row count, the separator, whether a header was found and whether a decimal comma was detected.
+3. Check **Columns**: **X (easting)**, **Y (northing)**, **DBH (cm)**, **Height (m)**, **Species** and **Field id**. The line beside **Columns** says which column each was matched to; it opens by itself when X or Y could not be matched.
+4. Under **2 · Pairing**, set **Search radius**: how far apart a field tree and a segmented tree may stand and still be paired (0.5–6 m, default 2 m).
+5. Read the line under it: *paired*, *field trees with no partner* (no tree within the radius) and *segmented trees not claimed* (no field partner).
+6. Under **3 · Agreement**, switch between **DBH** and **Height** to see each one's figures and scatter plot.
+7. Press **Export CSV** to save the pairs.
 
 #### How trees are paired
 Each field tree gets at most one segmented tree and the other way round, by the position of the stem base. Of all pairs closer than the search radius, the panel takes the combination with the smallest total distance, so one tree cannot take a partner another tree needed.
@@ -2150,24 +2190,24 @@ Each field tree gets at most one segmented tree and the other way round, by the 
 #### What the numbers mean
 | Figure | Meaning |
 |---|---|
-| **Bias** | Mean of (program − caliper). Positive means the program overestimates. In cm for DBH, m for height. |
+| **Bias** | Mean of (program − field). Positive means the program measures more. In cm for DBH, m for height. |
 | **RMSE** | Root mean square of the differences about the 1:1 line; it includes the bias. |
 | **R²** | Share of the variation explained by the fitted line; 1 is all of it. |
-| **Linear fit** | Program ≈ slope × caliper + intercept. Slope 1 and intercept 0 is perfect agreement. |
-| **Pairs** | Matched trees measured on both sides: the trees every figure rests on. |
+| **Linear fit** | Program ≈ slope × field + intercept. Slope 1 and intercept 0 is perfect agreement. |
+| **Pairs** | Paired trees measured on both sides: the trees every figure rests on. |
 
-A yellow note counts matched pairs left out because one side had no usable value. The scatter plot puts the field value across and the program's up — DBH in centimetres, height in metres — with the dashed 1:1 line and the green fitted line. Below it are up to 50 unmatched field rows.
+A note counts paired trees left out because one side had no usable value. The scatter plot puts the field value across and the program's up — DBH in centimetres, height in metres — with the dashed 1:1 line and the green fitted line. Below it, **Field trees with no partner** lists up to 50 of them.
 
 #### What you get
-- `field-validation.csv`: one row per matched pair, then one per unmatched field tree: `field_id, field_x, field_y, caliper_dbh_cm, pointcloudlabeler_dbh_cm, dbh_diff_cm, hyp_height_m, pointcloudlabeler_height_m, height_diff_m, match_distance_m, status` (`matched` or `unmatched`).
+- `field-validation.csv`: one row per pair, then one per field tree with no partner: `field_id, field_x, field_y, caliper_dbh_cm, pointcloudlabeler_dbh_cm, dbh_diff_cm, hyp_height_m, pointcloudlabeler_height_m, height_diff_m, match_distance_m, status` (`matched` or `unmatched`).
 - The DBH figures go into the [report](#report) as its field-validation section, until you open another dataset.
 
 #### Tips and pitfalls
-- Many unmatched trees usually means the coordinates are in another system or shifted. Compare a few positions in the view before widening the radius.
+- Many field trees with no partner usually means the coordinates are in another system or shifted. Compare a few positions in the view before widening the radius.
 - Keep the radius below the usual distance between neighbouring trees, or neighbours get paired.
 - Closing the panel forgets the loaded file.
 
-See also: [The Metrics tab](#metrics-module) · [One-click report](#report) · [QC flags](#qc) · [File formats](#file-formats) · [From trees to an inventory report](#workflow-inventory-report)
+See also: [The Metrics tab](#metrics-module) · [Report](#report) · [QC flags](#qc) · [File formats](#file-formats) · [From trees to an inventory report](#workflow-inventory-report)
 
 <a id="density"></a>
 
@@ -2184,45 +2224,45 @@ It needs classified ground, because every height is measured above a ground surf
 - To map canopy height, gaps and canopy cover across a plot.
 
 #### Step by step
-1. Open **Forestry density metrics** in the **ANALYSE** group.
-2. Set **Cell size (m)**, **Min height (m)** and **Canopy threshold (m)**.
-3. Click **Compute density metrics**. **Cancel** stops the run; nothing is written until the end.
-4. Read the **Plot summary**, and click **Export CSV** to save it.
-5. Open [Layers](#layers): the twelve rasters are listed there, hidden. Switch one on to colour the ground by it.
+1. Open **Density metrics** in the **ANALYSE** group.
+2. Set **Cell size**, **Lowest return** and **Canopy from**.
+3. Press **Compute the metrics**. **Cancel** stops the run; nothing is written until the end.
+4. Read the **Plot summary**, and press **Export CSV** to save it.
+5. Open [Layers](#layers) — the line under the button links to it: the twelve rasters are listed there, hidden. Switch one on to colour the ground by it.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
-| **Cell size (m)** | Size of a raster cell, 0.5–10 m. | 2.00 |
-| **Min height (m)** | Returns lower than this above the ground are left out, 0–3 m. Ground points are always left out. | 0.20 |
-| **Canopy threshold (m)** | Height above ground that counts as canopy, for canopy cover, 0.5–10 m. | 2.00 |
+| **Cell size** | Size of a raster cell, 0.5–10 m. | 2 m |
+| **Lowest return** | Returns lower than this above the ground are left out, 0–3 m. Ground points are always left out. | 0.2 m |
+| **Canopy from** | Height above ground that counts as canopy, for canopy cover, 0.5–10 m. | 2 m |
 
 #### What the numbers mean
-Every height figure is over the non-ground returns at or above **Min height**, in metres above the ground.
+Every height figure is over the non-ground returns at or above **Lowest return**, in metres above the ground.
 
 | Figure | Meaning |
 |---|---|
 | **Returns** | Returns used, in millions, and the return density in points per m² over the cells that hold returns. |
 | **Mean ± SD** | Mean height and its standard deviation (sample, n − 1). |
 | **Median (P50)**, **P25 → P95**, **P75 / P90** | Height percentiles: P90 is the height 90 % of returns are below. Interpolated as R does by default. |
-| **Skew · Kurt** | Shape of the height distribution: skewness, and excess kurtosis (0 for a normal distribution), as lidR computes them. |
-| **Canopy cover** | Share of first returns at or above the canopy threshold. A dataset without return numbers uses all returns, and the line says so. |
-| **Lorey's mean height** | Mean tree height weighted by basal area, over the trees with both a DBH and a height. |
+| **Skew · kurtosis** | Shape of the height distribution: skewness, and excess kurtosis (0 for a normal distribution), as lidR computes them. |
+| **Canopy cover** | Share of first returns at or above **Canopy from**. A dataset without return numbers uses all returns, and the line says so. |
+| **Lorey's height** | Mean tree height weighted by basal area, over the trees with both a DBH and a height. |
 | **Dominant height** | Top height: the mean height of the 100 thickest trees per hectare, over the trees with both a DBH and a height. The hectares are the plot boundary's when one is set, else the rectangle around the trees; the note says how many trees and which area. The same figure as in the Inventory tab and the report. |
-| **Plot basal area** | Sum of the trees' basal areas from DBH, in m² for the whole plot, not per hectare. |
+| **Basal area** | Sum of the trees' basal areas from DBH, in m² for the whole plot, not per hectare. |
 
 Each raster cell holds the mean, SD, CV (SD ÷ mean), skewness, kurtosis, P25, P50, P75, P90, P95, the return density (points per m²) or the canopy cover (0–1) of the returns in that cell.
 
 #### What you get
-- A `density` folder inside the dataset's folder with each raster as an ASCII grid (`.asc`) and a GeoTIFF (`.tif`): `height_mean`, `height_sd`, `height_cv`, `height_skew`, `height_kurt`, `height_p25`, `height_p50`, `height_p75`, `height_p90`, `height_p95`, `density` and `canopy_cover`. A new run overwrites them.
+- A `density` folder inside the dataset's folder with each raster as an ASCII grid (`.asc`) and a GeoTIFF (`.tif`): `height_mean`, `height_sd`, `height_cv`, `height_skew`, `height_kurt`, `height_p25`, `height_p50`, `height_p75`, `height_p90`, `height_p95`, `density` and `canopy_cover`. A new run overwrites them, as the panel says above the button.
 - `density_metrics.csv` from **Export CSV**: `metric, value, unit` rows for the settings, every plot figure and, when available, the per-tree figures.
 
 #### Tips and pitfalls
 - The per-tree part measures the trees when the panel opens, unless another panel already has; on a large cloud this takes a while.
 - Small cells hold few returns each, which makes the per-cell skewness, kurtosis and top percentiles noisy.
-- The plot summary stays when you close the panel, until you open another dataset, and the [report](#report) takes it from here; a later **Run density now** in the report replaces it there.
+- The plot summary stays when you close the panel, until you open another dataset, and the [report](#report) takes it from here; a later **Compute the density metrics** in the report replaces it there.
 
-See also: [Terrain](#ground) · [Layers](#layers) · [One-click report](#report) · [Plot boundary](#plotbound) · [The Metrics tab](#metrics-module)
+See also: [Terrain](#ground) · [Layers](#layers) · [Report](#report) · [Plot boundary](#plotbound) · [The Metrics tab](#metrics-module)
 
 <a id="bucking"></a>
 
@@ -2232,24 +2272,24 @@ See also: [Terrain](#ground) · [Layers](#layers) · [One-click report](#report)
 
 The **Stem bucking** panel simulates how a harvester would cut each tree into logs (apteeraus). Starting at the stump it takes the first assortment in the list whose minimum top diameter a log can meet, cuts the longest allowed length that meets it, and moves up the stem. You get the volume and value of every assortment for each tree and for the plot.
 
-It reads the stem taper from the QSM, so compute a QSM first in the [Metrics module](#metrics-module). Logs are cut only where the QSM actually fitted the stem. Under a closed canopy the upper stem is often unseen, and nothing is sold from there.
+It reads the stem taper from the QSM, so compute a QSM first in the [Metrics module](#metrics-module); until then the panel says so. Logs are cut only where the QSM actually fitted the stem. Under a closed canopy the upper stem is often unseen, and nothing is sold from there.
 
 #### When to use it
 - To estimate the timber value of a plot, or of single trees.
 - To try another market's assortments or prices.
 
 #### Step by step
-1. Compute the QSM, then open **Stem bucking (log assortments)** in the **ANALYSE** group.
-2. Set **Stump height (m)** and the **Currency**.
+1. Compute the QSM, then open **Stem bucking** in the **ANALYSE** group.
+2. Under **1 · Your market**, set **Stump height** and the **Currency**.
 3. Edit the assortment table to match your market. The results update as you type.
-4. Read **Plot totals**.
-5. Click a tree under **Per tree — sorted by revenue** to see its stem profile and isolate it in the view.
-6. Click **Export CSV** to save the per-tree results.
+4. Read **2 · Plot totals**.
+5. Under **3 · Per tree**, click a tree to see its stem profile and isolate it in the view.
+6. Press **Export CSV**, under the totals, to save the per-tree results.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
-| **Stump height (m)** | Height of the first cut above the ground. | 0.10 |
+| **Stump height** | Height of the first cut above the ground. | 0.10 m |
 | **Currency** | Symbol or code for prices and revenue, such as EUR, USD or kr. Shared with the Thinning simulator and the report, and kept for every project. | the euro sign |
 | **lengths (m)** | The log lengths allowed for an assortment, separated by commas; taken when you leave the field or press Enter. | see below |
 | **min top** | The smallest top-end diameter the assortment accepts, in cm. | see below |
@@ -2266,9 +2306,9 @@ The defaults are a Nordic softwood market:
 The order of the rows is the priority. **+ Add class** adds a row at the end (*Custom*, 5 cm, 3.0 m, 10 per m³); **✕** removes a row; **Reset to Nordic defaults** restores the table. The table and the stump height are saved as preferences, for every project: they stay when the panel closes and after a restart. [Stem taper](#taper) cuts its stem with the same table, and a change in either panel shows in both. The tree you picked in the list also stays picked while the panel is closed.
 
 #### What you get
-- **Plot totals**: number of trees, the **measured stem** volume (the QSM's stem volume) and the **logged** volume in m³; a coloured bar and one row per assortment with its volume, share of the measured stem and revenue; **Waste**, the stump plus the measured stem above the last cut; and **Total revenue**.
-- A yellow note counts stems fitted to less than 80 % of the tree's height. Their upper logs are missing, so their volume and value are too low.
-- **Stem profile** of the selected tree: the measured outline, the logs as coloured bands with their lengths, and the stump as a dashed line. The line below gives the number of logs, the height, how high the stem was fitted, the revenue and the waste in litres.
+- **2 · Plot totals**: the **measured stem** volume (the QSM's stem volume) and the volume **in logs**, in m³; a coloured bar and one row per assortment with its volume, share of the measured stem and revenue; **Waste**, the stump plus the measured stem above the last cut; and **Total revenue**.
+- A note counts stems fitted to less than 80 % of the tree's height. Their upper logs are missing, so their volume and value are too low.
+- **3 · Per tree**: every tree, most valuable first, with its volume in each assortment (in the assortment's colour) and its value. Beside the list, the **stem profile** of the tree you picked: the measured outline, the logs as coloured bands with their lengths, and the stump as a dashed line. The line under it gives the number of logs, the height, how high the stem was fitted, the revenue and the waste in litres.
 - `bucking.csv`: one row per tree with `tree_id, height_m, measured_top_m, stem_volume_m3`, each assortment's volume and revenue (`saw_m3`, `pulp_m3`, `energy_m3` and so on), `stump_m3, residue_m3, waste_m3` and the total revenue. Revenue columns end in the currency's letters when it is written in letters (`saw_revenue_` and then, say, `sek`), or are just `revenue` when it is a symbol.
 
 #### Tips and pitfalls
@@ -2276,7 +2316,7 @@ The order of the rows is the priority. **+ Add class** adds a row at the end (*C
 - The cutting is greedy, from the stump up with the most valuable assortment first, like a harvester without an optimiser; it does not search for the most valuable cutting pattern. Branch wood is not included.
 - For one stem measured by hand, see [Stem taper](#taper), which cuts it with this same table.
 
-See also: [The Metrics tab](#metrics-module) · [Thinning simulator](#thinning) · [Stem taper](#taper) · [One-click report](#report) · [Stem volume, biomass and carbon](#workflow-qsm-biomass)
+See also: [The Metrics tab](#metrics-module) · [Thinning simulator](#thinning) · [Stem taper](#taper) · [Report](#report) · [Stem volume, biomass and carbon](#workflow-qsm-biomass)
 
 <a id="thinning"></a>
 
@@ -2284,51 +2324,50 @@ See also: [The Metrics tab](#metrics-module) · [Thinning simulator](#thinning) 
 
 *Lays out strip roads and picks the trees to remove until the stand reaches your target basal area, with removed volume, an estimated revenue and a harvest list.*
 
-The **Thinning simulator** (harvennus) plans a thinning of the plot. You set the basal area to leave and the strip-road layout; the panel removes the trees standing in the roads, then picks more trees within the harvester's boom reach, in the order your strategy gives, until the target is met. Nothing in the cloud is changed: it is a plan to look at and export.
+The **Thinning simulator** (harvennus) plans a thinning of the plot. You set the basal area to leave and the strip-road layout; the panel removes the trees standing in the roads, then picks more trees within the harvester's boom reach, in the order you choose, until the target is met. Nothing in the cloud is changed: it is a plan to look at and export.
 
-It needs segmented trees with per-tree metrics (position and DBH; heights need classified ground). When the panel opens it uses metrics another panel has already measured, or measures the trees itself; if there are none, click **Compute per-tree metrics**. Optional: a QSM from the [Metrics module](#metrics-module) gives measured volumes and adds taper reversals to the stem-quality term, species set in [Tree review](#review) give species-specific volumes, and a plot drawn in [Plot boundary](#plotbound) gives an exact plot area and limits the plan to the trees inside it.
+It needs segmented trees with per-tree metrics (position and DBH; heights need classified ground). When the panel opens it uses metrics another panel has already measured, or measures the trees itself; if there are none, press **Measure the trees**. Optional: a QSM from the [Metrics module](#metrics-module) gives measured volumes and adds taper reversals to the stem-quality term, species set in [Tree review](#review) give species-specific volumes, and a plot drawn in [Plot boundary](#plotbound) gives an exact plot area and limits the plan to the trees inside it.
 
 #### Step by step
-1. Open **Thinning simulator (harvennus)** in the **ANALYSE** group.
-2. Set **Target BA (m²/ha)**, the basal area to leave standing.
-3. Check **Plot area (ha)**. With **auto** ticked it is the defined plot boundary, or else the rectangle around the trees; the note beside it says which. With the boundary, trees outside it are left out of the plan and trees on its edge count toward the basal area with the edge correction set in [Plot boundary](#plotbound). Untick **auto** to type your own area; every tree then counts whole.
-4. Choose a **Strategy**, set the **Price** and the **Species (default)**.
-5. Under **Strip roads (ajourat)**, set the heading, spacing, width and boom reach.
-6. Read the plan view and the figures. Click a tree on the plan, or in the **Removed** list, to isolate it in the view.
-7. Click **Export removed CSV** for the harvest list.
+1. Open **Thinning simulator** in the **ANALYSE** group.
+2. Under **1 · Target**, set the **Basal area to leave** (m²/ha) and choose **Which trees go first**.
+3. Check **More options**, whose line says what is set: the **Plot area** — with **Automatic** ticked it is the plot boundary's area, or else the rectangle around the trees, and the note under it says which; with the boundary, trees outside it are left out of the plan and trees on its edge count toward the basal area with the edge correction set in [Plot boundary](#plotbound); untick **Automatic** to type your own area, and every tree then counts whole — the **Species (default)**, and the **Price per m³** with its **Currency**.
+4. Under **2 · Strip roads**, set the **Heading** and the **Spacing**; **Width and reach** holds the road **Width** and the **Boom reach**.
+5. Read **3 · The plan**: the plan view and the figures. Click a tree on the plan, or in the **Removed** list, to isolate it in the view.
+6. Press **Export the harvest list (CSV)**.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
-| **Target BA (m²/ha)** | Basal area to leave, 6–32. | 18 |
-| **Plot area (ha)**, **auto** | The area every per-hectare figure divides by. | auto |
-| **Strategy** | Which trees go first; see below. | Low thinning |
-| **Price** | One mixed-grade price per m³ for the revenue estimate, with the currency (shared with Stem bucking and the report). | 35 |
-| **Species (default)** | Species for trees with none set in Tree review. Pine, spruce and birch get the Finnish national volume function (Laasasenaho 1982). | Scots pine |
-| **Heading (°)** | Direction of the roads, 0–180°, counter-clockwise from the X axis: 0 runs east–west, 90 north–south. | 0 |
-| **Spacing (m)** | Distance between road centrelines, 10–40. | 20 |
-| **Width (m)** | Road width, 2–6. Every tree within half of it from a centreline is removed. | 4 |
-| **Boom reach (m)** | How far from a centreline the harvester reaches, 4–12. Trees beyond it stay. | 10 |
+| **Basal area to leave** | Basal area to leave standing, 6–32 m²/ha. | 18 |
+| **Which trees go first** | The strategy; see below. | Low thinning |
+| **Plot area**, **Automatic** (More options) | The area every per-hectare figure divides by. | Automatic |
+| **Species (default)** (More options) | Species for trees with none set in Tree review. Pine, spruce and birch get the Finnish national volume function (Laasasenaho 1982). | Scots pine |
+| **Price per m³**, **Currency** (More options) | One mixed-grade price per m³ for the revenue estimate, with the currency (shared with Stem bucking and the report). | 35 |
+| **Heading** | Direction of the roads, 0–180°, counter-clockwise from the X axis: 0 runs east–west, 90 north–south. | 0° |
+| **Spacing** | Distance between road centrelines, 10–40 m. | 20 m |
+| **Width** (Width and reach) | Road width, 2–6 m. Every tree within half of it from a centreline is removed. | 4 m |
+| **Boom reach** (Width and reach) | How far from a centreline the harvester reaches, 4–12 m. Trees beyond it stay. | 10 m |
 
 ##### Strategies
 Every tree in reach gets a score, and the highest scores are removed first:
-- **Low thinning — small + suppressed out**: 70 % small diameter, 30 % stem quality.
-- **Quality — defective stems first (lean, taper)**: 80 % stem quality, 20 % small diameter.
-- **Mixed — quality + small (50/50)**: half each.
-- **High thinning — large overstorey out**: 70 % large diameter, 30 % stem quality.
+- **Low thinning** — small, suppressed out: 70 % small diameter, 30 % stem quality.
+- **Quality** — defective stems first (lean, taper): 80 % stem quality, 20 % small diameter.
+- **Mixed** — quality and small: half each.
+- **High thinning** — large overstorey out: 70 % large diameter, 30 % stem quality.
 
 "Stem quality" is the stem defects the program measures: a **lean** beyond 5° from vertical (from the per-tree metrics; a full defect from 10°), and, with a QSM, a **taper reversal** — the stem thickening upward, as at a fork, a burl or a heavy whorl. The worse of the two counts. How well the scans saw a stem is not a defect and is not scored. It is not a grading of the wood either: rot, sweep and branchiness are not measured. With neither a lean nor a QSM on any tree, its share goes to the diameter term, and the panel says so.
 
 #### What you get
-- **Plan view**: roads as yellow bands with dashed centrelines, and the trees coloured **in road** (red), **selected** (light red), **keep** (green) and **unreachable** (grey, beyond boom reach). Bigger dots are thicker trees.
-- **Basal area (m²/ha)** before, after and removed; **Trees** before, after and removed, split into in roads, selected and unreachable.
-- **Volume** removed in m³, with where it came from: measured by the QSM, the national volume function, or a form factor (basal area × height × 0.5).
+- **Plan view**: roads as yellow bands with dashed centrelines, and the trees coloured **in a road** (red), **selected** (light red), **kept** (green) and **out of reach** (grey, beyond boom reach); the key is under the map. Bigger dots are thicker trees.
+- **Basal area** (m²/ha) and **Trees**: before → after, and what is removed. The line under them splits the removed trees into those in the roads, the selected and those out of reach, and names the area the per-hectare figures divide by.
+- **Volume removed** in m³, with where it came from: measured by the QSM, the national volume function, or a form factor (basal area × height × 0.5).
 - **Revenue (est.)**: removed volume × price.
-- The **Removed** list, largest DBH first (up to 200 shown; the CSV has all).
+- The **Removed** list, thickest first (up to 200 shown; the CSV has all).
 - `thinning-removed.csv`: `tree_id`, `reason` (`road` or `selected`), `x, y, dbh_cm, height_m, ba_m2, volume_m3`, `volume_source` (`qsm`, `laasasenaho`, `formFactor` or `none`) and `confidence` (QSM coverage, 0–1).
 
 #### Tips and pitfalls
-- Trees without a DBH fit have no basal area: they are in none of the figures and not in the harvest list. A yellow note counts them; fix them with [QC flags](#qc) or **Refine DBH (RANSAC)**.
+- Trees without a DBH fit have no basal area: they are in none of the figures and not in the harvest list. A note counts them; fix them with [QC flags](#qc) or **Refine the diameters** in the Metrics tab.
 - *Target not reached* means every tree in reach is already selected: lower the road spacing, raise the boom reach or relax the target.
 - Without a plot boundary every tree in the cloud counts toward the basal area. If the cloud reaches beyond the plot, set the boundary in [Plot boundary](#plotbound), or crop the cloud ([Subset](#subset)).
 - The same inputs always give the same plan. For a value split by assortment, see [Stem bucking](#bucking).
@@ -2337,7 +2376,7 @@ See also: [Stem bucking](#bucking) · [Plot boundary](#plotbound) · [Tree revie
 
 <a id="report"></a>
 
-### One-click report
+### Report
 
 *Collects what has been measured for the dataset into one self-contained HTML report (tables, charts and methods) that opens in any browser and prints to PDF.*
 
@@ -2346,23 +2385,22 @@ The **Report** panel gathers what the other panels have computed for the open da
 Only per-tree metrics are required (segmented trees and classified ground); the panel measures the trees when it opens if no other panel has. Every other section appears only when its analysis has been run.
 
 #### Step by step
-1. Open **One-click report (HTML / PDF)** in the **ANALYSE** group. *Gathering analytics* shows while it loads.
-2. Fill in **Project name** (taken from the dataset name) and, if you like, a **Description** such as the location and date.
-3. Check **Plot area (ha)**. With **auto** ticked it is the defined plot boundary, or else the rectangle around the trees; the note says which. Untick **auto** to type your own. The line below it says which trees the per-hectare figures count.
-4. Choose the **Fallback species** and set the **Unit price** and currency.
-5. Look at **Report sections**: a filled dot means the section will be in the report, and the note says what is missing. Density metrics are the last run of the [Density metrics](#density) panel on this dataset; with none, click **Run density now (DTM required)**.
-6. Click **Download report** and choose where to save it; the file is named after the project, `<project name>-report.html`. **Open preview** shows the same report inside the program; **Close** or Esc closes it, and its **Download report** saves it.
-7. For a PDF, open the file in a web browser and print it to PDF.
+1. Open **Report** in the **ANALYSE** group. *Gathering the results* shows while it loads.
+2. Under **1 · Cover**, fill in **Project name** (taken from the dataset name) and, if you like, a **Description** such as the location and date.
+3. Look at **2 · What goes in**: a filled dot means the part will be in the report, and the note beside an empty one says what is missing. Density metrics are the last run of the [Density metrics](#density) panel on this dataset; with none, press **Compute the density metrics**.
+4. Check **More options**, under it, whose line says what is set: the **Plot area** — with **Automatic** ticked it is the plot boundary's area, or else the rectangle around the trees; untick it to type your own, and the note under it says which trees the per-hectare figures count — the **Fallback species**, and the **Price per m³** with its **Currency**.
+5. Press **Save the report…** and choose where to save it; the file is named after the project, `<project name>-report.html`. **Preview** shows the same report inside the program; **Close** or Esc closes it, and its **Save the report…** saves it.
+6. For a PDF, open the file in a web browser and print it to PDF.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
 | **Project name** | Title on the cover and in the file name. | dataset name |
 | **Description** | One or two short lines under the title. | empty |
-| **Plot area (ha)**, **auto** | The area every per-hectare figure divides by. | auto |
-| **Fallback species** | Wood density for trees with no species set in [Tree review](#review); the line below shows its basic density (kg/m³) and carbon fraction. **Custom density (set in Metrics)** uses your own figure. Shared with the Metrics module. | as in Metrics |
-| **Unit price** | One mixed-grade price per m³ for the revenue line; the currency is shared with Stem bucking and the Thinning simulator. | 35 |
-| **Run density now** | Computes density metrics with 2 m cells, 0.2 m minimum height and a 2 m canopy threshold. | — |
+| **Plot area**, **Automatic** (More options) | The area every per-hectare figure divides by. | Automatic |
+| **Fallback species** (More options) | Wood density for trees with no species set in [Tree review](#review); the line below shows its basic density (kg/m³) and carbon fraction. **Custom density (set in Metrics)** uses your own figure. Shared with the Metrics module. | as in Metrics |
+| **Price per m³** (More options) | One mixed-grade price per m³ for the revenue line; the **Currency** is shared with Stem bucking and the Thinning simulator. | 35 |
+| **Compute the density metrics** | Computes density metrics with 2 m cells, 0.2 m minimum height and a 2 m canopy threshold. **Cancel** stops it. | — |
 
 #### What the report contains
 - **Cover**: project name, date, the coordinate system (the one recorded for the dataset, else the project's, else *not set*) and description.
@@ -2371,7 +2409,7 @@ Only per-tree metrics are required (segmented trees and classified ground); the 
 - **Revenue estimate** (with a QSM): the unit price × stem volume per hectare. Branch wood is not priced.
 - **Field-data validation**: matched stems, DBH bias, RMSE and R² from [Field validation](#validation).
 - **Tree growth** and **M3C2 surface change**, from the [Tree growth](#growth) and [M3C2](#m3c2) panels.
-- **Point-cloud density metrics**, from the Density metrics panel or **Run density now**.
+- **Point-cloud density metrics**, from the Density metrics panel or **Compute the density metrics**.
 - **Distributions**: DBH and height histograms and a DBH × height scatter plot.
 - **Plot map** of the trees.
 - **Per-tree** table of 50 trees: by stem volume with a QSM (DBH, height, volume, 95 % interval, coverage), else by DBH (DBH, height, basal area, crown area).
@@ -2381,9 +2419,9 @@ Only per-tree metrics are required (segmented trees and classified ground); the 
 #### Tips and pitfalls
 - The report reads results; it does not compute them. Run the QSM and the other analyses first.
 - Field validation, Tree growth, M3C2 and Stem taper hand their results to the report only while the dataset stays open; opening another dataset withdraws them. Tree growth and Stem taper keep their results for the session and hand them over again when you open their panel on the dataset again; run the others again.
-- A density run in the [Density metrics](#density) panel is picked up while the dataset stays open; a later run there, or **Run density now** here, replaces it.
+- A density run in the [Density metrics](#density) panel is picked up while the dataset stays open; a later run there, or **Compute the density metrics** here, replaces it.
 - With the plot area from a boundary, the per-hectare figures (stems, basal area, stem volume, biomass, CO₂, revenue) count the trees inside it with the edge correction chosen in [Plot boundary](#plotbound) — the figures that panel shows. Without a boundary, or with an area you typed, every segmented tree is divided by the area, and the report says so: if the cloud reaches beyond the plot, set a boundary or crop the cloud first ([Subset](#subset)).
-- **↻** reloads the results, for example after a new QSM run.
+- **Read the results again**, under **2 · What goes in**, reloads the results, for example after a new QSM run.
 
 See also: [The Metrics tab](#metrics-module) · [Field validation](#validation) · [Density metrics](#density) · [Plot boundary](#plotbound) · [From trees to an inventory report](#workflow-inventory-report) · [Command line and automation](#command-line)
 
@@ -2397,9 +2435,9 @@ See also: [The Metrics tab](#metrics-module) · [Field validation](#validation) 
 
 Two scans of one plot (a terrestrial plot and an airborne flight over it, or two years of terrestrial scans) are often georeferenced with different instruments and can stand metres apart, tens of metres when a plot centre came from a handheld GNSS under the canopy. Every tool that pairs two clouds ([Tree Skeleton Transfer](#tst), [Tree growth](#growth), [M3C2](#m3c2), the [ALS ↔ TLS join](#crosssensor)) assumes they sit on each other, and none can tell a misregistration from real change. **Cloud registration** measures the horizontal offset and removes it.
 
-It matches the **reference** cloud's tree skeletons to the **target** cloud's stems and crown tops. The reference is taken to be right; the target is the one that moves. You need:
+It matches the **Reference** cloud's tree skeletons to the **Target** cloud's stems and crown tops. The reference is taken to be right; the target is the one that moves. You need:
 - two datasets of the same plot in one project;
-- skeletons of the reference, built in [Tree Skeleton Transfer](#tst), step 1 (which needs the reference's trees segmented);
+- skeletons of the reference, built in [Tree Skeleton Transfer](#tst), step 2 (which needs the reference's trees segmented);
 - a ground classification (class 2) on the target, whose trees are read as height above the ground ([Terrain](#ground)).
 
 Open it from the **COMPARE** group of the activity bar or **Tools ▶ Cloud Registration…**.
@@ -2410,27 +2448,27 @@ Open it from the **COMPARE** group of the activity bar or **Tools ▶ Cloud Regi
 - To move a cloud by a known offset, losslessly.
 
 #### Step by step
-1. **1. Reference and target**: choose the **Reference** (the cloud with skeletons; the list shows how many each dataset has) and the **Target** (the cloud that is off). When the reference has no skeletons, **Open TST** takes you to build them.
-2. **2. Measure**: set **Search radius (m)** and **allow a small rotation**, then press **Measure**. The run reads the skeletons and the target, votes for the shift and refines it tree by tree. **Cancel** stops it; the result is written only at the end. Nothing moves yet.
-3. Read the result. It is stored beside the target as `skeleton_alignment.json`.
-4. **3. Check**: with **through the alignment** ticked, open the target and press **Show skeletons on the target**: the skeletons should stand on its stems. **Compare side by side** shows both clouds under one camera. **Hide** takes the skeletons off.
-5. **4. Apply**: press the move button, which names the target and the shift. The target's georeference moves by the inverse of the measured offset. No point is rewritten, so it is lossless and immediate. The open cloud's edits are saved first, and it reopens in its new place.
-6. **Undo the move** shifts it back. **Forget** deletes the stored measurement; the target stays where it is.
-7. Already know the offset (from a GNSS log or a survey)? Type **By hand: east (m)** and **north (m)** and press **Move by hand**.
+1. **1 · The two clouds**: choose the **Reference** (the cloud with skeletons; the list shows how many each dataset has) and the **Target** (the cloud that is off). When the reference has no skeletons yet, the panel says so, and **Open Tree Skeleton Transfer** takes you to build them.
+2. **2 · Measure the offset**: set **Search radius** and **Allow a small rotation (up to ±3°)**, then press **Measure the offset**. The run reads the skeletons and the target, votes for the shift and refines it tree by tree; the button shows which, and its progress. **Cancel** stops it; the result is written only at the end. Nothing moves yet.
+3. Read the result under the button. It is stored beside the target as `skeleton_alignment.json`.
+4. **3 · Check it by eye**: with **Through the measured offset** ticked, open the target and press **Show skeletons**: the skeletons should stand on its stems. **Compare side by side** shows both clouds under one camera, and **Close the side-by-side view** returns. **Hide skeletons** takes them off.
+5. **4 · Move the target**: press the move button, which names the target and the shift. The target's georeference moves by the inverse of the measured offset. No point is rewritten, so it is lossless and immediate. The open cloud's edits are saved first, and it reopens in its new place.
+6. Under **More options**: **Undo the move** shifts it back; **Forget the measurement** deletes the stored measurement, and the target stays where it is. Already know the offset (from a GNSS log or a survey)? Type **East** and **North** and press **Move by hand**.
+7. When the two sit on each other, the panel links on to [Fine registration](#finereg) for the rotation and the last centimetres.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
-| **Search radius (m)** | How far the skeletons may have to move to reach the target's trees, 2–300 m. 30 m covers a plot centre from a handheld GNSS. | 30 |
-| **allow a small rotation** | Also look for a rotation of up to ±3°, in quarter-degree steps, and refine it. Off: translation only. | On |
-| **through the alignment** | Draw the skeletons where the measurement puts them. Off: where they were built, which shows the offset itself. | On |
+| **Search radius** | How far the skeletons may have to move to reach the target's trees, 2–300 m. 30 m covers a plot centre from a handheld GNSS. | 30 m |
+| **Allow a small rotation (up to ±3°)** | Also look for a rotation of up to ±3°, in quarter-degree steps, and refine it. Off: translation only. | On |
+| **Through the measured offset** | Draw the skeletons where the measurement puts them. Off: where they were built, which shows the offset itself. | On |
 
 #### What you get
-- **Target is off by**: east, north and the total, in metres.
+- **… is off by**: east, north and the total, in metres. **Measured** names the reference it was measured from and the target.
 - **Rotation** in degrees, and what it amounts to at the plot's edge in cm.
-- **Stems matched after the fit**, and the **RMSE of the matched stems** in cm.
+- **Stems matched** after the fit, and **Their RMSE** in cm.
 - **Confidence**: "unambiguous", "likely — check it in Compare first", or "a guess — check it before moving anything".
-- **Coarse vote → fine fit**: how far the refinement moved from the first vote.
+- **Vote → fit**: how far the refinement moved from the first vote.
 - After a move, the shift is recorded in the target's metadata, and the panel says how far it has moved in total since import.
 
 #### Tips and pitfalls
@@ -2447,7 +2485,7 @@ See also: [Fine registration](#finereg) · [Tree Skeleton Transfer](#tst) · [M3
 
 *Register two datasets of one plot in up to six degrees of freedom with robust ICP, see the error bar of every parameter, and write the moved cloud as a new dataset.*
 
-**Fine registration** puts one dataset onto another from their surfaces: a coarse-to-fine series of ICP fits with a robust weight, in up to six degrees of freedom (three shifts and three rotations). Unlike [Cloud registration](#register) it can rotate and tilt and needs no skeletons, and it reports the standard error of every parameter and whether the geometry fixed each direction at all. The **reference** is taken to be right; the **moving** dataset is written, moved, as a new dataset. The source is never touched.
+**Fine registration** puts one dataset onto another from their surfaces: a coarse-to-fine series of ICP fits with a robust weight, in up to six degrees of freedom (three shifts and three rotations). Unlike [Cloud registration](#register) it can rotate and tilt and needs no skeletons, and it reports the standard error of every parameter and whether the geometry fixed each direction at all. The **Reference** is taken to be right; the **Moving** dataset is written, moved, as a new dataset. The source is never touched.
 
 You need two datasets of one plot in the project, and a start close enough for the fit: either they already lie within about a metre of each other, or one of the starting points below finds it. Open it from the **COMPARE** group or **Tools ▶ Fine Registration…**.
 
@@ -2457,50 +2495,52 @@ You need two datasets of one plot in the project, and a start close enough for t
 - Two clouds with no shared georeference at all (start from stem maps or surface features).
 
 #### Step by step
-1. **1. Reference and moving**: **Moving** defaults to the open dataset. Choose the **Reference**.
-2. **2. Start**: choose where the fit begins (see the table below).
-3. **3. Measure**: leave **Objective** and **Freedom** at their defaults unless you have a reason, and press **Measure**. The open cloud's edits are saved first. **Cancel** stops; a stopped measurement changes nothing. Nothing moves.
-4. Read the result. When the **Constraint** line is not green, check that direction by eye before going on.
-5. **4. Apply**: type the **Name of the moved copy** (default: the moving dataset's name plus "registered") and press the **Write …** button. **Clear** drops the measurement.
+1. **1 · The two clouds**: choose the **Reference** and the **Moving** dataset. **Moving** defaults to the open dataset.
+2. **2 · Where the fit starts**: pick a start from the list (the table below). The line under the list says what it does and needs, and its own settings appear under it.
+3. **3 · Measure**: leave **Freedom**, **Finest cell**, **Reach** and **More options** at their defaults unless you have a reason, and press **Measure**. The open cloud's edits are saved first. **Cancel** stops; a stopped measurement changes nothing. Nothing moves.
+4. Read the result under the button. When the line under the headline is not green, check that direction by eye before going on.
+5. **4 · Write the moved copy**: type the **Name of the copy** (default: the moving dataset's name plus "registered") and press the **Write …** button. **Clear the measurement** drops it.
 
 ##### Starting points
 | Start | Use it when |
 |---|---|
 | **As they stand** (default) | The clouds already lie within reach of each other: two georeferenced epochs, or a plot after the Cloud registration shift. |
-| **Automatic coarse search by stems and crowns** | Off by up to tens of metres and a few degrees. **Search radius (m)** 30 (1–500) and **Yaw ± (°)** 5 (180 for an unknown heading). Both clouds need a ground classification. |
-| **The stored skeleton alignment** | Cloud registration has measured this pair: its stored result, inverted. |
-| **A manual offset** | You know it: **East**, **North**, **Up** in m and **Yaw** in degrees, counter-clockwise from above about the moving cloud's centre. |
-| **Global search by surface features** | Any heading and offset, no ground classification: surface-shape histograms paired across the two clouds. **Feature cell (m)** 0.3 (0.15 for thin stems). A start only. |
+| **Stored skeleton alignment** | Cloud registration has measured this pair: its stored result, inverted. |
+| **Stems and crowns** | Off by up to tens of metres and a few degrees. **Search radius** 30 m (1–500) and **Heading ±** 5° (180 for an unknown heading). Both clouds need a ground classification. |
 | **Stem maps** | Any heading and offset, no skeletons and no segmentation: the stems at breast height in both clouds, matched pair by pair by spacing and thickness. Uses the forest pass's stems where it has run, otherwise finds stems 0.8–2.2 m above the ground (needs a ground classification). Best for ground-based scans. |
+| **Surface features** | Any heading and offset, no ground classification: surface-shape histograms paired across the two clouds. **Feature cell** 0.3 m (0.15 for thin stems). A start only. |
+| **An offset you know** | You know it: **East**, **North**, **Up** in m and **Yaw** in degrees, counter-clockwise seen from above about the moving cloud's centre. |
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
-| **Objective** | **symmetric** (uses both clouds' normals and converges from further), **point-to-plane**, **plane-to-plane (GICP)** or **point-to-point** | symmetric |
-| **Freedom** | **6 — full**; **4 — levelled** (shifts and yaw: a levelled instrument stays level); **3 — translation** | 6 — full |
-| **Finest cell (cm)** | The finest thinning; the coarser levels are 2, 4 and 8 times it. 2 cm for the last refinement. | 5 |
-| **Reach (m)** | How far a pair of points may be apart at the coarsest level, halved per level. Make it larger than the start is off. | 1.0 |
-| **Kernel** (more settings) | The robust weight: Welsch, Cauchy, Tukey or none | Welsch |
-| **Levels**, **Iterations / level** | Pyramid levels (1–8) and the most iterations on each | 4, 50 |
-| **Normal k**, **Normal angle (°)** | Neighbours for the normals; pairs whose normals disagree by more are dropped | 16, 45 |
-| **Noise floor (mm)** | The robust scale never shrinks below this: the instruments' noise | 2 |
-| **Points / level** | At most this many points per cloud and level; more are thinned | 1000000 |
+| **Freedom** | **Full · 6** (three shifts and three rotations); **Levelled · 4** (shifts and the heading: a levelled instrument stays level); **Shifts · 3** (no rotation) | Full · 6 |
+| **Finest cell** | The finest thinning; the coarser levels are 2, 4 and 8 times it. 2 cm for the last refinement. | 5 cm |
+| **Reach** | How far a pair of points may be apart at the coarsest level, halved per level. Make it larger than the start is off. | 1.0 m |
+| **Objective** (More options) | **Symmetric** (uses both clouds' normals and converges from further), **Point–plane**, **Plane–plane** (GICP) or **Point–point** | Symmetric |
+| **Weight** (More options) | The robust weight: **Welsch**, **Cauchy**, **Tukey** or **None** | Welsch |
+| **Levels**, **Iterations per level** (More options) | Pyramid levels (1–8) and the most iterations on each | 4, 50 |
+| **Normal neighbours**, **Normal angle** (More options) | Neighbours for the normals; pairs whose normals disagree by more are dropped | 16, 45° |
+| **Noise floor** (More options) | The robust scale never shrinks below this: the instruments' noise | 2 mm |
+| **Points per level** (More options) | At most this many points per cloud and level; more are thinned | 1000000 |
+
+**Back to the defaults**, under **More options**, sets them all back. The line beside **More options** names those not at their defaults.
 
 #### What you get
-- **Move at the cloud's centre**, then **east**, **north**, **up** and **Roll · pitch · yaw**, each ± its standard error. **Error bars** says how they were found: a spatial block jackknife where there are enough blocks, otherwise from independent residuals; the larger is quoted.
+- A headline saying how far the moving cloud is off, and under it the constraint: green "every direction constrained"; yellow "weakly constrained along …"; red "unconstrained — … was chosen, not measured". A flat field without stems fixes height and tilt and nothing else.
+- **Fit** (converged or not, iterations, levels), then **East**, **North**, **Up**, **Roll**, **Pitch** and **Yaw**, each ± its standard error. **Error bars** says how they were found: a spatial block jackknife where there are enough blocks, otherwise from independent residuals; the larger is quoted.
 - **A moved point's uncertainty**: the combined error at the cloud's typical radius. The [M3C2](#m3c2) panel offers it as its registration error.
-- **Rotation at the plot's edge**, **Residual RMS · median · robust σ** and **Inliers · overlap**.
-- **Constraint**: green "every direction constrained"; yellow "weakly constrained along …"; red "unconstrained — … was chosen, not measured". A flat field without stems fixes height and tilt and nothing else.
-- For the searching starts: what the feature search, the stem maps (stems paired, the runner-up and a verdict) or the coarse search found.
-- A histogram of the final residuals with zero marked, and under **levels** the figures of each pyramid level.
-- After **Write**: a new dataset beside the source with every point moved onto a fresh grid a tenth of the source's own step. Deleted points are left out; tree ids, labels and every extra column are kept; the coordinate system, species and review are copied; the transform and the fit's figures are recorded under `registration` in its metadata. It appears in [Layers](#layers), and removing it undoes the move.
+- **Rotation at the edge**, **Residual RMS · median · σ** and **Inliers · overlap**.
+- For the searching starts: what the **Feature search**, the **Stem maps** (stems paired, the runner-up and a verdict) or the **Coarse search** found.
+- A histogram of the final residuals with zero marked, and under **Each level** the figures of each pyramid level.
+- After **Write**: a new dataset beside the source with every point moved onto a fresh grid a tenth of the source's own step. Deleted points are left out; tree ids, labels and every extra column are kept; the coordinate system, species and review are copied; the transform and the fit's figures are recorded under `registration` in its metadata. It appears in [Layers](#layers), and removing it undoes the move. The panel links on to M3C2.
 
 #### Tips and pitfalls
 - The moved copy is a rewrite: a moved point is off every grid, so each coordinate lands on a new one, a tenth of the source's step (0.1 mm for a millimetre cloud) — well inside what the source resolves.
 - "Nothing to move — under half a millimetre": the two already agree.
 - With **Stem maps**, a runner-up close to the number of stems paired (a planted grid, rows) means the positions alone did not decide; check the result by eye.
-- Clouds from above the canopy see few stems: start them with the automatic coarse search instead.
-- The measurement stays in the panel for the session, with the two clouds it was taken on and the copy's name, also when you close the panel while it runs: open it again on the same dataset and it is there, ready to write. Change either cloud and the write button asks you to measure that pair first. The registration error handed to M3C2 stays until you **Clear** it.
+- Clouds from above the canopy see few stems: start them with **Stems and crowns** instead.
+- The measurement stays in the panel for the session, with the two clouds it was taken on and the copy's name, also when you close the panel while it runs: open it again on the same dataset and it is there, ready to write. Change either cloud and the write button reads **Measure this pair first**. The registration error handed to M3C2 stays until you **Clear the measurement**.
 
 See also: [Cloud registration](#register) · [M3C2 change detection](#m3c2) · [Layers](#layers) · [Two scans of one plot](#workflow-two-epochs)
 
@@ -2510,47 +2550,47 @@ See also: [Cloud registration](#register) · [M3C2 change detection](#m3c2) · [
 
 *Measure signed surface change from an earlier epoch to the open cloud along local normals, with a 95 % level of detection that separates real change from noise.*
 
-**M3C2** (Lague, Brodu and Leroux 2013) measures how far the open cloud's surface lies from a reference epoch's, along the local surface normal, at a grid of core points. Each distance comes with a 95 % level of detection built from the roughness of both clouds and the registration error, so real change (growth, sway, a fallen tree) is told apart from noise. Positive values mean the open cloud lies above the reference, as growth does. It is a measurement only: nothing is written into the cloud.
+**M3C2** (Lague, Brodu and Leroux 2013) measures how far the open cloud's surface lies from an earlier scan's, along the local surface direction (the normal), at a grid of core points. Each distance comes with a 95 % level of detection built from the roughness of both clouds and the registration error, so real change (growth, sway, a fallen tree) is told apart from noise. Positive values mean the open cloud lies above the earlier one, as growth does. It is a measurement only: nothing is written into either cloud.
 
-You need two datasets of the same place in the project, already registered on each other with [Cloud registration](#register) or [Fine registration](#finereg); otherwise the whole plot reads as change. Open the later epoch, then open M3C2 from the **COMPARE** group or **Tools ▶ M3C2 Change Detection…**.
+You need two datasets of the same place in the project, already registered on each other with [Cloud registration](#register) or [Fine registration](#finereg); otherwise the whole plot reads as change. Open the later scan, then open M3C2 from the **COMPARE** group or **Tools ▶ M3C2 Change Detection…**.
 
 #### When to use it
 - Surface change between two scans: crown growth, lost branches, fallen or removed trees.
 - Checking that two registered epochs agree where nothing should have changed.
 
 #### Step by step
-1. Open the later epoch.
-2. Under **Reference epoch**, choose the earlier ("before") dataset. The panel shows the pair as reference → open cloud.
-3. Check the **Scales**. After a Fine registration measurement, **Use the registration's error** sets **Reg. error** from it.
-4. Press **Compute M3C2**. The button shows the stage: reading the reference, reading the active cloud, comparing. **Cancel** stops; the core points already compared are kept.
-5. Read the figures and the histogram. **Show 3D overlay** paints the change on the cloud.
-6. **Clear** drops the result, the change map and the Report entry.
+1. Open the later scan.
+2. **1 · The two clouds**: choose the **Earlier** scan. **Later** is the open dataset; open the other one to measure the other way round. The panel links to the two registration panels.
+3. **2 · Measure the change**: check **Core spacing** and **Registration error**. After a Fine registration measurement, **Use the registration's error** sets the registration error from it. The scales are under **More options**.
+4. Press **Measure the change**. The button shows the stage — reading the earlier scan, reading the open cloud, comparing — and its progress. **Cancel** stops; the core points already compared are kept.
+5. Read the figures and the histogram under the button. **Show the change map** paints the change on the cloud.
+6. **Clear the result** drops the result, the change map and the Report entry.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
-| **Decimation** | Both clouds are thinned to this voxel size first, 2–50 cm | 10 cm |
-| **Normal scale** | Diameter of the neighbourhood each normal is fitted to, 20–300 cm | 100 cm |
-| **Projection scale** | Diameter of the cylinder along the normal whose points are compared, 5–200 cm | 50 cm |
-| **Max depth** | How far along the normal, each way, the cylinder reaches, 50–1000 cm | 300 cm |
-| **Reg. error** | The registration error, added to every level of detection, 0–100 mm | 20 mm |
-| **Core spacing** | Spacing of the core points where change is evaluated, 10–200 cm. Finer is slower: 10 cm on a large plot takes hours. | 50 cm |
+| **Core spacing** | Spacing of the core points where change is measured, 10–200 cm. Finer is slower: 10 cm on a large plot takes hours. | 50 cm |
+| **Registration error** | How well the two sit on each other, added to every level of detection, 0–100 mm | 20 mm |
+| **Thinning** (More options) | Both clouds are thinned to this voxel size first, 2–50 cm | 10 cm |
+| **Normal scale** (More options) | Diameter of the neighbourhood each normal is fitted to, 20–300 cm | 100 cm |
+| **Projection scale** (More options) | Diameter of the cylinder along the normal whose points are compared, 5–200 cm | 50 cm |
+| **Max depth** (More options) | How far along the normal, each way, the cylinder reaches, 50–1000 cm | 300 cm |
 
 #### What you get
 - **Mean change**, **Median** and **Std dev** in cm (signed: red for growth or higher, blue for loss or lower).
 - **Significant**: the share of core points whose change is larger than their level of detection.
 - **Core points**: how many got a distance, of all; the rest are undefined (no overlap, one cloud had no points there).
 - A histogram of the distances, scaled to the 95th percentile of their size.
-- **Show 3D overlay** / **Hide 3D overlay**: the change map painted on the active cloud. Each run is a new layer in [Layers](#layers), named after the two epochs and the core spacing, where it can be saved with the dataset or removed.
+- **Show the change map** / **Hide the change map**: the change painted on the open cloud. Each run is a new layer in [Layers](#layers), named after the two scans and the core spacing, where it can be saved with the dataset or removed.
 - The headline figures go to the [Report](#report).
 
 #### Tips and pitfalls
-- A uniform offset over the whole plot is a registration error, not growth: register the epochs first.
+- A uniform offset over the whole plot is a registration error, not growth: register the scans first.
 - The projection scale must hold several points of each cloud; sparse airborne data needs a larger one.
 - Start with a coarse core spacing to see the pattern, then refine where it matters.
 - For change per tree (DBH, height, harvested and new trees), use [Tree growth](#growth).
 
-See also: [Fine registration](#finereg) · [Cloud registration](#register) · [Tree growth](#growth) · [One-click report](#report) · [Layers](#layers) · [Two scans of one plot](#workflow-two-epochs)
+See also: [Fine registration](#finereg) · [Cloud registration](#register) · [Tree growth](#growth) · [Report](#report) · [Layers](#layers) · [Two scans of one plot](#workflow-two-epochs)
 
 <a id="growth"></a>
 
@@ -2558,48 +2598,48 @@ See also: [Fine registration](#finereg) · [Cloud registration](#register) · [T
 
 *Compare two epochs tree by tree: pair the stems by position and report DBH, height and volume increment, harvested or fallen trees and ingrowth.*
 
-**Tree growth** measures every tree in two epochs, pairs the stems by position, and reports each tree's increment in DBH, height and volume, the trees that are gone (harvested or fallen) and the new ones (ingrowth). It is the per-tree companion of [M3C2](#m3c2), which measures change point by point. It never edits either cloud.
+**Tree growth** measures every tree in two scans, pairs the stems by position, and reports each tree's growth in DBH, height and volume, the trees that are gone (harvested or fallen) and the new ones (ingrowth). It is the per-tree companion of [M3C2](#m3c2), which measures change point by point. It never edits either cloud.
 
-Both epochs must be in the project, segmented into trees ([Auto-segment](#segment)), with the ground classified ([Terrain](#ground)), and registered on each other ([Cloud registration](#register)); otherwise the stems will not pair. Open the later epoch, then open the panel from the **COMPARE** group or **Tools ▶ Tree Growth…**.
+Both scans must be in the project, segmented into trees ([Auto-segment](#segment)), with the ground classified ([Terrain](#ground)), and registered on each other ([Cloud registration](#register)); otherwise the stems will not pair. Open the later scan, then open the panel from the **COMPARE** group or **Tools ▶ Tree Growth…**.
 
 #### When to use it
-- Remeasured plots: increments per tree and per year.
+- Remeasured plots: growth per tree and per year.
 - Finding harvested, fallen and new trees between two scans.
 - Colouring the trees in the view by how much they grew.
 
 #### Step by step
-1. Open the later epoch.
-2. Under **Reference epoch**, choose the earlier dataset.
-3. Set **Interval** to the years between the scans.
-4. Press **Compute growth**. The open cloud's edits are saved; then each epoch is measured in turn, with its progress. **Cancel** stops the measurement that is running.
-5. Read the summary and the map. Changing **Match radius** pairs the trees again at once, and **Form factor** recomputes the volumes, without measuring again.
-6. Press **Colour trees by Δ DBH** or **by Δ height** to colour the trees in the view by their growth.
-7. **Export CSV** saves `tree-growth.csv`. **Clear** drops the result and its Report entry.
+1. Open the later scan.
+2. **1 · The two clouds**: choose the **Earlier** scan. **Later** is the open dataset.
+3. **2 · Measure growth**: set **Years between** the scans.
+4. Press **Measure growth**. The open cloud's edits are saved; then each scan is measured in turn, the button showing which and its progress. **Cancel** stops the measurement that is running.
+5. Read the summary and the map under the button. Under **More options**, changing **Match radius** pairs the trees again at once, and **Form factor** recomputes the volumes, without measuring again.
+6. Press **Colour trees by Δ DBH** or **Colour trees by Δ height** to colour the trees in the view by their growth.
+7. **Export CSV…** saves `tree-growth.csv`. **Clear the result** drops the result and its Report entry.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
-| **Interval** | Years between the epochs, 0.5–30; turns increments into yearly rates | 5 yr |
-| **Match radius** | Largest distance between a tree's stem base in the two epochs for them to pair, 0.5–6 m | 1.5 m |
-| **Form factor** | f in volume = basal area × height × f, 0.30–0.70 | 0.50 |
+| **Years between** | Years between the scans, 0.5–30; turns each change into a yearly rate | 5 yr |
+| **Match radius** (More options) | Largest distance between a tree's stem base in the two scans for them to pair, 0.5–6 m | 1.5 m |
+| **Form factor** (More options) | f in volume = basal area × height × f, 0.30–0.70 | 0.50 |
 
 #### What you get
-- **Matched trees** (and how many have a DBH in both), **Mean ΔDBH** (cm, and cm per year), **Mean ΔHeight** (m, and m per year) and **Σ Volume incr.** (m³, and per year, over the pairs with a stem fit in both epochs).
-- **Harvested / fallen**: trees of the reference with no partner now, and their volume. **Ingrowth / new**: trees now with no partner before.
-- A plan map, north up: green dots grew, red shrank, sized by current DBH; ✕ marks a harvested tree at its old place and + a new one.
-- **Per-tree increment (by ΔDBH)**: the 60 largest increments, and the ids, positions, DBH and height of harvested and new trees.
+- **Matched trees** (and how many have a DBH in both), **Mean Δ DBH** (cm, and cm per year), **Mean Δ height** (m, and m per year) and **Volume growth** (m³, and per year, over the pairs with a stem fit in both scans).
+- **Harvested or fallen**: trees of the earlier scan with no partner now, and their volume. **New trees**: trees now with no partner before.
+- A plan map, north up: green dots grew, red shrank, sized by today's DBH; ✕ marks a harvested tree at its old place and + a new one.
+- **Each tree, largest DBH growth first**: the 60 largest, and the ids, positions, DBH and height of harvested and new trees.
 - The CSV: one row per tree with `status` (grown, harvested or ingrowth), both tree ids, x and y, DBH before and now and their difference in cm, heights and their difference in m, and form-factor volumes in m³.
 - **Colour trees by Δ DBH** sets [Display](#display) to colour by tree metric: red shrank, green grew; unmatched trees show as not measured.
 - The summary goes to the [Report](#report).
 
 #### Tips and pitfalls
 - Volume here is a form-factor estimate (basal area × height × f), not a QSM volume: consistent over a stand, coarser for a single tree.
-- A tree whose stem could not be fitted in one epoch has no DBH difference and no volume, and is left out of those means rather than counted as zero.
+- A tree whose stem could not be fitted in one scan has no DBH difference and no volume, and is left out of those means rather than counted as zero.
 - Trees pair by stem base, the one place a leaning or swaying stem does not move.
-- Almost nothing matched, with many trees both harvested and new: the epochs are not registered.
+- Almost nothing matched, with many trees both harvested and new: the scans are not registered.
 - The result and its settings stay in the panel for the session, also when you close the panel while it measures: open it again on the same dataset and it is there, and goes to the [Report](#report) from then on. It is not saved with the dataset: export the CSV to keep it.
 
-See also: [M3C2 change detection](#m3c2) · [Cloud registration](#register) · [Display](#display) · [One-click report](#report) · [Auto-segment](#segment) · [Two scans of one plot](#workflow-two-epochs)
+See also: [M3C2 change detection](#m3c2) · [Cloud registration](#register) · [Display](#display) · [Report](#report) · [Auto-segment](#segment) · [Two scans of one plot](#workflow-two-epochs)
 
 <a id="tst"></a>
 
@@ -2607,7 +2647,7 @@ See also: [M3C2 change detection](#m3c2) · [Cloud registration](#register) · [
 
 *Carry tree ids and stem and branch labels from a segmented baseline scan to another scan of the same plot, through the baseline's QSM tree skeletons.*
 
-**Tree Skeleton Transfer (TST)** labels a new scan of a plot from an earlier one. The trees of a segmented **baseline** are reconstructed with TreeQSM, each cylinder model is sampled into a skeleton of points, and every point of the **target** scan takes the tree id and class (stem or branch) of its nearest skeleton point. A plot segmented and corrected once can then label every later epoch without segmenting it again.
+**Tree Skeleton Transfer (TST)** labels a new scan of a plot from an earlier one. The trees of a segmented **Baseline** are reconstructed with TreeQSM, each cylinder model is sampled into a skeleton of points, and every point of the **Target** scan takes the tree id and class (stem or branch) of its nearest skeleton point. A plot segmented and corrected once can then label every later scan without segmenting it again.
 
 The method is Honkanen et al. (2026), "Transferring instance and semantic segmentation across terrestrial laser scanning time series", ISPRS Open Journal of Photogrammetry and Remote Sensing 21:100147, doi:10.1016/j.ophoto.2026.100147. The panel's defaults are the published method's own.
 
@@ -2620,42 +2660,46 @@ You need:
 Open it from the **COMPARE** group or **Tools ▶ Tree Skeleton Transfer…**.
 
 #### Step by step
-1. **1. Build skeletons**: choose the **Baseline dataset**. It does not have to be the open one; on a large plot, open a small dataset to leave memory for the build. Press **Build skeletons for …**. This is the slow step: seconds to minutes per tree. **Cancel** keeps every finished tree, and building again with the same settings resumes. The skeletons are saved as `skeletons.bin` beside the baseline and reused by every later transfer.
-2. **2. View skeletons in viewport**: choose a dataset and a colour (**tree id**, **class** or **radius**) and press **Load + show**. **Hide · show cloud** brings the cloud back; **Clear cache** deletes that dataset's `skeletons.bin`. Export the skeleton as **TXT**, **CSV**, **PLY**, **LAS** or **LAZ**, all trees or one, optionally **one file per tree**.
-3. **3. Transfer labels to target**: choose the **Target dataset**. If the panel warns that the two clouds are not in the same height (one in elevation, one normalised), set **baseline height** or **target height** to "height above its ground surface" for the side in elevation. Check **Max NN distance** and **Ground threshold**, press **Transfer … → …** and confirm. When [Cloud registration](#register) has a measurement stored beside the target, taken from this baseline, **take the skeletons through the stored registration** (on) moves the skeletons onto the target's trees before matching: the whole offset before the target is moved, the rotation a move cannot carry after it.
-4. **4. Compare**: press **Open compare** to see the baseline and the target side by side under one camera, through the stored registration as the transfer was. Colour both by **tree id**, **class**, **classification**, **height**, **intensity** or a column; tick **hide unlabelled (tree id 0)**, **align heights** or **skeleton over the target**. Save camera views and **Export figures…** for a publication. **Close compare** returns to the open cloud.
+1. **1 · The two clouds**: choose the **Baseline** (the list says which datasets have skeletons) and the **Target**. The baseline does not have to be the open dataset; on a large plot, open a small one to leave memory for the build. The target is never the baseline, and a target that is not open picks up its labels the next time you open it.
+2. **2 · Build the skeletons**: check **Skeleton spacing** and **Cover size (PatchDiam1)** — the rest is under **More options** — and press **Build skeletons for …**. This is the slow step: seconds to minutes per tree. **Cancel** keeps every finished tree, and building again with the same settings resumes. The skeletons are saved as `skeletons.bin` beside the baseline, reused by every later transfer, and shown in the view when the build ends. Once the baseline has its skeletons, the transfer's button is the main one.
+3. **3 · Look at the skeletons** (optional): choose whose skeletons under **Of**, a **Colour** (**Tree id**, **Stem / branch** or **Radius**) and press **Show skeletons**. **Show the skeletons alone (hide the point cloud)** hides the cloud while they show; **Hide · show the cloud** brings it back. Under **Export or delete**, export them as **TXT**, **CSV**, **PLY**, **LAS** or **LAZ**, all trees or one under **Trees**, optionally **One file per tree, into a folder**; **Delete the skeletons of …** removes that dataset's `skeletons.bin`.
+4. **4 · Transfer the labels**: check **Max distance**. When [Cloud registration](#register) has a measurement stored beside the target, taken from this baseline, **Take the skeletons through the stored registration** (on) moves the skeletons onto the target's trees before matching: the whole offset before the target is moved, the rotation a move cannot carry after it. When the panel warns that the two clouds are not in the same height (one in elevation, one normalised), **More options** opens on the heights: set **Baseline** or **Target** to **Above its ground** for the side in elevation. Press **Transfer the labels to …** and confirm.
+5. **5 · Compare side by side**: press **Open the side-by-side view** to see the baseline and the target under one camera, through the stored registration as the transfer was. Choose a **Colour** for both: **Tree id**, **Stem and branch**, **Classification**, **Height**, **Intensity** or a column both carry; tick **Hide unlabelled (tree id 0)**, **Align heights** or **Skeletons over the target**. Under **Saved views**, **Save view** keeps the camera and **Load** brings it back; under **Export figures**, **Export figures…** writes them for a publication. **Close it · back to the open cloud** returns.
 
 #### Settings
-##### Build (step 1)
+##### Build (step 2)
 | Setting | What it does | Default |
 |---|---|---|
 | **Skeleton spacing** | Distance between skeleton points along each cylinder, 5–100 mm | 20 mm |
-| **PatchDiam1 (cover size)** | TreeQSM cover-patch size, 2–20 cm | 8 cm |
-| **Min tree points** | Trees with fewer points are skipped, 0–2000 | 0 (every tree) |
-| **Ground threshold** | Baseline points this close to the ground are left out before reconstructing; above 0 it needs the baseline's ground classified | 0 cm |
-| **QSM models per tree** | Reconstructions per tree, 1–8; more takes that many times longer | 1 |
-| **leave out gap-spanning cylinders** | Skip cylinders that bridge a gap rather than fit points, so a stray cluster does not become a long fake branch | On |
-| **leave out far fragments before reconstructing** | Points of a tree id standing 12 m or more from the rest of the tree are left out | On |
-| **Max tree points** | Trees above this many thousand points are thinned first; 0 sets the cap from the memory available | 0 |
+| **Cover size (PatchDiam1)** | TreeQSM cover-patch size, 2–20 cm | 8 cm |
+| **Min tree points** (More options) | Trees with fewer points are skipped, 0–2000 | 0 (every tree) |
+| **Ground threshold** (More options) | Baseline points this close to the ground are left out before reconstructing; above 0 it needs the baseline's ground classified | 0 cm |
+| **QSM models per tree** (More options) | Reconstructions per tree, 1–8; more takes that many times longer | 1 |
+| **Max tree points** (More options) | Trees above this many thousand points are thinned first; 0 sets the cap from the memory available | 0 |
+| **Leave out gap-spanning cylinders** (More options) | Skip cylinders that bridge a gap rather than fit points, so a stray cluster does not become a long fake branch | On |
+| **Leave out far fragments before reconstructing** (More options) | Points of a tree id standing 12 m or more from the rest of the tree are left out | On |
 
-##### Transfer (step 3)
+##### Transfer (step 4)
 | Setting | What it does | Default |
 |---|---|---|
-| **Max NN distance** | A target point this close to a skeleton point takes its tree and its class (stem or branch), 5–100 cm | 30 cm |
-| **Ground threshold** | Target points lower than this above their ground are left unlabelled, 0–100 cm | 20 cm |
-| **label points beyond the threshold** | On: a farther point still takes the nearest tree, with no class, so a leaf-on crown belongs to its tree. Off: it gets no tree. | On |
-| **take the skeletons through the stored registration** | Shown when Cloud registration stored a measurement beside the target from this baseline: the skeletons are moved by it (its shift and rotation) before matching, and the Compare draws through it too. Off: matched where they were built. | On |
+| **Max distance** | A target point this close to a skeleton point (its nearest neighbour) takes its tree and its class (stem or branch), 5–100 cm | 30 cm |
+| **Take the skeletons through the stored registration** | Shown when Cloud registration stored a measurement beside the target from this baseline: the skeletons are moved by it (its shift and rotation) before matching, and the Compare draws through it too. Off: matched where they were built. | On |
+| **Ground threshold** (More options) | Target points lower than this above their ground are left unlabelled, 0–100 cm | 20 cm |
+| **Label points beyond the distance too** (More options) | On: a farther point still takes the nearest tree, with no class, so a leaf-on crown belongs to its tree. Off: it gets no tree. | On |
+| **Baseline**, **Target** heights (More options) | Which z each side is matched in: **As stored**, or **Above its ground** (needs that cloud's ground classified) | Guessed from each cloud's heights |
+
+The line beside each **More options** names the settings not at the reference's values.
 
 #### What you get
 - `skeletons.bin` beside the baseline; when a build finishes, also `qsm_cylinders.csv` (every TreeQSM cylinder of every tree, in world coordinates) for other software. A build's progress is logged in `skeletons.log`.
-- After a transfer: **✓ Transferred** with the share of target points labelled; the baseline trees and skeleton points used; counts of **stem**, **branch** and **not wood** points (beyond the distance); and the points **outside the skeleton's outline**, left unlabelled.
+- After a transfer: **Transferred to … of the target**, the share of target points labelled; the baseline trees and skeleton points used; counts of **stem**, **branch** and **not wood** points (beyond the distance); and the points **outside the skeleton's outline**, left unlabelled. The panel links on to [Tree review](#review).
 - The target's tree ids and semantic classes (1 stem, 2 branch, 0 none) replaced on disk. An open target is coloured by tree id.
 - Saved views in `compare_views.json` beside the target. Figures as `compare_<time>_source.png` and `_target.png`, optionally `_side-by-side.png`, with a `.json` of the camera, colour mode, datasets and point counts; 2400 × 1800 px per pane by default.
 
 #### Tips and pitfalls
-- A transfer replaces every tree id and semantic class in the target, is saved at once and cannot be undone with <kbd>Ctrl+Z</kbd>. Keep a copy of a target whose labels you need.
-- Step 3 reuses the cached skeletons as they are: changing step 1's settings does nothing until you build again or clear the cache. Without a cache, the transfer builds one first and takes as long as step 1.
-- A partial cache from a stopped build labels only its trees; build again to complete it.
+- A transfer replaces every tree id and semantic class in the target, is saved at once and cannot be undone with <kbd>Ctrl+Z</kbd>; the panel says so above the button. Keep a copy of a target whose labels you need.
+- Step 4 reuses the skeletons as they are: changing step 2's settings does nothing until you build again or delete them. Without skeletons, the transfer builds them first and takes as long as step 2.
+- Partial skeletons from a stopped build label only their trees; build again to complete them.
 - 0 % transferred usually means the two clouds are in different height frames, or not registered.
 - Every segmentation error in the baseline is copied to the target: fix the baseline first.
 - The baseline is never a target: it already carries the labels.
@@ -2678,30 +2722,30 @@ Both datasets must be in the project, segmented into trees, with the ground clas
 - Estimating the volume of trees the ground scan missed.
 
 #### Step by step
-1. Choose **ALS (airborne)** and **TLS / MLS (ground)**. They must be different datasets.
-2. Set **Search radius (m)** and **Matching**.
-3. Press **Measure and join**. The open cloud's edits are saved; then each dataset's trees are measured in turn, and the stem volumes read. **Cancel** stops the measurement that is running.
-4. Changing the radius or the matching pairs the trees again at once. **Re-measure both** reads the clouds again; **Clear** drops the join (nothing was written).
-5. **Export CSV** saves `als_tls_joined.csv`.
+1. **1 · The two clouds**: choose the **Airborne** scan (ALS or ULS) and the **Ground** scan (TLS or MLS). They must be different datasets.
+2. **2 · Join the trees**: set **Search radius** and **Matching** (**Best overall** or **Nearest first**).
+3. Press **Measure and join**. The open cloud's edits are saved; then each dataset's trees are measured in turn, and the stem volumes read, the button showing which and its progress. **Cancel** stops the measurement that is running.
+4. Changing the radius or the matching pairs the trees again at once. **Measure both again** reads the clouds again; **Clear the result** drops the join (nothing was written).
+5. **Export CSV…** saves `als_tls_joined.csv`.
 
 #### Settings
 | Setting | What it does | Default |
 |---|---|---|
-| **Search radius (m)** | Largest distance between an airborne tree position (from the crown) and a ground-based one (from the stem), 0.5–6 m. Leaning or lopsided crowns put them metres apart. | 2.5 |
-| **Matching** | **Optimal (Hungarian)** pairs the trees to make the best matches overall. **Greedy nearest** is what most papers report, for a like-for-like number; it finds fewer pairs. | Optimal |
+| **Search radius** | Largest distance between an airborne tree position (from the crown) and a ground-based one (from the stem), 0.5–6 m. Leaning or lopsided crowns put them metres apart. | 2.5 m |
+| **Matching** | **Best overall** (optimal assignment, the Hungarian method) pairs the trees to make the best matches overall. **Nearest first** (greedy) is what most papers report, for a like-for-like number; it finds fewer pairs. | Best overall |
 
 #### What you get
 - A tally bar: trees seen by **both sensors**, **TLS only — missed by ALS**, and **ALS only**.
 - **Recall** (the share of ground-measured stems the airborne data found), **Precision** (the share of airborne detections that are real stems) and **F1**.
-- **Detection rate by diameter class**: recall in classes 5–15, 15–25, 25–35, 35–45 and 45+ cm of the ground-measured DBH, with the number of stems in each. A class with no stems is drawn as a line, not a zero.
-- **Volume for the trees TLS missed**: a log-log model of stem volume on airborne height and crown area, fitted on the matched trees, with its cross-validated error. Tick **Add … predicted trees to the plot total** to add predictions for the airborne-only trees; the table shows them in brackets.
-- The table and the CSV: `detection`, `separation_m`, the TLS tree id, DBH (m), height and stem volume (m³), and the ALS tree id, height, crown area, crown diameter and DBH estimate. A missing value is an empty cell, never 0.
+- **Found, by diameter class**: recall in classes 5–15, 15–25, 25–35, 35–45 and 45+ cm of the ground-measured DBH, with the number of stems in each. A class with no stems is drawn as a line, not a zero.
+- **Volume for the trees the ground scan missed**: a log-log model of stem volume on airborne height and crown area, fitted on the matched trees, with its cross-validated error. Tick **Add … predicted trees to the plot total** to add predictions for the airborne-only trees; the table shows them in brackets.
+- **The table** and the CSV: `detection`, `separation_m`, the TLS tree id, DBH (m), height and stem volume (m³), and the ALS tree id, height, crown area, crown diameter and DBH estimate. A missing value is an empty cell, never 0.
 
 #### Tips and pitfalls
 - One overall detection rate averages a sensor that sees nearly every large stem with one that sees few small ones: read the bars by class.
 - Predictions outside the range the model was fitted on are flagged. The trees the ground scan missed are the small and hidden ones, so treat their volume as an estimate.
 - "No stem volumes": run the stem QSM on the ground-based dataset first.
-- Choosing the same dataset on both sides makes every tree match itself.
+- Choosing the same dataset on both sides makes every tree match itself; the panel warns.
 - The join and its settings stay in the panel for the session, also when you close the panel while it measures: open it again on the same dataset and it is there, as long as the same two datasets are picked. It is not saved with the dataset: export the CSV to keep it.
 
 See also: [Cloud registration](#register) · [Stem volume, biomass and carbon](#workflow-qsm-biomass) · [The Metrics tab](#metrics-module) · [Auto-segment](#segment) · [Field validation](#validation)
@@ -2716,6 +2760,8 @@ See also: [Cloud registration](#register) · [Stem volume, biomass and carbon](#
 
 The **Data** tab is for scanner data that is not yet one registered cloud. A LAS, LAZ, PLY, E57 or text cloud you can use as it is does not need it: open it with **Open data…** and it goes straight to the editor (see [Opening data](#opening-data)). Use this tab to choose scans from a multi-scan file, crop them to the plot, merge them into one LAS or LAZ, or align scan positions to each other first.
 
+The page has a card for each kind of file — **E57 files**, **PTX / PTS files** and **ASCII point clouds** — and **Co-registration** at the bottom. Start with the Import button on the card of your file's format. What an action came to is shown under the button that did it.
+
 #### The header
 
 - **Open data…** and **Folder…** — the same door as everywhere else. A PTX file opened anywhere in the program comes to this tab.
@@ -2724,36 +2770,36 @@ The **Data** tab is for scanner data that is not yet one registered cloud. A LAS
 #### E57 files
 
 1. Press **+ Import E57 file**, pick the file with **Browse…**, give it an optional **Display name**, and press **Import**. The file is read for its scan positions and stays where it is; the list remembers it with the project.
-2. Select the file on the left. On the right: its path, its number of scan positions, and its coordinate metadata if it carries any.
-3. Under **Scan positions**, tick the scans to use (all are ticked at first; **Select all** / **Select none**). Each row gives the scan's name, its points in millions and tags: **I** intensity, **RGB** colour, **sph** spherical coordinates only. The total is shown below the list.
-4. Optionally fill **Crop bbox**: X, Y and Z minimum and maximum, in the file's shared world frame after each scan's pose. Leave a field empty to keep that axis whole.
-5. Press **Export region to LAS / LAZ** and choose where to save; the name offered is `<name>_crop.laz`. Each selected scan is read, its pose applied, cropped and merged into the one file.
+2. Pick the file on the left; the first is picked for you. On the right: its name and path, its number of scan positions, and its coordinate system if it records one.
+3. Under **1 · Scan positions to use**, tick the scans to use (all are ticked at first; **Select all** / **Select none**). Each row gives the scan's name, its points in millions and tags: **I** intensity, **RGB** colour, **sph** spherical coordinates only. The title line says how many are ticked and how many points they hold.
+4. Under **2 · Merge into one file**, open **Crop to a box** if you want only part of the scans, and fill the X, Y and Z minimum and maximum, in the file's shared world frame after each scan's pose. Leave a field empty to keep that axis whole; the line beside **Crop to a box** says what is set.
+5. Press **Merge into one LAS / LAZ…** and choose where to save; the name offered is `<name>_crop.laz`. Each ticked scan is read, its pose applied, cropped and merged into the one file.
 6. Open that file with **Open data…** to bring it into the editor.
 
 **Remove** forgets the file in this list; the .e57 itself stays on disk.
 
 #### PTX / PTS files
 
-The same steps with **+ Import PTX / PTS**: the file's **Scan sections** are listed, ticked, optionally cropped and merged with **Export region to LAS / LAZ**. A PTX keeps each scan's pose, so its scans can be co-registered below before you export.
+The same steps with **+ Import PTX / PTS**: tick the file's scan sections under **1 · Scan sections to use**, optionally **Crop to a box**, and press **Merge into one LAS / LAZ…**. A PTX keeps each scan's pose, so its scans can be co-registered below before you merge them.
 
 #### ASCII point clouds
 
-For a text file (.xyz, .csv, .txt, .asc) to turn into LAS or LAZ. **+ Import ASCII file** works out the delimiter, whether the first line is a header, the columns and a rough point count. Under **Column mapping**, pick the **X**, **Y** and **Z** columns (required) and, where the file has them, **Intensity**, **Red**, **Green**, **Blue**, **Classification** and **Time (GPS time)**; *— skip —* leaves one out. The mapping is saved as you change it. **Preview** shows the first lines, **Crop bbox** limits the area, and **Convert to LAS / LAZ** writes the file.
+For a text file (.xyz, .csv, .txt, .asc) to turn into LAS or LAZ. **+ Import ASCII file** works out the delimiter, whether the first line is a header, the columns and a rough point count. Under **1 · Which column is which**, pick the **X**, **Y** and **Z** columns (required) and, where the file has them, **Intensity**, **Red**, **Green**, **Blue**, **Classification** and **Time (GPS time)**; *— skip —* leaves one out. The choice is kept as you change it. **Preview** shows the first lines. Under **2 · Convert**, **Crop to a box** limits the area, and **Convert to LAS / LAZ…** writes the file.
 
 > Opening a text file directly with **Open data…** keeps every one of its columns; converting it here keeps only the fields above.
 
 #### Co-registration
 
-When the scans of a project do not sit on each other, align their **scan positions** here before you export them. It works on the scans of the E57 and PTX files listed above; **Refresh** reads them again.
+When the scans of a project do not sit on each other, align their **scan positions** here before you merge them. It works on the scans of the E57 and PTX files listed above; **Refresh** reads them again.
 
-1. Pick the **Source (move this)** scan and the **Target (anchor)** scan.
-2. Fill at least three **Tie points**: in each row the same physical point, its **Source world XYZ** and its **Target world XYZ**. **+ Add row** adds a row; **Load CSV** and **Save CSV** read and write them. Or press **🎯 Auto-match spheres** to detect sphere targets (7.5 or 14.5 cm radius) in both scans and fill the rows from the matched centres.
-3. Press **Solve**. The new pose (a 4 × 4 matrix), each tie's **Residual** and the **RMSE** appear — green under 5 cm, red over 20 cm. Remove a tie with a large residual and solve again.
-4. Press **Apply pose to source** to keep the pose.
-5. Optionally refine it with **ICP fine-refinement**, which reads the scans' real points: **Method** **Point-to-point** (the default) or **Point-to-plane** (converges faster on stems, walls and ground), **Max iters** 30, **Max corr. dist (m)** 0.5. **Run ICP**, check the RMSE, then **Apply ICP pose to source**.
-6. **3 · Multi-Station Adjustment** adjusts every scan at once from the sphere targets and flat patches they share. **Preserve roll + pitch** (on) trusts the scanner's levelling and solves only heading and position. **Run MSA over n scans** reports whether it converged, the RMSE before → after in millimetres, and for each scan its spheres, its shift (**Δ trans**, mm) and its turn (**Δ rot**, mrad); **Apply to n scans** keeps the result.
+1. Under **1 · Two scans**, pick the **Scan to move (source)** and the **Reference scan (target)**.
+2. Under **2 · Tie points**, fill at least three rows: in each row the same physical point, its **Source world XYZ** and its **Target world XYZ**. **+ Add row** adds a row; **Load CSV…** and **Save CSV…** read and write them. Or press **Find sphere targets** to detect sphere targets (7.5 or 14.5 cm radius) in both scans and fill the rows from the matched centres.
+3. Press **Solve the alignment**. The RMSE appears under the button and each tie's **Residual** in the table — green under 5 cm, red over 20 cm; **The new pose** unfolds the 4 × 4 matrix. Remove a tie with a large residual and solve again.
+4. Press **Apply the new pose** to keep it. A fit worse than 20 cm asks you to confirm first: applying cannot be undone except by importing the file again.
+5. Optionally, **3 · Refine with ICP** fits the scans' real points to each other: **Point-to-point** (the default) or **Point-to-plane** (converges faster on stems, walls and ground); **More options** holds **Max iters** (30) and **Max corr. dist (m)** (0.5). Press **Refine the pose**, check the RMSE, then **Apply the refined pose**.
+6. Optionally, **4 · Adjust every scan at once** adjusts every scan together from the sphere targets and flat patches they share (multi-station adjustment, MSA). **Preserve roll + pitch** (on) trusts the scanner's levelling and solves only heading and position. **Adjust n scans** reports whether it converged, the RMSE before → after in millimetres, and for each scan its spheres, its shift (**Δ trans**, mm) and its turn (**Δ rot**, mrad); **Apply to n scans** keeps the result.
 
-The poses are written to the project's records of those files, under `preprocessing/` in the project folder; the scanner files themselves are never changed. Export the scans again (step 5 under E57) to get the registered cloud. **Parameters**, folded at the bottom, holds every threshold of the sphere and plane detection, the matching, the adjustment and ICP, with **Reset** back to the defaults.
+The poses are written to the project's records of those files, under `preprocessing/` in the project folder; the scanner files themselves are never changed. Merge the scans again (step 5 under E57) to get the registered cloud. **More options — target detection, matching and adjustment**, folded at the bottom, holds every threshold of the sphere and plane detection, the matching, the adjustment and ICP, with **Reset to the defaults**.
 
 > To put two whole datasets already in the editor on each other — two epochs, two sensors — use [Cloud registration](#register) and [Fine registration](#finereg) instead.
 
@@ -2776,9 +2822,10 @@ The **Inventory** tab sums one dataset's trees into the figures a forester repor
 
 #### Step by step
 
-1. Open the **Inventory** tab and choose the **Dataset**; the list gives each one's point count. Below it: the scanner type, the number of tiles and, after a run, the stand area and where it came from (*plot boundary* or *bbox estimate*).
-2. Press **Analyze inventory**. Every tree is measured afresh in one pass over the whole cloud, so allow a minute or more on a large plot.
-3. Read the cards and the charts.
+1. Open the **Inventory** tab and choose the **Dataset** on the left; the list gives each one's point count, and the line below it the scanner type and the number of tiles.
+2. Press **Analyse the stand**. Every tree is measured afresh in one pass over the whole cloud, so allow a minute or more on a large plot; progress fills the button, and **Cancel** beside it stops the pass. Under the button: how many trees were found and how many have a diameter.
+3. **Stand area**, below, gives the area in hectares and where it came from — the plot boundary, or the bounding box as a rough estimate — and how trees on the edge are counted.
+4. Read the cards and the charts on the right.
 
 #### What you get
 
@@ -2795,18 +2842,18 @@ Below the cards:
 
 - **DBH distribution** and **Height distribution** — histograms of the trees.
 - **DBH × height** — the plot's height–diameter relation. A point far from the others is often a segmentation error worth a look in **Tree review**.
-- **Tree map** — every tree at the base of its stem, the dot sized by its DBH and coloured by it, or, with **color** set to *species*, by the species assigned in [Tree review](#review) (grey for none).
+- **Tree map** — every tree at the base of its stem, the dot sized by its DBH and coloured by it, or, with **Colour by** set to **Species**, by the species assigned in [Tree review](#review) (grey for none).
 
-Each diameter is the best the dataset has: the forest pass's stem circle where that is newer than the tree labels, the RANSAC stem fit where it was run in the Metrics tab, and otherwise the circle fitted over 1.2–1.4 m above the ground. A tree without a diameter (its stem too thin, hidden or crowded to fit) counts in **Trees** and **Stems/ha** but not in the diameter figures.
+Each diameter is the best the dataset has: the forest pass's stem circle where that is newer than the tree labels, the refined stem fit where **Refine the diameters** was run in the Metrics tab, and otherwise the circle fitted over 1.2–1.4 m above the ground. A tree without a diameter (its stem too thin, hidden or crowded to fit) counts in **Trees** and **Stems/ha** but not in the diameter figures.
 
 #### Tips and pitfalls
 
-- The figures change only when you press **Analyze inventory** again — after editing trees, save and analyse again.
-- *No DBH fits* in the DBH chart: check that the ground is classified, and try **Refine DBH (RANSAC)** in the Metrics tab.
+- The figures change only when you press **Analyse the stand** again — after editing trees, save and analyse again.
+- *No tree has a diameter* in the DBH chart: check that the ground is classified, and try **Refine the diameters** in the Metrics tab.
 - Stems/ha far too low on a round plot: the bounding rectangle was used. Draw the plot boundary.
 - To turn these figures into a document, use [Report](#report); to compare them with field measurements, [Field validation](#validation); for density measures of the cloud itself, [Density metrics](#density). The whole route is in [Inventory to report](#workflow-inventory-report).
 
-See also: [The Metrics tab](#metrics-module) · [One-click report](#report) · [Plot boundary](#plotbound) · [Density metrics](#density) · [From trees to an inventory report](#workflow-inventory-report) · [Field validation](#validation)
+See also: [The Metrics tab](#metrics-module) · [Report](#report) · [Plot boundary](#plotbound) · [Density metrics](#density) · [From trees to an inventory report](#workflow-inventory-report) · [Field validation](#validation)
 
 <a id="metrics-module"></a>
 
@@ -2814,31 +2861,35 @@ See also: [The Metrics tab](#metrics-module) · [One-click report](#report) · [
 
 *Every tree of a dataset measured — height, DBH, basal area, crown — with refined stem fits, stem and branch volume (QSM), biomass and carbon, and the per-tree CSV.*
 
-The **Metrics** tab measures every segmented tree of a dataset in one pass and puts the results in a table: height, DBH, basal area and crown, and — when you ask for them — a refined stem fit, a stem model (QSM) with stem and branch volume, and biomass, carbon and CO₂e with their uncertainty. **Export CSV** writes the whole table.
+The **Metrics** tab measures every segmented tree of a dataset in one pass and puts the results in a table: height, DBH, basal area and crown, and — when you ask for them — a refined stem fit, a stem model (QSM) with stem and branch volume, and biomass, carbon and CO₂e with their uncertainty. **Export CSV…** writes the whole table.
+
+The left side holds the steps, numbered in the order they are done; each has its main button, its less used settings under **More options** (the line beside it names the ones not at their defaults), and what it came to under its button. The right side holds the summary cards and the table.
 
 #### What it needs
 
 - **The ground classified** — every height is measured from a ground model built from class 2. See [Terrain](#ground).
 - **The trees segmented** — tree ids above 0. See [Auto-segment](#segment) and [Tree review](#review).
 - **Edits saved** — the tab reads the dataset as saved on disk, so press <kbd>Ctrl+S</kbd> in the editor first.
-- Optional: stem, branch and leaf labels (the forest pass, or **Leaf–wood**). The diameter is then fitted to stem points first, and the QSM leaves the leaves out. Species set per tree in **Tree review**: biomass then uses each tree's own wood density.
+- Optional: stem, branch and leaf labels (the forest pass, or **Leaf and wood**). The diameter is then fitted to stem points first, and the QSM leaves the leaves out. Species set per tree in **Tree review**: biomass then uses each tree's own wood density.
 
 #### Step by step
 
 1. Open the **Metrics** tab and pick the **Dataset**.
-2. Check the **Parameters** and press **Compute metrics**. A bar shows the progress; **Cancel** stops without writing anything. The table fills, with summary cards above it.
-3. For better diameters, open **Stem fit · RANSAC** and press **Refine DBH (RANSAC)**.
-4. For volume, open **Stem QSM · taper + volume**, tick **Fit branches** if you want branch volume too, and press **Compute QSM**.
-5. With a QSM computed, **Biomass & carbon** appears: check the fallback species and its density.
-6. Press **Export CSV**.
+2. Under **1 · Measure every tree**, press **Measure the trees**. Progress fills the button; **Cancel** beside it stops without writing anything. The table fills, with summary cards above it.
+3. For better diameters, press **Refine the diameters** under **2 · Refine the diameters**.
+4. For volume, under **3 · Stem volume**, tick **Fit branches** if you want branch volume too, and press **Model the stems**.
+5. With a stem model, **4 · Biomass and carbon** fills in: check the **Fallback species**.
+6. Press **Export CSV…** above the table.
 
-#### Per-tree metrics
+#### 1 · Measure every tree
+
+The settings are under **More options**:
 
 | Setting | What it does | Default |
 |---|---|---|
+| **Breast band from** / **Breast band to** | The heights above ground the DBH circle is fitted over, around 1.3 m. | 1.2 … 1.4 m |
 | **Crown cell** | The grid cell for the crown footprint: finer is more faithful and slower. | 0.25 m |
 | **DTM cell** | The cell of the ground model heights are measured from. | 0.5 m |
-| **Breast band** | The heights above ground the DBH circle is fitted over, around 1.3 m. | 1.2 … 1.4 m |
 
 For each tree the table gives:
 
@@ -2848,41 +2899,42 @@ For each tree the table gives:
 - **Crown** — crown area: the grid cells the tree covers seen from above, m². **Crown ⌀** — the diameter of a circle of that area, m.
 - **Points** — the tree's point count.
 
-The CSV adds the stem's position at its base (the axis through two band circles, carried down to the ground) and its **lean** from vertical in degrees. The cards above the table show **Trees**, **Mean height**, **Mean DBH** (with how many trees had a fit, *n/N fit*), **Mean crown ⌀** and **Σ basal area**. Click a column header to sort by it, again to reverse.
+The CSV adds the stem's position at its base (the axis through two band circles, carried down to the ground) and its **lean** from vertical in degrees. The cards above the table show **Trees**, **Mean height**, **Mean DBH** (with how many trees had a fit, *n/N fit*), **Mean crown ⌀** and **Σ basal area**. Click a column heading to sort by it, again to reverse.
 
 > A different breast band changes this table only. The other panels — QC, Report, Inventory, Validation, Thinning, Tree growth — always measure over 1.2–1.4 m, so they agree with each other.
 
-#### Stem fit · RANSAC
+#### 2 · Refine the diameters
 
-Refines the diameter where branches, a neighbour or undergrowth pull the plain circle off. It cuts the stem band into thin slices, fits a circle to each with RANSAC, runs a straight axis — which may lean — through them, and reads the diameter at 1.3 m. A tree keeps its first diameter when too few slices agree on a stem, or when the fit would be thicker than a fifteenth of the tree's height (a circle through a shrub's crown). Compute metrics first.
+Refines the diameter where branches, a neighbour or undergrowth pull the plain circle off (a RANSAC stem fit). It cuts the stem band into thin slices, fits a circle to each with RANSAC, runs a straight axis — which may lean — through them, and reads the diameter at 1.3 m. A tree keeps its first diameter when too few slices agree on a stem, or when the fit would be thicker than a fifteenth of the tree's height (a circle through a shrub's crown). Measure the trees first.
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Stem band** | The heights above ground used for the fit. | 1.0 … 3.0 m |
-| **Inlier tol.** | How far from the circle a point may lie and still count as bark. | 0.03 m |
-| **Iterations** | RANSAC tries per tree. | 600 |
-| **Min inliers** | With fewer bark points the tree's DBH stays unfitted (—). | 12 |
+| **Stem band from** / **Stem band to** | The heights above ground used for the fit (under **More options**). | 1.0 … 3.0 m |
+| **Inlier tol.** | How far from the circle a point may lie and still count as bark (under **More options**). | 0.03 m |
+| **Iterations** | RANSAC tries per tree (under **More options**). | 600 |
+| **Min inliers** | With fewer bark points the tree's DBH stays unfitted (under **More options**). | 12 |
 | **Label stem points (semantic = stem)** | Also labels the fitted points as stem (1), written straight into the dataset; reopen it in the editor to see them. | off |
 
-A refined DBH has a green dot in the table and `ransac` in the CSV's `dbh_method`, and a **Stem inliers** column appears. The fits are saved beside the dataset (`stems.json`), so the reports, the per-hectare figures, the growth comparison, the validation and every export use the refined diameter too.
+Press **Refine the diameters**; **Cancel** stops without writing anything. A refined DBH has a green dot in the table and `ransac` in the CSV's `dbh_method`, and a **Stem inliers** column appears. The fits are saved beside the dataset (`stems.json`), so the reports, the per-hectare figures, the growth comparison, the validation and every export use the refined diameter too.
 
-#### Stem QSM · taper + volume
+#### 3 · Stem volume
 
-A quantitative structure model: the stem as a stack of fitted circles, its taper and its volume. The stem is cut into horizontal slices, a circle fitted to each, and the volume summed as cone frustums between them. Each slice records how much of the stem's circumference was seen (in 12 sectors), and each circle's error is carried through to a 95 % confidence interval on the volume. Points labelled leaf (4) are left out of the fit but still count for the tree's height.
+A quantitative structure model (QSM): the stem as a stack of fitted circles, its taper and its volume. The stem is cut into horizontal slices, a circle fitted to each, and the volume summed as cone frustums between them. Each slice records how much of the stem's circumference was seen (in 12 sectors), and each circle's error is carried through to a 95 % confidence interval on the volume. Points labelled leaf (4) are left out of the fit but still count for the tree's height.
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Slice height** | The thickness of each slice; smaller follows the taper more finely but is noisier. | 0.25 m |
-| **Min points / slice** | A slice with fewer points is skipped (counted as rejected). | 15 |
-| **Min tree height** | Shorter trees — shrubs, regrowth — are skipped. | 3 m |
 | **Fit branches** | Models the branches too. | off |
-| **Method** | **Simple (one cylinder / component)** — fast, no hierarchy, with a **Branch voxel** of 0.10 m; or **TreeQSM (Raumonen 2013)** — cover sets, a branch hierarchy and cylinder chains. TreeQSM tries eight cover sizes and keeps the best, so it has nothing to set. | Simple |
+| Branch method | With **Fit branches**: **Simple** — one cylinder per branch component, fast, no hierarchy; or **TreeQSM** (Raumonen 2013) — cover sets, a branch hierarchy and cylinder chains. TreeQSM tries eight cover sizes and keeps the best, so it has nothing to set. | Simple |
+| **Slice height** | The thickness of each slice; smaller follows the taper more finely but is noisier (under **More options**). | 0.25 m |
+| **Min points / slice** | A slice with fewer points is skipped, counted as rejected (under **More options**). | 15 |
+| **Min tree height** | Shorter trees — shrubs, regrowth — are skipped (under **More options**). | 3 m |
+| **Branch voxel** | With **Simple**: the cell branches are clustered on (under **More options**). | 0.10 m |
 
-The button reads **Compute QSM (stem)**, **(stem + branches)** or **(TreeQSM)** after what will run; **Cancel QSM** stops without writing. The result is kept beside the dataset (`qsm.json`) and comes back when you reopen the tab. Under the button: **Σ stem volume** with its 95 % interval, and with branches **Σ branch volume**, the number of branches and the total. Branch volume counts the branches only, so the stem is never counted twice.
+The button reads **Model the stems**, **Model stems and branches** or **Model stems and branches (TreeQSM)** after what will run; **Cancel** stops without writing. The result is kept beside the dataset (`qsm.json`) and comes back when you reopen the tab. Under the button: the stem volume with its 95 % interval, and with branches the branch volume, the number of branches and the total. Branch volume counts the branches only, so the stem is never counted twice.
 
 New columns: **Stem vol m³**, **± 95 % CI**, with branches **Branch m³** and **Total m³**, and **Conf.** — how completely the stem was seen, 0–100 %: green from 80 %, yellow 55–80 %, red below (seen from one side). Click a row to show that tree's taper under it.
 
-Three buttons turn the model into files and tubes:
+Three links under the button turn the model into files and tubes:
 
 - **Show tubes** draws every tree's cylinders in the editor's view: green measured all round, yellow seen from one side, orange radius corrected, red a gap bridged with no points.
 - **Export .qsm** writes the dataset's `qsm/` folder: a `.qsm` file per tree with a `forest.qsf` manifest (an open format other QSM software reads), `trees.obj` with one object per tree for 3D software (coordinates near the origin; the shift is in `trees_origin.txt`), and `trees.ply` in world coordinates, coloured by quality.
@@ -2890,9 +2942,9 @@ Three buttons turn the model into files and tubes:
 
 The **QC** panel flags trees whose stem model looks wrong — a stem that thickens upward, much of the volume bridged; see [QC](#qc).
 
-#### Biomass & carbon
+#### 4 · Biomass and carbon
 
-This section appears once a QSM exists, and every number updates the moment you change a setting:
+This step fills in once a stem model exists, and every number updates the moment you change a setting:
 
 - **Woody biomass** = wood density × (stem + branch volume), kg.
 - **Carbon** = biomass × carbon fraction; **CO₂e** = carbon × 44/12.
@@ -2902,16 +2954,16 @@ Each tree uses the density of **its own species**, set in **Tree review**. Trees
 | Setting | What it does | Default |
 |---|---|---|
 | **Fallback species** | Scots pine, Norway spruce, birch, aspen or oak — each with its source — or **Custom…** | Scots pine |
-| **Wood density** | Basic density (oven-dry mass per green volume) of the fallback; editing it switches to Custom. | 400 kg/m³ |
-| **Density ±1σ** | Natural variation in density, for the uncertainty. | 25 kg/m³ |
-| **Carbon fraction** | Carbon per oven-dry mass, for the fallback. | 0.50 |
-| **Branch vol. ±** | The relative uncertainty of branch volume, for every tree. | 25 % |
+| **Wood density** | Basic density (oven-dry mass per green volume) of the fallback; editing it switches to Custom (under **More options**). | 400 kg/m³ |
+| **Density ±1σ** | Natural variation in density, for the uncertainty (under **More options**). | 25 kg/m³ |
+| **Carbon fraction** | Carbon per oven-dry mass, for the fallback (under **More options**). | 0.50 |
+| **Branch vol. ±** | The relative uncertainty of branch volume, for every tree (under **More options**). | 25 % |
 
 The uncertainty combines each tree's QSM volume interval with its density and carbon-fraction errors, in quadrature, into 95 % intervals. **Species mix** counts the trees of each assigned species. A yellow note — and the **Fallback trees** card — says how many trees used the fallback density: a plot that is mostly fallback is not a species-aware estimate. A second row of cards gives **Σ stem vol**, **Σ biomass**, **Σ carbon** and **Σ CO₂e**, in kg or in t above 1,000 kg. The settings are shared with the [Report](#report) panel and remembered.
 
 #### Export CSV
 
-**Export CSV** writes the table, in its current sort order, one row per tree, to a file you name (offered as `<dataset>_tree_metrics.csv`):
+**Export CSV…** writes the table, in its current sort order, one row per tree, to a file you name (offered as `<dataset>_tree_metrics.csv`):
 
 | Columns | Meaning |
 |---|---|
@@ -2926,16 +2978,16 @@ The uncertainty combines each tree's QSM volume interval with its density and ca
 | `biomass_kg`, `biomass_ci95_kg`, `carbon_kg`, `carbon_ci95_kg`, `co2e_kg`, `co2e_ci95_kg` | Biomass, carbon and CO₂e with their 95 % half-widths. |
 | `tqsm_…` | With TreeQSM: its own attributes — volumes in litres, lengths, areas, crown measures, branch counts. |
 
-The QSM and biomass columns appear only after a QSM run. Note that the CSV gives the DBH in metres while the table shows centimetres.
+The QSM and biomass columns appear only after a stem model. Note that the CSV gives the DBH in metres while the table shows centimetres.
 
 #### Tips and pitfalls
 
-- **DBH —** on many trees: the breast band missed the stem (a gap, an occlusion, branches). Try **Refine DBH (RANSAC)**, a wider **Breast band**, or check the ground classification.
+- **DBH —** on many trees: the breast band missed the stem (a gap, an occlusion, branches). Try **Refine the diameters**, a wider breast band, or check the ground classification.
 - **Conf.** under 50 % on most trees: the stems were seen from one side only; more scan positions help.
-- The table is the result of the last run. After editing trees, save in the editor and press **Compute metrics** again.
+- The table is the result of the last run. After editing trees, save in the editor and press **Measure the trees** again.
 - For one tree at a time in the 3D view, see [Click-to-measure-tree](#treehandle), [Stems](#stems) and [Stem taper](#taper). The whole route from a segmented plot to biomass is in [QSM to biomass](#workflow-qsm-biomass).
 
-See also: [The Inventory tab](#inventory-module) · [Stem volume, biomass and carbon](#workflow-qsm-biomass) · [Tree review](#review) · [QC flags](#qc) · [One-click report](#report) · [Stems](#stems)
+See also: [The Inventory tab](#inventory-module) · [Stem volume, biomass and carbon](#workflow-qsm-biomass) · [Tree review](#review) · [QC flags](#qc) · [Report](#report) · [Stems](#stems)
 
 <a id="figures-module"></a>
 
@@ -2945,29 +2997,32 @@ See also: [The Inventory tab](#inventory-module) · [Stem volume, biomass and ca
 
 The **Figures** tab makes images for a paper, a thesis or a report from the data itself rather than from a screenshot. A screenshot is too coarse for print, its type too small, and two screenshots never quite line up. Here a frame of the cloud is rendered at the pixel size you choose, with every point its view needs; the QC list is laid out at a width you choose and rendered at a pixel ratio you choose; and the cameras come from the data and are held between shots, so a pair lines up to the pixel. Beside every image a specification is written that takes it again. The tab only reads: it never changes a dataset.
 
+The page goes from top to bottom: where the images go, how the frames look, then one section for each kind of image, each with its own button and, under it, what the run did. **Compose what has been taken** puts the images together.
+
 #### Before you start
 
 - Choose a **Folder** — nothing is written without one — and a **Name**: every file starts with it.
 - **Save** your edits in the editor. A frame shows the dataset as it is on disk.
 - Every setting is remembered, also between sessions: the folder, the name, and a frame held for a pair.
 
-#### Where the images go
+#### Where the images go, and how the frames look
 
 | Setting | What it does | Default |
 |---|---|---|
 | **Folder** | Where the images and their specifications are written (**Choose…**). | none |
 | **Name** | The start of every file name, as in `figure_oblique.png`. | figure |
-| **Rendered on** | **white**, the usual choice for print, or **dark**. | white |
-| **Frame size** | Width and height in pixels, and the point budget for a frame. | 2400 × 1800 px, 24 M points |
-| **Points coloured** | **by tree** (tree ids) or **by class** (stem, branch, leaf). | by tree |
-| **Unlabelled in** | The colour of points with no label: a swatch or any colour. A darker tone often reads better on white. | the viewer's grey |
+| **Background** | **White**, the usual choice for print, or **Dark**. | White |
+| **Size** | Width and height of a frame in pixels. | 2400 × 1800 px |
+| **Colour by** | **Tree** (tree ids) or **Class** (stem, branch, leaf). | Tree |
+| **Unlabelled** | The colour of points with no label: a swatch or any colour. A darker tone often reads better on white. | the viewer's grey |
 | **Heights** | **Matched** draws a cloud in elevation at its height above the ground when the other is normalised; **As stored** takes each file's heights; **Above ground** draws every cloud above its ground (needs a ground classification). | Matched |
+| **Points** | Under **More options**: the most points a frame draws. | 24 M |
 
 The first frame that needs a cloud's ground surface builds it in one pass over the cloud — minutes on a large plot — and keeps it on disk, so later frames start at once.
 
 #### A single frame
 
-Pick the **Dataset** and a **Direction**: **Oblique** (from the south-east, 25° up), **Side elevation** (level, from the south) or **Plan (top-down)** (north up) — or any bearing and angle above the horizon, where 0° puts the camera north of the subject and 90° east. **Unlabelled**: **shown** or **hidden**. Under **One tree only**, tick **isolate** and give the **tree id** and a margin (1 m). **Take the frame** writes `<name>_<view>.png`, with `_tree<id>` when one tree is isolated.
+Pick the **Dataset** and a **View**: **Oblique** (from the south-east, 25° up), **Side elevation** (level, from the south) or **Plan (top-down)** (north up) — or, under **Or bearing**, any bearing and angle above the horizon, where 0° puts the camera north of the subject and 90° east. **Unlabelled**: **Shown** or **Hidden**. Under **Tree**, tick **Only one tree** and give the **tree id** and a margin (1 m). **Take the frame** writes `<name>_<view>.png`, with `_tree<id>` when one tree is isolated.
 
 #### A pair from one camera — before and after an edit
 
@@ -2975,27 +3030,27 @@ Pick the **Dataset** and a **Direction**: **Oblique** (from the south-east, 25°
 2. Go to the editor, make the edit and **save it** — the frame is rendered from the saved dataset, so an unsaved edit would not show.
 3. Come back and press **2 · Take "after" + compose**.
 
-The first frame's camera is held, even across a restart, so the two register, and `<name>_pair.png` is composed straight away. **forget it** drops a held frame.
+The first frame's camera is held, even across a restart, so the two register, and `<name>_pair.png` is composed straight away. **Forget it** drops a held frame.
 
 #### Two datasets, one camera per row
 
-Choose the **Left** and **Right** datasets, the **Row 1** direction (by default side elevation, unlabelled hidden) and, if you like, a **second row** (by default oblique). Both columns of a row share one camera, derived from the box the two clouds share, so an object stands in the same place on both sides and an inherited tree id has the same colour. **isolate, in both columns** cuts the same tree id from each. **Distance** sets how far the camera stands, as a multiple of the fitted distance: 1 fills the frame, 2 stands twice as far. **Take the 1 × 2 comparison** (or 2 × 2) writes `<name>_comparison.png`.
+Choose the **Left** and **Right** datasets, the **Row 1** view (by default side elevation, **Hide unlabelled** ticked) and, if you like, **A second row** (by default oblique). Both columns of a row share one camera, derived from the box the two clouds share, so an object stands in the same place on both sides and an inherited tree id has the same colour. **Only one tree, in both columns** cuts the same tree id from each. **Distance** sets how far the camera stands, as a multiple of the fitted distance: 1 fills the frame, 2 stands twice as far. **Take the 1 × 2 comparison** (or 2 × 2) writes `<name>_comparison.png`.
 
 #### A panel
 
-The **QC** list ([QC](#qc)) drawn as a figure. Pick the **Dataset** and the **Checks** to include. The three QSM checks and the missing-DBH check start hidden, because on airborne data they fire on nearly every tree; **Read the counts** shows how many trees each check flags, **all checks** includes every one and **reset** goes back. Under **Layout**, the width in CSS px (480) sets the printed type size and the pixel ratio (4×) the dpi, for a printed width (8 cm) and a number of rows (6); the line below says the dpi and type size that gives. **Take the panel** writes `<name>_qc_panel.png` and `<name>_qc_panel.svg`.
+The **QC** list ([QC](#qc)) drawn as a figure. Pick the **Dataset** and the **Checks** to include: a lit chip is in the figure. The three QSM checks and the missing-DBH check start left out, because on airborne data they fire on nearly every tree; **Read the counts** shows how many trees each check flags, **All checks** puts every one in and **Reset** goes back. Under **Layout**, the width in CSS px (480) sets the printed type size and the pixel ratio (4×) the dpi, for a printed width (8 cm) and a number of rows (6); the line below says the dpi and type size that gives. **Take the panel** writes `<name>_qc_panel.png` and `<name>_qc_panel.svg`.
 
 #### Compose what has been taken
 
-Every frame and panel taken this session joins a list. Set the **Grid** — columns (2), gutter (70 px), margin (40 px) and printed width (16 cm) — and, if you like, a **Shared crop**: one rectangle cut from every rendered frame alike, so their registration survives (panels are never cropped). **Compose them** writes `<name>_composed.png`, and the line above it says whether it reaches 300 dpi at that width. **remove** takes one image off the list, **Clear the list** all of them.
+Every frame and panel taken this session joins a list. Set the **Grid** — columns (2), gutter (70 px), margin (40 px) and printed width (16 cm) — and, if you like, under **Crop**, tick **Crop every rendered frame with one rectangle**: one rectangle cut from every rendered frame alike, so their registration survives (panels are never cropped). **Compose them** writes `<name>_composed.png`, and the line above it says whether it reaches 300 dpi at that width. **Remove** takes one image off the list, **Clear the list** all of them.
 
 #### What is written
 
-Each run writes, beside its images, a record (`.json`) of what was rendered — the camera, the points drawn, the frame's width and height in metres, the program version — and a specification (`.spec.json`). **Load a specification…** puts an image's settings back into the controls; press the section's button to take it again, for example after the data changed. The log at the bottom names each step, how long it took and what was written.
+Each run writes, beside its images, a record (`.json`) of what was rendered — the camera, the points drawn, the frame's width and height in metres, the program version — and a specification (`.spec.json`). **Load a specification…**, at the top of the page, puts an image's settings back into the controls; press the section's button to take it again, for example after the data changed. **Log**, folded at the bottom, names every step of the session, how long it took and what was written.
 
 > Journals ask for about 300 dpi for a rendered cloud and 500 dpi for an image with type in it; the tab checks both and says when a figure falls short.
 
-See also: [QC flags](#qc) · [Views & video](#viewtools) · [The second window](#second-window) · [One-click report](#report) · [Two scans of one plot](#workflow-two-epochs)
+See also: [QC flags](#qc) · [Views & video](#viewtools) · [The second window](#second-window) · [Report](#report) · [Two scans of one plot](#workflow-two-epochs)
 
 ## Workflows
 
@@ -3014,31 +3069,31 @@ You need a project with the plot imported — see [Opening data](#opening-data).
 #### 1. Classify the ground
 
 1. Open **Terrain** in the **EDIT** group of the activity bar.
-2. Pick the filter: **PMF** for fairly even ground, **CSF** for slopes and rough terrain. Keep **Cell size** at 0.5 m for a plot.
-3. Press **Classify ground · PMF** (or **· CSF**). The ground turns light grey. The classes are written into the dataset and survive a restart.
+2. Under **1 · Ground points**, pick the filter: **Morphological** (PMF) for fairly even ground, **Cloth** (CSF) for slopes and rough terrain. Keep **Cell size** at 0.5 m for a plot.
+3. Press **Find the ground**. The ground turns light grey. The classes are written into the dataset and survive a restart.
 4. Check it: the Look **Terrain & classes** in [Display](#display) shows the classes. If stumps or boulders came out as ground, or ground on a slope was missed, run the other filter.
-5. Press **Compute DTM · DSM · CHM**. The terrain model gives every height in the program its zero, and the canopy route below works on the CHM. The rasters are written to the dataset's `terrain/` folder as `.asc` and georeferenced `.tif`.
+5. Under **2 · Terrain models**, press **Make terrain models**. The terrain model gives every height in the program its zero, and the canopy route below works on the CHM. The rasters are written to the dataset's `terrain/` folder as `.asc` and georeferenced `.tif`.
 
 More on the settings in [Terrain](#ground).
 
 #### 2. Decide how to find the trees
 
-All the methods are drawers of the **Auto-segment** panel in the **EDIT** group ([Auto-segment](#segment)).
+All the methods are in the list at the top of the **Auto-segment** panel in the **EDIT** group ([Auto-segment](#segment)).
 
-| Your cloud | Use the drawer | What it does |
+| Your cloud | Pick | What it does |
 |---|---|---|
-| Terrestrial, mobile or handheld: the stems show | **Forest — stems to trees** (*recommended*) | finds the stems, grows each tree from its stem, labels stem, branch and leaf |
-| From a drone or an aircraft: crowns, few stems | **Tree crowns** (CHM watershed) | finds treetops on the canopy height model and grows a crown from each |
-| A dense terrestrial scan, as an alternative | **Tree isolation** (cut-pursuit, TLS) | the treeiso method of Xi and Hopkinson (2022) |
-| A point cloud segmented from the top down | **Li 2012** | the method of Li et al. (2012) |
+| Terrestrial, mobile or handheld: the stems show | **Stems to trees** (*recommended*) | finds the stems, grows each tree from its stem, labels stem, branch and leaf |
+| From a drone or an aircraft: crowns, few stems | **Crowns from canopy** (CHM watershed) | finds treetops on the canopy height model and grows a crown from each |
+| A dense terrestrial scan, as an alternative | **Tree isolation** (treeiso) | the treeiso method of Xi and Hopkinson (2022) |
+| A point cloud segmented from the top down | **Top-down** (Li 2012) | the method of Li et al. (2012) |
 
 Most terrestrial and mobile plots go the first way (3a), clouds from above the second (3b).
 
 #### 3a. The forest pass: stems first, then trees
 
-1. Open the **Forest — stems to trees** drawer. The defaults suit most plots: **Voxel** 0.04 m, **Ground cut** 0.25 m, **Edge buffer** 2 m, **Understory below** 2 m, with **Use reflectance** and **Write stem / branch / leaf** ticked.
+1. Pick **Stems to trees**. The defaults suit most plots: **Voxel** 0.04 m with **Also label stem, branch and leaf** ticked, and under **More options** **Ground cut** 0.25 m, **Edge buffer** 2 m, **Understory below** 2 m and **Use the scanner's reflectance**.
 2. Press **Find stems and trees** and confirm. The stems are found as circles in thin slices above the ground and from the flow of every branch down to them; then each tree is grown from its stem over the wood, and the foliage goes with the branch it hangs from.
-3. Read the **Stems** box: green stems were fitted, amber ones found from the flow only, blue ones added by you.
+3. Read **Correct the stems**: green stems were fitted, amber ones found from the flow only, blue ones added by you.
 4. Correct the stems. Choose a click mode and click in the view: **Add** a missed stem, **Delete** a false one (a stump, a shrub), **Merge** the stems of one tree (click the one to keep first), **Pick** to see a stem with the others of its tree. **Own tree** makes the picked stem a tree of its own. Under *pairs may be one tree* each pair has **Look** and **Merge**.
 5. Press **Re-grow trees**. The graph is kept, so this takes seconds. Repeat steps 4 and 5 until the stems are right.
 6. Check the stems as a field crew would: **Review stems one by one** shows each stem from above in a thin slab at breast height, with **doubtful stems first** ticked. Mark a stem **OK ▶**, or **Move**, **Radius**, **Fit**, **Add** or **Delete** it there. <kbd>Esc</kbd> ends the review.
@@ -3048,18 +3103,18 @@ The pass flags trees at the edge of the data and low understory trees; a flag ne
 
 #### 3b. Tree crowns: the CHM watershed
 
-1. Open the **Tree crowns** drawer. The defaults suit boreal stands: **Cell size** 0.5 m, **Min tree height** 2 m, **Smoothing** 1 cell, and a treetop window of **Crown radius** 1.5 m that grows by **…per height** 0.05 m per metre of height, up to **Max crown radius** 5 m.
-2. Press **Segment trees** and confirm. The panel reports how many trees it found.
-3. Judge the result in the **Tree review** Look. One tree cut in two: raise **Smoothing** or the crown radius. Small trees missed: lower **Min tree height** or the crown radius. Each run replaces the last.
+1. Pick **Crowns from canopy**. The defaults suit boreal stands: **Lowest tree** 2 m, **Cell size** 0.5 m, and under **More options** **Smoothing** 1 cell and a treetop window of **Crown radius** 1.5 m that grows by **…per metre of height** 0.05 m, up to **Largest radius** 5 m.
+2. Press **Find crowns** and confirm. The panel reports how many trees it found.
+3. Judge the result in the **Tree review** Look. One tree cut in two: raise **Smoothing** or the crown radius. Small trees missed: lower **Lowest tree** or the crown radius. Each run replaces the last.
 
 #### 4. Find the trees most likely to be wrong
 
-1. Open **QC — flags** in the **ANALYSE** group and press **Compute metrics**. It measures every tree (height, DBH, crown) and flags the suspect ones: no stem fit, under- or over-segmented crowns, odd slenderness, height outliers, sparse trees.
-2. Filter with the chips — by severity (**critical**, **warn**, **info**) and by check. Sort by **severity** to triage the plot, by **tree** to see one tree's flags together.
-3. Press **Show on trees** to colour each tree by its worst flag: red critical, amber warning, blue info, green none.
+1. Open **QC flags** in the **ANALYSE** group and press **Measure and check the trees**. It measures every tree (height, DBH, crown) and flags the suspect ones: no stem fit, under- or over-segmented crowns, odd slenderness, height outliers, sparse trees.
+2. Filter with **Show** — by severity (**critical**, **warning**, **info**) — and **Checks**. Choose the **Order**: **Worst first** to triage the plot, **By tree** to see one tree's flags together.
+3. Press **Colour the trees by flag** to colour each tree by its worst flag: red critical, amber warning, blue info, green none.
 4. Click a row to isolate that tree in the view.
 
-More in [QC — flags](#qc).
+More in [QC flags](#qc).
 
 #### 5. Review the trees one by one
 
@@ -3085,7 +3140,7 @@ The panel's own keys work while it is open: <kbd>ArrowLeft</kbd> and <kbd>ArrowR
 #### 6. Save and check again
 
 1. Save with <kbd>Ctrl+S</kbd> or **Save** in [History](#history). The point edits go to `patches.bin` beside the dataset; review marks, species and merges are written as you make them.
-2. In **QC — flags**, press **Re-run metrics**. A merge or a split renumbers trees, and the panel warns when its metrics no longer match the cloud.
+2. In **QC flags**, press **Measure again**. A merge or a split renumbers trees, and the panel warns when its measurements no longer match the cloud.
 3. Repeat the review on what is still flagged, until the flags left are ones you have judged.
 
 > Tick **Autosave edits (2 min)** in History if you work long sessions: it protects against a crash or a power cut.
@@ -3111,14 +3166,14 @@ PointCloudLabeler measures trees two ways. **By hand**, as in the field: you put
 
 | You want | Use | What it needs |
 |---|---|---|
-| A diameter at any height, quickly | [Virtual caliper](#caliper): **Pick stem point** | nothing: no segmentation |
+| A diameter at any height, quickly | [Virtual caliper](#caliper): **Pick a point on a stem** | nothing: no segmentation |
 | DBH, height, lean and crown of one tree in one click | [Click-to-measure-tree](#treehandle): **Pick a stem** | nothing: no segmentation |
 | DBH, d6, a taper series, height and stem length, kept on record | [Stems](#stems) | a tree isolated in Tree review |
 | A branch's base diameter and length | [Branches](#branches) | a tree isolated in Tree review |
 | The height between two points (a root and a top) | [Height](#height): **Pick two points** | nothing |
 | A straight 3D distance | the measure tool, <kbd>M</kbd> | nothing |
 | Lengths, areas, contours, volumes, profiles | [Survey](#survey) | the ground classified, for contours and volumes |
-| DBH, height and crown of every tree | the [Metrics tab](#metrics-module): **Compute metrics** | trees segmented, ground classified |
+| DBH, height and crown of every tree | the [Metrics tab](#metrics-module): **Measure the trees** | trees segmented, ground classified |
 | Per-hectare figures for the plot | [Plot boundary](#plotbound) | the per-tree metrics |
 
 All the hand tools are in the **MEASURE** group of the activity bar, except Branches, which is in **EDIT**.
@@ -3126,13 +3181,13 @@ All the hand tools are in the **MEASURE** group of the activity bar, except Bran
 #### A stem by hand: the Stems panel
 
 1. Isolate the tree in [Tree review](#review); all of its points are then loaded.
-2. Open **Stems**. Choose which points to measure on: **whole tree**, **stem-labelled** (after the forest pass, Tree Skeleton Transfer or leaf–wood separation), or **cut stem** cut out with **Lasso**.
-3. Check the ground. Heights are measured from the classified ground under the stem; with no ground class, from the stem's lowest point. Use **pick** to click the ground beside the stem instead.
-4. Press **DBH 1.3 m** or **d6 6 m**, type any height, or press **Pick height** and click the stem. The panel draws the section with the caliper jaws closed on it. Turn the jaws, or drag a jaw onto the bark where stray points sit outside it.
+2. Open **Stems**. Choose which **Points** to measure on: **Whole tree**, **Stem-labelled** (after the forest pass, Tree Skeleton Transfer or leaf–wood separation), or **Cut stem** cut out with **Lasso**.
+3. Check the **Ground** line. Heights are measured from the classified ground under the stem; with no ground class, from the stem's lowest point. Use **Click the ground** to click the ground beside the stem instead.
+4. Under **2 · Diameter**, press **DBH 1.3 m** or **d6 6 m**, type **Another height**, or press **Pick height** and click the stem. The panel draws the section with the caliper jaws closed on it. Turn the jaws, or drag a jaw onto the bark where stray points sit outside it.
 5. Press **Save as DBH**, **Save as d6** or **Save as other**.
-6. For the taper, set **Taper series from** and **m every**, and press **Read series**: a diameter every step up the stem, each saved at its height.
-7. Press **Tree height** for the height from the ground to the highest point, and **Follow the stem** or **Click along the stem** for the stem's length.
-8. Under **Export**, **Stems CSV** gives DBH, d6 and height per stem; **Readings CSV** every reading with its height above ground.
+6. For the taper, set **Taper series from** and **every**, and press **Read series**: a diameter every step up the stem, each saved at its height.
+7. Under **3 · Height and length**, press **Tree height** for the height from the ground to the highest point, and **Follow the stem** or **Click along the stem** for the stem's length.
+8. At the top of **Stems measured**, **Stems CSV** gives DBH, d6 and height per stem; **Readings CSV** every reading with its height above ground.
 
 The stem is followed up from its foot by circles fitted to thin slabs, so the section lands on the stem even where a branch leaves it. Everything is kept in `branches.json` in the dataset folder.
 
@@ -3145,23 +3200,23 @@ The stem is followed up from its foot by circles fitted to thin slabs, so the se
 
 #### Quick readings
 
-- **Virtual caliper** — **Pick stem point**, then click a stem anywhere. You get the diameter in a thin slab at that height, its fit error and how much of the stem's circumference was seen (1.0 all round, 0.5 one side).
+- **Virtual caliper** — **Pick a point on a stem**, then click a stem anywhere. You get the diameter in a thin slab at that height, its fit error and how much of the stem's circumference was seen (1.0 all round, 0.5 one side).
 - **Click-to-measure-tree** — **Pick a stem**, then click any point on a stem. One click gives DBH at 1.3 m above the ground, total height, lean and its bearing, and crown radius, and draws the stem's centre line in the view.
-- **Height** — **Pick two points** and click the two ends in either order. The panel gives the height difference, the straight and horizontal distance and the angle; a scale stands in the view. Type a **Note**, press **Keep**, and **CSV** saves the kept readings.
+- **Height** — **Pick two points** and click the two ends in either order. The panel gives the height difference, the straight and horizontal distance and the angle; a scale stands in the view. Type a note, press **Keep**, and **Save as CSV** saves the kept readings.
 
 Each of these keeps a list you can save as CSV. The list stays for the session: close the panel and open it again on the same dataset and it is there, but it is not saved with the dataset.
 
 #### Every tree at once: the Metrics tab
 
 1. Segment and review the trees first ([From a plot to reviewed trees](#workflow-segment-plot)).
-2. Open the **Metrics** tab, pick the **Dataset**, and press **Compute metrics**. The defaults: **Crown cell** 0.25 m, **DTM cell** 0.5 m, **Breast band** 1.2–1.4 m. Each tree gets its height above the ground, DBH from a circle fitted in the breast-height band (or the forest pass's own stem circle, where that is newer), basal area, crown area and diameter, and stem position.
-3. Where stems lean or branches crowd breast height, open **Stem fit · RANSAC** and press **Refine DBH (RANSAC)**: circles in thin slices along the stem's own axis, the DBH read at 1.3 m. The refined value replaces the first one everywhere.
+2. Open the **Metrics** tab, pick the **Dataset**, and press **Measure the trees**. The defaults, under **More options**: **Breast band from** / **to** 1.2–1.4 m, **Crown cell** 0.25 m, **DTM cell** 0.5 m. Each tree gets its height above the ground, DBH from a circle fitted in the breast-height band (or the forest pass's own stem circle, where that is newer), basal area, crown area and diameter, and stem position.
+3. Where stems lean or branches crowd breast height, press **Refine the diameters** (step 2 of the tab): circles in thin slices along the stem's own axis, the DBH read at 1.3 m. The refined value replaces the first one everywhere.
 4. See the result on the trees: the colour mode **Tree metrics** in [Display](#display) paints each tree by **Height**, **DBH**, **Crown**, **Lean** or **QC flag**; the Look **Stand map (DBH)** does it in one click.
-5. Press **Export CSV** for the table.
+5. Press **Export CSV…** for the table.
 
 #### Check against the field
 
-Measure a few trees by hand and compare. With a crew's tally, [Field validation](#validation) matches their trees to yours and reports the bias and the RMSE of DBH and height. Trees the automatic fit missed show as *DBH missing* in Tree review and as critical flags in [QC — flags](#qc).
+Measure a few trees by hand and compare. With a crew's tally, [Field validation](#validation) matches their trees to yours and reports the bias and the RMSE of DBH and height. Trees the automatic fit missed show as *DBH missing* in Tree review and as critical flags in [QC flags](#qc).
 
 > The measuring tools work in the **Measuring (parallel)** Look: a parallel projection (<kbd>5</kbd>) keeps the scale true everywhere on screen.
 
@@ -3177,26 +3232,26 @@ See also: [Stems](#stems) · [Branches](#branches) · [Virtual caliper](#caliper
 
 A quantitative structure model (QSM) describes each tree as a chain of fitted cylinders. From it PointCloudLabeler reads the stem volume, with a 95 % confidence interval that says how well the stem was seen, and from the volume the woody biomass, carbon and CO₂-equivalent, each with its own interval. Everything is in the **Metrics** tab ([Metrics](#metrics-module)).
 
-Before you start you need the trees segmented and reviewed ([From a plot to reviewed trees](#workflow-segment-plot)) and the ground classified. Labels for leaf help: when the cloud carries leaf labels (from the forest pass with **Write stem / branch / leaf**, or the **Leaf–wood** drawer of Auto-segment), the QSM is fitted to the wood only, and the leaves still count towards the tree's height. A cloud without them is modelled from all its points.
+Before you start you need the trees segmented and reviewed ([From a plot to reviewed trees](#workflow-segment-plot)) and the ground classified. Labels for leaf help: when the cloud carries leaf labels (from the forest pass with **Also label stem, branch and leaf**, or **Leaf and wood** in Auto-segment), the QSM is fitted to the wood only, and the leaves still count towards the tree's height. A cloud without them is modelled from all its points.
 
 #### 1. Measure the trees
 
 1. Open the **Metrics** tab and pick the **Dataset**.
-2. Press **Compute metrics**. Every tree gets height (its highest point above the terrain model), DBH (a circle fitted in the 1.2–1.4 m band), basal area, crown area and diameter, and stem position.
-3. Optional: open **Stem fit · RANSAC** and press **Refine DBH (RANSAC)**. Defaults: **Stem band** 1–3 m, **Inlier tol.** 0.03 m, **Iterations** 600, **Min inliers** 12. A tree keeps its first DBH when too few slices agree on a stem.
+2. Under **1 · Measure every tree**, press **Measure the trees**. Every tree gets height (its highest point above the terrain model), DBH (a circle fitted in the 1.2–1.4 m band), basal area, crown area and diameter, and stem position.
+3. Optional: under **2 · Refine the diameters**, press **Refine the diameters**. Defaults, under **More options**: **Stem band from** / **to** 1–3 m, **Inlier tol.** 0.03 m, **Iterations** 600, **Min inliers** 12. A tree keeps its first DBH when too few slices agree on a stem.
 
 #### 2. Fit the stem QSM
 
-1. Open **Stem QSM · taper + volume**. Defaults: **Slice height** 0.25 m, **Min points / slice** 15, **Min tree height** 3 m (shorter trees are skipped).
+1. Go to **3 · Stem volume**. Defaults, under **More options**: **Slice height** 0.25 m, **Min points / slice** 15, **Min tree height** 3 m (shorter trees are skipped).
 2. Decide whether to model the branches too (the table below).
 3. Press the button. Each stem is cut into horizontal slices, a circle fitted to each, and the volumes between them summed. The per-slice fit errors give the stem volume's 95 % interval, and each slice records how much of the circle was seen (12 sectors).
-4. Read the line under the buttons: **Σ stem volume** with its 95 % CI, the number of trees, and with branches the **Σ branch volume** and the total.
+4. Read the line under the button: the stem volume with its 95 % CI, the number of trees, and with branches the branch volume and the total.
 
 | You want | Choose | The button reads |
 |---|---|---|
-| The stem only | leave **Fit branches** unticked | **Compute QSM (stem)** |
-| A fast branch volume, no hierarchy | tick **Fit branches**, then **Simple (one cylinder / component)**; **Branch voxel** 0.10 m | **Compute QSM (stem + branches)** |
-| A full model with branch order and parent–child links | tick **Fit branches**, then **TreeQSM (Raumonen 2013)** | **Compute QSM (TreeQSM)** |
+| The stem only | leave **Fit branches** unticked | **Model the stems** |
+| A fast branch volume, no hierarchy | tick **Fit branches**, then **Simple**; **Branch voxel** 0.10 m under **More options** | **Model stems and branches** |
+| A full model with branch order and parent–child links | tick **Fit branches**, then **TreeQSM** (Raumonen 2013) | **Model stems and branches (TreeQSM)** |
 
 TreeQSM has no cover size to set: it fits eight models over a range of cover sizes and keeps the one whose cylinders sit closest to the points. The branch volume counts the branches only, so the stem is not counted twice in the total.
 
@@ -3206,7 +3261,7 @@ The result is cached in `qsm.json` beside the dataset, so reopening the project 
 
 1. Press **Show tubes**: every tree's cylinders appear in the editor's view — green measured all round, yellow from one side, orange corrected, red a gap bridged with no points.
 2. In the table, **Conf.** is the mean share of the stem's circumference seen (1.0 fully encircled). Low values on most trees mean the stems were seen from one side only; another scan position helps more than any setting.
-3. In [QC — flags](#qc), *QSM log* marks a tree whose stem thickens markedly upwards or whose branch volume is mostly bridged gaps, and *height–DBH curve* a tree far off the curve fitted to the plot's own trees.
+3. In [QC flags](#qc), *QSM log* marks a tree whose stem thickens markedly upwards or whose branch volume is mostly bridged gaps, and *height–DBH curve* a tree far off the curve fitted to the plot's own trees.
 
 #### 4. Give the trees their species
 
@@ -3214,10 +3269,10 @@ Biomass needs the wood density of each tree's species. In [Tree review](#review)
 
 #### 5. Biomass and carbon
 
-The **Biomass & carbon** section appears once a QSM exists.
+Step **4 · Biomass and carbon** fills in once a QSM exists.
 
 1. Choose the **Fallback species** for unassigned trees, or **Custom…** and type your own values.
-2. Check **Wood density** (basic density, kg/m³), **Density ±1σ**, **Carbon fraction** and **Branch vol. ±** (the relative uncertainty of branch volume, 25 % by default).
+2. Under **More options**, check **Wood density** (basic density, kg/m³), **Density ±1σ**, **Carbon fraction** and **Branch vol. ±** (the relative uncertainty of branch volume, 25 % by default).
 3. Read the plot totals: **Σ biomass**, **Σ carbon** and **Σ CO₂e**, each ± its 95 % CI, and **Fallback trees**: how many trees fell back to the default species.
 
 | Fallback species | Wood density | Carbon fraction |
@@ -3240,7 +3295,7 @@ Woody biomass = density × (stem + branch volume); carbon = biomass × carbon fr
 
 Next: [From trees to an inventory report](#workflow-inventory-report).
 
-See also: [The Metrics tab](#metrics-module) · [Tree review](#review) · [QC flags](#qc) · [Stem bucking](#bucking) · [One-click report](#report) · [From a plot to reviewed trees](#workflow-segment-plot) · [From trees to an inventory report](#workflow-inventory-report) · [Glossary](#glossary)
+See also: [The Metrics tab](#metrics-module) · [Tree review](#review) · [QC flags](#qc) · [Stem bucking](#bucking) · [Report](#report) · [From a plot to reviewed trees](#workflow-segment-plot) · [From trees to an inventory report](#workflow-inventory-report) · [Glossary](#glossary)
 
 <a id="workflow-two-epochs"></a>
 
@@ -3262,7 +3317,7 @@ Throughout, the **reference** (or *baseline*) is the cloud taken to be right —
 #### 2. Build the reference's skeletons
 
 1. Open **Tree Skeleton Transfer** ([TST](#tst)) with the reference open.
-2. Under **1. Build skeletons**, check the **Baseline dataset** and press **Build skeletons for** the reference. A TreeQSM is fitted to every tree; the skeletons are kept in `skeletons.bin` beside the dataset. A stopped build resumes from the trees already done.
+2. Under **1 · The two clouds**, choose the reference as the **Baseline**. Under **2 · Build the skeletons**, press **Build skeletons for** the reference. A TreeQSM is fitted to every tree; the skeletons are kept in `skeletons.bin` beside the dataset. A stopped build resumes from the trees already done.
 
 #### 3. Register: coarse, then fine
 
@@ -3272,44 +3327,44 @@ Decide by how far off the target is:
 |---|---|
 | metres off, or tens of metres (a handheld GNSS, a local scanner frame) | **Cloud registration**, then Fine registration |
 | centimetres off, the two otherwise georeferenced | **Fine registration** alone, starting **As they stand** |
-| at an unknown heading and offset | Fine registration, starting from **Stem maps** or **Global search by surface features** |
+| at an unknown heading and offset | Fine registration, starting from **Stem maps** or **Surface features** |
 
 **Cloud registration** ([Cloud registration](#register)):
 
-1. **1. Reference and target**: the reference is the cloud with skeletons; the target is the cloud that is off.
-2. **2. Measure**: set **Search radius (m)** (30 m by default; how far the skeletons may have to move), keep **allow a small rotation** ticked, and press **Measure**. The skeletons are voted onto the target's stems and crowns and refined tree by tree. Read **Target is off by**, **Stems matched after the fit**, the RMSE and **Confidence**.
-3. **3. Check**: draw the skeletons over the target, or the two side by side under one camera.
-4. **4. Apply**: **Move** the target by the measured offset. This is a lossless georeference shift: no point is rewritten, and **Undo the move** shifts it back. A rotation is not applied by the shift; it stays in the stored measurement, which the transfer uses.
+1. **1 · The two clouds**: the **Reference** is the cloud with skeletons; the **Target** is the cloud that is off.
+2. **2 · Measure the offset**: set **Search radius** (30 m by default; how far the skeletons may have to move), keep **Allow a small rotation (up to ±3°)** ticked, and press **Measure the offset**. The skeletons are voted onto the target's stems and crowns and refined tree by tree. Read how far the target **is off by**, **Stems matched**, **Their RMSE** and **Confidence**.
+3. **3 · Check it by eye**: draw the skeletons over the target, or the two side by side under one camera.
+4. **4 · Move the target**: **Move** the target by the measured offset. This is a lossless georeference shift: no point is rewritten, and **Undo the move** (under **More options**) shifts it back. A rotation is not applied by the shift; it stays in the stored measurement, which the transfer uses.
 
 **Fine registration** ([Fine registration](#finereg)), for the last centimetres in six degrees of freedom:
 
-1. **1. Reference and moving**: pick the two datasets.
-2. **2. Start**: **As they stand** after Cloud registration; otherwise **Automatic coarse search by stems and crowns** (needs the ground in both), **Stem maps — where the stems stand, how thick they are**, **Global search by surface features**, **The stored skeleton alignment** or **A manual offset**.
-3. **3. Measure**: keep the defaults (**Objective** symmetric, **Freedom** full, **Finest cell (cm)** 5) and press **Measure**. Nothing moves yet. Read the error bars, **A moved point's uncertainty**, and **Constraint**: a flat field constrains only height and tilt, and the panel says so.
-4. **4. Apply**: **Write** the moved copy. A new dataset is written beside the source with every label kept; the source is never touched. Use the copy as the target from now on.
+1. **1 · The two clouds**: pick the **Reference** and the **Moving** dataset.
+2. **2 · Where the fit starts**: **As they stand** after Cloud registration; otherwise **Stems and crowns** (needs the ground in both), **Stem maps**, **Surface features**, **Stored skeleton alignment** or **An offset you know**.
+3. **3 · Measure**: keep the defaults (**Freedom** Full · 6, **Finest cell** 5 cm, and **More options** as they are) and press **Measure**. Nothing moves yet. Read the error bars, **A moved point's uncertainty**, and the constraint line under the headline: a flat field constrains only height and tilt, and the panel says so.
+4. **4 · Write the moved copy**: **Write** the moved copy. A new dataset is written beside the source with every label kept; the source is never touched. Use the copy as the target from now on.
 
 #### 4. Transfer the labels
 
-1. Back in Tree Skeleton Transfer, under **3. Transfer labels to target**, pick the **Target dataset**.
-2. If the panel says *The two clouds are not in the same height*, set **baseline height** and **target height** to the height above the ground surface (both need the ground class).
-3. Press **Transfer** and confirm. A target point within **Max NN distance** of a skeleton takes that tree's id and its stem or branch class; with **label points beyond the threshold** ticked (the default), a point farther out still takes the nearest tree's id, without a class, so a leafy crown stays with its tree. The target's existing labels are replaced.
-4. **4. Compare** shows baseline and target side by side under one camera, with **Save view** to come back to the same view later.
+1. Back in Tree Skeleton Transfer, under **1 · The two clouds**, pick the **Target**.
+2. If the panel says *The two clouds are not in the same height*, set the **Baseline** and **Target** heights under **More options** of **4 · Transfer the labels** to **Above its ground** for the side in elevation (it needs the ground class).
+3. Press **Transfer the labels to …** and confirm. A target point within **Max distance** of a skeleton takes that tree's id and its stem or branch class; with **Label points beyond the distance too** ticked (the default), a point farther out still takes the nearest tree's id, without a class, so a leafy crown stays with its tree. The target's existing labels are replaced.
+4. **5 · Compare side by side** shows baseline and target under one camera, with **Save view** to come back to the same view later.
 5. Open the target and review it with [Tree review](#review): new trees, fallen trees and points too far from any skeleton need your eye.
 
 #### 5. Measure the change
 
 **Tree growth** ([Tree growth](#growth)) — per tree, with the later epoch open:
 
-1. Choose the **Reference epoch** (the earlier dataset). Both must be segmented and have the terrain model.
-2. Set **Interval** (years; 5 by default), **Match radius** (1.5 m) and **Form factor** (0.50; the volume increment is basal area × height × form factor, not a QSM volume).
-3. Press **Compute growth**. Read **Matched trees**, **Mean ΔDBH**, **Mean ΔHeight**, **Σ Volume incr.**, **Harvested / fallen** and **Ingrowth / new**.
-4. **Colour trees by Δ DBH** or **by Δ height** shows it on the trees; **Export CSV** saves the table.
+1. Choose the **Earlier** scan. Both must be segmented and have the terrain model.
+2. Set **Years between** (5 by default); under **More options**, **Match radius** (1.5 m) and **Form factor** (0.50; the volume growth is basal area × height × form factor, not a QSM volume).
+3. Press **Measure growth**. Read **Matched trees**, **Mean Δ DBH**, **Mean Δ height**, **Volume growth**, **Harvested or fallen** and **New trees**.
+4. **Colour trees by Δ DBH** or **Colour trees by Δ height** shows it on the trees; **Export CSV…** saves the table.
 
 **M3C2 change detection** ([M3C2](#m3c2)) — for the surfaces, tree or not:
 
-1. With the later epoch open, pick the reference epoch.
-2. After a fine registration, press **Use the registration's error** so the level of detection counts the registration's own uncertainty (otherwise **Reg. error** is 0.02 m).
-3. Press **Compute M3C2**. The mean, median and standard deviation of change, and the share that is **Significant** at 95 %, appear in the panel; the change map is a layer in [Layers](#layers). Positive means the open cloud lies above the reference.
+1. With the later epoch open, pick the **Earlier** scan.
+2. After a fine registration, press **Use the registration's error** so the level of detection counts the registration's own uncertainty (otherwise **Registration error** is 20 mm).
+3. Press **Measure the change**. The mean, median and standard deviation of change, and the share that is **Significant** at 95 %, appear in the panel; the change map is a layer in [Layers](#layers). Positive means the open cloud lies above the earlier one.
 
 > A drone or aircraft cloud over a terrestrial plot? [ALS ↔ TLS join](#crosssensor) matches the crowns from above to the stems from the ground and reports the detection rate by diameter class.
 
@@ -3331,10 +3386,10 @@ Each dataset is one plot. For a stand measured on several plots, import each plo
 
 #### 1. Set the plot boundary
 
-1. Open **Plot boundary + expansion factors** in the **MEASURE** group ([Plot boundary](#plotbound)).
-2. Choose **Circular** — type the centre and **Radius (m)**, press **Pick centre from cloud**, or **Auto-fit** — or **Rectangular** — type **X min / max** and **Y min / max**, or **Auto-fit from tree bbox**.
+1. Open **Plot boundary** in the **MEASURE** group ([Plot boundary](#plotbound)).
+2. Choose **Circle** — type the **Centre** and **Radius**, press **Pick the centre in the view**, or **Fit to the trees** — or **Rectangle** — type **X** and **Y** min and max, or **Fit to the trees**.
 3. Press **Apply boundary**. It is saved beside the dataset as `plot.json`, and the Report, the Thinning simulator and the Inventory tab all read it.
-4. Choose the edge correction under **Edge corr** (the table below). The Inventory tab, the Thinning simulator and the report count boundary trees the same way.
+4. Choose the edge correction under **2 · Edge correction** (the table below). The Inventory tab, the Thinning simulator and the report count boundary trees the same way.
 5. Read **Stems / ha**, **Basal area / ha**, **Lorey's mean H** and, with a QSM, **Stem volume / ha** with its 95 % interval.
 
 | Edge correction | A tree near the boundary counts |
@@ -3347,39 +3402,39 @@ Each tree stands for its weight divided by the plot area in hectares — its exp
 
 #### 2. The stand summary
 
-1. Open the **Inventory** tab ([Inventory](#inventory-module)), pick the **Dataset** and press **Analyze inventory**.
+1. Open the **Inventory** tab ([Inventory](#inventory-module)), pick the **Dataset** and press **Analyse the stand**.
 2. Read the cards — **Trees**, **Stems/ha**, **Mean height**, **Dominant height**, **Mean DBH**, **Basal/ha** — then the DBH and height distributions, the DBH × height scatter and the tree map.
-3. Check the line under the cards: per-hectare figures use the plot boundary when one is set, otherwise the dataset's bounding box, which overstates the area of an irregular plot.
+3. Check **Stand area** on the left: per-hectare figures use the plot boundary when one is set, otherwise the dataset's bounding box, which overstates the area of an irregular plot.
 
 #### 3. Canopy density
 
-1. Open **Forestry density metrics** in the **ANALYSE** group ([Density metrics](#density)). It needs the terrain model.
-2. Keep **Cell size (m)** 2, **Min height (m)** 0.2 and **Canopy threshold (m)** 2, or set your own, and press **Compute density metrics**.
+1. Open **Density metrics** in the **ANALYSE** group ([Density metrics](#density)). It needs the terrain model.
+2. Keep **Cell size** 2 m, **Lowest return** 0.2 m and **Canopy from** 2 m, or set your own, and press **Compute the metrics**.
 3. Twelve height-above-ground rasters are written to the dataset's `density/` folder (`.asc` and `.tif`) and can colour the ground; the **Plot summary** adds Lorey's mean height, dominant height and plot basal area. **Export CSV** saves it, and the report takes the summary from here.
 
 #### 4. Log assortments
 
-1. Open **Stem bucking (log assortments)** ([Stem bucking](#bucking)). It needs the stem QSM.
-2. Set **Stump height (m)** (0.10) and the **Currency**, and check the assortments: Sawlog to a 16 cm top, Pulpwood to 7 cm, Energy to 5 cm, each with its log lengths and price per m³. Your table is kept for every project, and [Stem taper](#taper) uses it too.
-3. Read the **Plot totals** and **Total revenue**; **Export CSV** gives the logs per tree. Stump, logs and residue add up to the QSM's stem volume.
+1. Open **Stem bucking** ([Stem bucking](#bucking)). It needs the stem QSM.
+2. Under **1 · Your market**, set **Stump height** (0.10 m) and the **Currency**, and check the assortments: Sawlog to a 16 cm top, Pulpwood to 7 cm, Energy to 5 cm, each with its log lengths and price per m³. Your table is kept for every project, and [Stem taper](#taper) uses it too.
+3. Read **2 · Plot totals** and **Total revenue**; **Export CSV** gives the logs per tree. Stump, logs and residue add up to the QSM's stem volume.
 
 #### 5. A thinning plan
 
-1. Open **Thinning simulator (harvennus)** ([Thinning simulator](#thinning)); press **Compute per-tree metrics** if it asks.
-2. Set **Target BA (m²/ha)** (18 by default) and the **Strategy**: low thinning, quality, mixed or high thinning.
-3. Set the **Strip roads (ajourat)**: **Heading (°)**, **Spacing (m)** 20, **Width (m)** 4, and the **Boom reach (m)** 10.
-4. Read what is removed — **Basal area (m²/ha)**, **Trees**, **Volume**, **Revenue (est.)** — and **Export removed CSV**. The plan is advice only: nothing in the cloud changes.
+1. Open **Thinning simulator** ([Thinning simulator](#thinning)); press **Measure the trees** if it asks.
+2. Under **1 · Target**, set the **Basal area to leave** (18 m²/ha by default) and **Which trees go first**: low thinning, quality, mixed or high thinning.
+3. Under **2 · Strip roads**, set the **Heading** and the **Spacing** (20 m); **Width and reach** holds the **Width** (4 m) and the **Boom reach** (10 m).
+4. Read **3 · The plan** — **Basal area**, **Trees**, **Volume removed**, **Revenue (est.)** — and press **Export the harvest list (CSV)**. The plan is advice only: nothing in the cloud changes.
 
 #### 6. Write the report
 
-1. Open **One-click report (HTML / PDF)** in the **ANALYSE** group ([Report](#report)).
-2. Fill in **Project name** and **Description**; check **Plot area (ha)**, the **Fallback species** and the currency.
-3. Under **Report sections**, each section says whether its data is there — per-tree metrics, QSM volume, biomass, density metrics, field validation, tree growth, M3C2, stem taper. Compute what is missing in its panel first.
-4. Press **Download report** for one self-contained `.html` file, or **Open preview**. To get a PDF, print the HTML from the browser.
+1. Open **Report** in the **ANALYSE** group ([Report](#report)).
+2. Fill in **Project name** and **Description**; under **More options**, above the button, check the **Plot area**, the **Fallback species** and the currency.
+3. Under **2 · What goes in**, each part says whether its data is there — tree measurements, stem volume, biomass, density metrics, field validation, tree growth, M3C2, stem taper. Compute what is missing in its panel first.
+4. Press **Save the report…** for one self-contained `.html` file, or **Preview**. To get a PDF, print the HTML from the browser.
 
 > The report states where its plot area came from — a measured boundary, a bounding box or your own figure — and every per-hectare number divides by it. With the boundary, it also counts only the trees inside it, with your edge correction. Set the boundary first.
 
-See also: [Plot boundary](#plotbound) · [The Inventory tab](#inventory-module) · [Density metrics](#density) · [Stem bucking](#bucking) · [Thinning simulator](#thinning) · [One-click report](#report) · [Stem volume, biomass and carbon](#workflow-qsm-biomass) · [Command line and automation](#command-line)
+See also: [Plot boundary](#plotbound) · [The Inventory tab](#inventory-module) · [Density metrics](#density) · [Stem bucking](#bucking) · [Thinning simulator](#thinning) · [Report](#report) · [Stem volume, biomass and carbon](#workflow-qsm-biomass) · [Command line and automation](#command-line)
 
 <a id="workflow-tiles"></a>
 
@@ -3442,7 +3497,7 @@ Most results are files already: a panel writes them beside the dataset, or a but
 
 #### The point cloud: File → Export…
 
-The cloud with every edit — tree ids, stem / branch / leaf labels, classes, deadwood and any extra columns — leaves through one dialog, **Export cloud**. Open it from **File → Export…** or **Export cloud** in [History](#history). It saves your edits first.
+The cloud with every edit — tree ids, stem / branch / leaf labels, classes, deadwood and any extra columns — leaves through one dialog, **Export cloud**. Open it from **File → Export…** or **Export cloud…** in [History](#history). It saves your edits first.
 
 1. **Format**: **LAS**, **LAZ** (compressed), **Text**, **PLY** or **E57**. For LAS and LAZ, the **Version**: **1.2** for older tools, **1.4** for every class code. A cloud LAS 1.2 cannot hold is written as 1.4 and the export says so. Text asks for the **Delimiter** and a **header line**; PLY can be **ascii**.
 2. **Columns**: the line says what goes in — X Y Z and the returns always, then tree ids, stem / branch / leaf, classification, intensity, the deadwood ids, the standard fields (GPS time, colour, scan angle and the other fields of the record) and every extra column. **Choose…** unticks any of them.
@@ -3475,25 +3530,25 @@ The tree id and the semantic label travel as Extra Bytes columns named `tree_id`
 | Where | Button | Rows |
 |---|---|---|
 | Metrics tab | **Export CSV** | one per tree: metrics, QSM volume and CI, biomass, carbon, CO₂e |
-| QC — flags | **CSV** | every flag, every severity |
+| QC flags | **Export CSV** | every flag, every severity |
 | Stems | **Stems CSV**, **Readings CSV** | one per stem; one per diameter reading |
 | Branches | **Branches CSV**, **Measurements CSV** | one per branch; one per reading |
 | Height, Virtual caliper, Click-to-measure-tree | **CSV** | the kept readings |
 | Tree growth, Stem taper, ALS ↔ TLS join | **Export CSV** | one per tree or section |
 | Density metrics, Stem bucking | **Export CSV** | the plot summary; logs per tree |
-| Thinning simulator | **Export removed CSV** | the trees to remove |
+| Thinning simulator | **Export the harvest list (CSV)** | the trees to remove |
 
 #### Survey outputs
 
-[Survey](#survey) writes into the dataset folder: lines and areas as GeoJSON, DXF and CSV (**Save line (GeoJSON, DXF, CSV)**) in `survey/`; contour lines as GeoJSON and DXF in `terrain/`; volume difference rasters (GeoTIFF) with a JSON summary; ortho images as PNG with a world file and as GeoTIFF; profiles as CSV, SVG and DXF; meshes as PLY and optionally OBJ, STL and DXF in `mesh/`; and points as DXF, a layer per class (**Write DXF**). Each tab adds its own ending to the **File name** (`survey_volume.tif`, `survey_profile.dxf`, …), and a run never replaces a file: it takes the next free name.
+[Survey](#survey) writes into the dataset folder: lines and areas as GeoJSON, DXF and CSV (**Save the line (GeoJSON, DXF, CSV)**) in `survey/`; contour lines as GeoJSON and DXF in `terrain/`; volume difference rasters (GeoTIFF) with a JSON summary; ortho images as PNG with a world file and as GeoTIFF; profiles as CSV, SVG and DXF; meshes as PLY and optionally OBJ, STL and DXF in `mesh/`; and points as DXF, a layer per class (**Write DXF**). Each tool adds its own ending to the **File name** (`survey_volume.tif`, `survey_profile.dxf`, …), and a run never replaces a file: it takes the next free name.
 
 #### Models, skeletons, reports, images and video
 
 - **QSM** — **Export .qsm** in the Metrics tab writes `.qsm` files with a `forest.qsf` manifest, `trees.obj` and `trees.ply` into the dataset's `qsm/` folder ([Stem volume, biomass and carbon](#workflow-qsm-biomass)).
 - **Skeletons** — [Tree Skeleton Transfer](#tst) exports the skeletons as TXT, CSV, PLY, LAS or LAZ, for the whole plot or one file per tree, and side-by-side images of a comparison.
-- **Report** — **Download report** in [Report](#report): one self-contained HTML file; print it to PDF from a browser.
+- **Report** — **Save the report…** in [Report](#report): one self-contained HTML file; print it to PDF from a browser.
 - **Figures** — the [Figures tab](#figures-module) renders publication images (PNG) with a specification beside each, so an image can be made again.
-- **Video** — in [Views & video](#viewtools), **Record a video of the next animation**, then play a fly-through, a slice or a time lapse: saved as MP4 where the system can encode it, otherwise WebM.
+- **Video** — in [Views & video](#viewtools), under **Animation**, pick a fly-through, a slice or a time lapse, tick **Record as a video** and play it: saved as MP4 where the system can encode it, otherwise WebM.
 
 #### New datasets
 
@@ -3505,7 +3560,7 @@ The dialog's **More options → Tiles → Split into tiles on a grid** writes on
 
 > A file you send on contains whatever the export put in it — the coordinates, the tree ids, any extra columns. Untick what the recipient should not get.
 
-See also: [File formats](#file-formats) · [Saving, undo and where edits live](#saving) · [History](#history) · [Survey](#survey) · [Terrain](#ground) · [The Metrics tab](#metrics-module) · [One-click report](#report) · [Views & video](#viewtools) · [The Figures tab](#figures-module) · [Tree Skeleton Transfer](#tst)
+See also: [File formats](#file-formats) · [Saving, undo and where edits live](#saving) · [History](#history) · [Survey](#survey) · [Terrain](#ground) · [The Metrics tab](#metrics-module) · [Report](#report) · [Views & video](#viewtools) · [The Figures tab](#figures-module) · [Tree Skeleton Transfer](#tst)
 
 ## Reference
 
@@ -3979,7 +4034,7 @@ The words this guide and the program use, grouped by subject.
 | **Slab** | A thin slice of the cloud between two parallel planes |
 | **Isolate** | Show one tree alone; <kbd>I</kbd> |
 | **HPR** | Hidden point removal: showing only what a scanner at one position could see (Scan inspection) |
-| **Patches, bake** | Saved edits are kept beside the points in `patches.bin`; **Bake edits to disk** folds them into the points |
+| **Patches, bake** | Saved edits are kept beside the points in `patches.bin`; **Bake edits to disk…** (History → More options) folds them into the points |
 
 See also: [PointCloudLabeler at a glance](#overview) · [Tree ids and labels](#labels) · [File formats](#file-formats) · [Stem volume, biomass and carbon](#workflow-qsm-biomass) · [From trees to an inventory report](#workflow-inventory-report)
 

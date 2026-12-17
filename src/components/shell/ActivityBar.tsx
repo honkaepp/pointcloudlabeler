@@ -8,7 +8,6 @@
 
 import { createContext, useContext, useEffect, useState } from 'react';
 import { useOctreeShell, countActiveFilters, type PanelId } from './OctreeShellContext';
-import { PRODUCT_NAME, brandMonogram } from '../PointCloudLabelerLogo';
 import { SurveyIcon } from './SurveyPanel';
 import { ViewToolsIcon } from './ViewToolsPanel';
 import { shortName } from './activityNames';
@@ -71,16 +70,6 @@ export default function ActivityBar({ onOpenFile, disabled }: Props) {
         zIndex: 30,
       }}
     >
-      {/* Brand monogram. Derived from the product name rather than
-          typed — it used to be the literal `T·R`, which no rename and
-          no grep could find because the name was not in the string. */}
-      <div
-        className="mono text-[10px] font-semibold text-center w-full"
-        style={{ color: 'var(--accent)', letterSpacing: '0.10em' }}
-        title={PRODUCT_NAME}
-      >
-        {brandMonogram()}
-      </div>
       {/* The names of the tools beside their icons, or not. */}
       <button
         type="button"
@@ -127,7 +116,7 @@ export default function ActivityBar({ onOpenFile, disabled }: Props) {
         <PanelToggle id="slab" label="Cross-section slab" disabled={disabled} active={visiblePanels.has('slab')} onClick={() => togglePanel('slab')}>
           <IconSlab />
         </PanelToggle>
-        <PanelToggle id="scaninspect" label="Scan inspection — HPR + panorama" disabled={disabled} active={visiblePanels.has('scaninspect')} onClick={() => togglePanel('scaninspect')}>
+        <PanelToggle id="scaninspect" label="Scan inspection — what the scanner saw from one spot: a panorama, and the points it could not have seen hidden" disabled={disabled} active={visiblePanels.has('scaninspect')} onClick={() => togglePanel('scaninspect')}>
           <IconScanInspect />
         </PanelToggle>
       </ActivityGroup>
@@ -158,37 +147,37 @@ export default function ActivityBar({ onOpenFile, disabled }: Props) {
       <ActivityGroup id="measure" label="MEASURE" title="Measuring trees and the plot" open={groupOpen('measure')} onToggle={() => toggleGroup('measure')}
         active={['survey', 'height', 'caliper', 'treehandle', 'stems', 'centerline', 'taper', 'plotbound'].some((p) => visiblePanels.has(p as PanelId))}>
         {/* Measuring, contours, volumes, change, ortho images, profiles. */}
-        <PanelToggle id="survey" label="Survey — measure lines and areas, contour lines, volumes, voxel change, ortho images, section profiles" disabled={disabled} active={visiblePanels.has('survey')} onClick={() => togglePanel('survey')}>
+        <PanelToggle id="survey" label="Survey — lines and areas, contours, volumes, change, ortho images, profiles, meshes, DXF" disabled={disabled} active={visiblePanels.has('survey')} onClick={() => togglePanel('survey')}>
           <SurveyIcon />
         </PanelToggle>
-        <PanelToggle id="height" label="Height — click two points (a root and a top): the height and distance between them on a scale with lines every few metres" disabled={disabled} active={visiblePanels.has('height')} onClick={() => togglePanel('height')}>
+        <PanelToggle id="height" label="Height — the height between two clicked points, on a scale in the view" disabled={disabled} active={visiblePanels.has('height')} onClick={() => togglePanel('height')}>
           <IconHeight />
         </PanelToggle>
-        <PanelToggle id="caliper" label="Virtual caliper (click any stem)" disabled={disabled} active={visiblePanels.has('caliper')} onClick={() => togglePanel('caliper')}>
+        <PanelToggle id="caliper" label="Virtual caliper — a stem's diameter where you click it" disabled={disabled} active={visiblePanels.has('caliper')} onClick={() => togglePanel('caliper')}>
           <IconCaliper />
         </PanelToggle>
-        <PanelToggle id="treehandle" label="Click-to-measure-tree (DBH + height + lean + crown)" disabled={disabled} active={visiblePanels.has('treehandle')} onClick={() => togglePanel('treehandle')}>
+        <PanelToggle id="treehandle" label="Click-to-measure-tree — DBH, height, crown and lean of a tree from one click on its stem" disabled={disabled} active={visiblePanels.has('treehandle')} onClick={() => togglePanel('treehandle')}>
           <IconTreeHandle />
         </PanelToggle>
-        <PanelToggle id="stems" label="Stems — calipers at DBH, d6 or any height above the ground, a taper series, tree height and stem length" disabled={disabled} active={visiblePanels.has('stems')} onClick={() => togglePanel('stems')}>
+        <PanelToggle id="stems" label="Stems — DBH, d6, a taper series, height and length of one tree's stem" disabled={disabled} active={visiblePanels.has('stems')} onClick={() => togglePanel('stems')}>
           <IconStems />
         </PanelToggle>
-        <PanelToggle id="centerline" label="Stem centerline extraction (trunk polylines)" disabled={disabled} active={visiblePanels.has('centerline')} onClick={() => togglePanel('centerline')}>
+        <PanelToggle id="centerline" label="Stem centerlines — the line up every segmented stem, with its length and lean" disabled={disabled} active={visiblePanels.has('centerline')} onClick={() => togglePanel('centerline')}>
           <IconCenterline />
         </PanelToggle>
-        <PanelToggle id="taper" label="Stem taper — per-tree diameter profile, volume & log bucking" disabled={disabled} active={visiblePanels.has('taper')} onClick={() => togglePanel('taper')}>
+        <PanelToggle id="taper" label="Stem taper — one stem's diameter profile, volume and logs, from a click" disabled={disabled} active={visiblePanels.has('taper')} onClick={() => togglePanel('taper')}>
           <IconStemTaper />
         </PanelToggle>
-        <PanelToggle id="plotbound" label="Plot boundary + expansion factors" disabled={disabled} active={visiblePanels.has('plotbound')} onClick={() => togglePanel('plotbound')}>
+        <PanelToggle id="plotbound" label="Plot boundary — the plot area per-hectare figures use, with edge correction" disabled={disabled} active={visiblePanels.has('plotbound')} onClick={() => togglePanel('plotbound')}>
           <IconPlotBound />
         </PanelToggle>
       </ActivityGroup>
       <ActivityGroup id="analyse" label="ANALYSE" title="Quality, metrics and reports" open={groupOpen('analyse')} onToggle={() => toggleGroup('analyse')}
         active={['qc', 'pointqc', 'rescan', 'validation', 'density', 'bucking', 'thinning', 'report'].some((p) => visiblePanels.has(p as PanelId))}>
-        <PanelToggle id="qc" label="QC — flag suspect trees" disabled={disabled} active={visiblePanels.has('qc')} onClick={() => togglePanel('qc')}>
+        <PanelToggle id="qc" label="QC flags — the trees whose measurements look wrong, worst first" disabled={disabled} active={visiblePanels.has('qc')} onClick={() => togglePanel('qc')}>
           <IconQc />
         </PanelToggle>
-        <PanelToggle id="pointqc" label="Point QC — reflectance / outlier / wind" disabled={disabled} active={visiblePanels.has('pointqc')} onClick={() => togglePanel('pointqc')}>
+        <PanelToggle id="pointqc" label="Point QC — mark the stray, glinting and wind-moved points of each tree" disabled={disabled} active={visiblePanels.has('pointqc')} onClick={() => togglePanel('pointqc')}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
             <path d="M2 12.5h12" />
             <circle cx="5" cy="9" r="0.9" />
@@ -197,43 +186,43 @@ export default function ActivityBar({ onOpenFile, disabled }: Props) {
             <path d="M12.6 3.4l2 2M14.6 3.4l-2 2" />
           </svg>
         </PanelToggle>
-        <PanelToggle id="rescan" label="Rescan advisor — coverage heatmap" disabled={disabled} active={visiblePanels.has('rescan')} onClick={() => togglePanel('rescan')}>
+        <PanelToggle id="rescan" label="Rescan advisor — how well each stem was seen, and where to scan next" disabled={disabled} active={visiblePanels.has('rescan')} onClick={() => togglePanel('rescan')}>
           <IconRescan />
         </PanelToggle>
-        <PanelToggle id="validation" label="Field-data validation" disabled={disabled} active={visiblePanels.has('validation')} onClick={() => togglePanel('validation')}>
+        <PanelToggle id="validation" label="Field validation — your field DBH and heights against the program's" disabled={disabled} active={visiblePanels.has('validation')} onClick={() => togglePanel('validation')}>
           <IconValidation />
         </PanelToggle>
-        <PanelToggle id="density" label="Forestry density metrics" disabled={disabled} active={visiblePanels.has('density')} onClick={() => togglePanel('density')}>
+        <PanelToggle id="density" label="Density metrics — height statistics and maps of the returns" disabled={disabled} active={visiblePanels.has('density')} onClick={() => togglePanel('density')}>
           <IconDensity />
         </PanelToggle>
-        <PanelToggle id="bucking" label="Stem bucking (log assortments)" disabled={disabled} active={visiblePanels.has('bucking')} onClick={() => togglePanel('bucking')}>
+        <PanelToggle id="bucking" label="Stem bucking — logs, volume and value of every modelled stem" disabled={disabled} active={visiblePanels.has('bucking')} onClick={() => togglePanel('bucking')}>
           <IconBucking />
         </PanelToggle>
-        <PanelToggle id="thinning" label="Thinning simulator (harvennus)" disabled={disabled} active={visiblePanels.has('thinning')} onClick={() => togglePanel('thinning')}>
+        <PanelToggle id="thinning" label="Thinning simulator — strip roads and the trees to take out" disabled={disabled} active={visiblePanels.has('thinning')} onClick={() => togglePanel('thinning')}>
           <IconThinning />
         </PanelToggle>
-        <PanelToggle id="report" label="One-click report (HTML / PDF)" disabled={disabled} active={visiblePanels.has('report')} onClick={() => togglePanel('report')}>
+        <PanelToggle id="report" label="Report — everything measured, in one HTML file to print or share" disabled={disabled} active={visiblePanels.has('report')} onClick={() => togglePanel('report')}>
           <IconReport />
         </PanelToggle>
       </ActivityGroup>
       <ActivityGroup id="compare" label="COMPARE" title="Two clouds: registration, change, growth, transfer" open={groupOpen('compare')} onToggle={() => toggleGroup('compare')}
         active={['register', 'finereg', 'm3c2', 'growth', 'tst', 'crosssensor'].some((p) => visiblePanels.has(p as PanelId))}>
-        <PanelToggle id="register" label="Cloud registration — put two clouds of one plot on each other: skeletons → target trees, lossless georeference shift" disabled={disabled} active={visiblePanels.has('register')} onClick={() => togglePanel('register')}>
+        <PanelToggle id="register" label="Cloud registration — move one cloud onto another by matching their trees" disabled={disabled} active={visiblePanels.has('register')} onClick={() => togglePanel('register')}>
           <IconRegister />
         </PanelToggle>
-        <PanelToggle id="finereg" label="Fine registration — two datasets on each other in six degrees of freedom: symmetric ICP with error bars, written as a moved copy" disabled={disabled} active={visiblePanels.has('finereg')} onClick={() => togglePanel('finereg')}>
+        <PanelToggle id="finereg" label="Fine registration — fit two clouds to the millimetre, with error bars; writes a moved copy" disabled={disabled} active={visiblePanels.has('finereg')} onClick={() => togglePanel('finereg')}>
           <IconFineRegister />
         </PanelToggle>
-        <PanelToggle id="m3c2" label="M3C2 — multi-temporal change / growth between two epochs" disabled={disabled} active={visiblePanels.has('m3c2')} onClick={() => togglePanel('m3c2')}>
+        <PanelToggle id="m3c2" label="M3C2 — how far the surface moved between two scans, and what is more than noise" disabled={disabled} active={visiblePanels.has('m3c2')} onClick={() => togglePanel('m3c2')}>
           <IconM3C2 />
         </PanelToggle>
-        <PanelToggle id="growth" label="Tree growth — per-tree DBH / height / volume increment between two epochs" disabled={disabled} active={visiblePanels.has('growth')} onClick={() => togglePanel('growth')}>
+        <PanelToggle id="growth" label="Tree growth — each tree's DBH, height and volume growth between two scans" disabled={disabled} active={visiblePanels.has('growth')} onClick={() => togglePanel('growth')}>
           <IconTreeGrowth />
         </PanelToggle>
-        <PanelToggle id="tst" label="Tree Skeleton Transfer (TST) — baseline → target labels" disabled={disabled} active={visiblePanels.has('tst')} onClick={() => togglePanel('tst')}>
+        <PanelToggle id="tst" label="Tree Skeleton Transfer — carry tree ids and stem / branch labels from a segmented scan to another" disabled={disabled} active={visiblePanels.has('tst')} onClick={() => togglePanel('tst')}>
           <IconSkeletonTransfer />
         </PanelToggle>
-        <PanelToggle id="crosssensor" label="ALS ↔ TLS join — match airborne crowns to ground-based stems, detection rate by diameter class" disabled={disabled} active={visiblePanels.has('crosssensor')} onClick={() => togglePanel('crosssensor')}>
+        <PanelToggle id="crosssensor" label="ALS ↔ TLS join — pair airborne trees with ground-measured stems; detection by tree size" disabled={disabled} active={visiblePanels.has('crosssensor')} onClick={() => togglePanel('crosssensor')}>
           <IconCrossSensor />
         </PanelToggle>
       </ActivityGroup>
@@ -268,9 +257,9 @@ function ActivityGroup({ id, label, title, open, onToggle, active, children }: {
   return (
     <>
       <button type="button" onClick={onToggle} data-group={id} title={`${title} — click to ${open ? 'fold' : 'unfold'}`}
-        className={`w-full mono flex items-center ${wide ? 'justify-start gap-1' : 'justify-center gap-0.5'} shrink-0`}
-        style={{ fontSize: wide ? 9 : 8, letterSpacing: '0.08em', color: active && !open ? 'var(--accent)' : 'var(--text-mute)', background: 'none', border: 'none', padding: wide ? '7px 0 2px 4px' : '5px 0 1px', cursor: 'pointer' }}>
-        <span style={{ fontSize: 7 }}>{open ? '▾' : '▸'}</span>
+        className={`w-full flex items-center ${wide ? 'justify-start gap-1.5' : 'justify-center gap-0.5'} shrink-0`}
+        style={{ fontSize: wide ? 10.5 : 9, fontWeight: 600, letterSpacing: '0.08em', color: active && !open ? 'var(--accent)' : 'var(--text-mute)', background: 'none', border: 'none', padding: wide ? '9px 0 3px 6px' : '6px 0 2px', cursor: 'pointer' }}>
+        <span style={{ fontSize: wide ? 9 : 7 }}>{open ? '▾' : '▸'}</span>
         <span>{label}</span>
         {active && !open && <span className="rounded-full" style={{ width: 4, height: 4, background: 'var(--accent)', marginLeft: 2 }} />}
       </button>

@@ -131,12 +131,12 @@ export default function BranchReview() {
   const mark = cur ? f.tieMarks[cur.id] : undefined;
   return (
     <div className="flex flex-col gap-1.5 rounded-md p-1.5" style={{ border: '1px solid color-mix(in oklch, var(--accent) 45%, transparent)' }}>
-      <div className="flex items-center justify-between mono text-[10.5px]" style={{ color: 'var(--text)' }}>
+      <div className="flex items-center justify-between text-[11.5px]" style={{ color: 'var(--text)' }}>
         <span>Branch review · {Math.min(r.index + 1, total)} / {total}</span>
-        <span className="text-[9.5px]" style={{ color: 'var(--text-mute)' }}>{looked} looked at</span>
+        <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>{looked} looked at</span>
       </div>
       {cur && (
-        <div className="flex flex-col gap-0.5 mono text-[9.5px]" style={{ color: 'var(--text-dim)', lineHeight: 1.45 }}>
+        <div className="flex flex-col gap-0.5 text-[11px]" style={{ color: 'var(--text-dim)', lineHeight: 1.45 }}>
           <span>
             tree {cur.tree} → or tree {cur.other} · {cur.points.toLocaleString()} points · tie {(cur.ratio * 100).toFixed(1)} %
             {mark ? ` · ${mark === 'ok' ? '✓ right' : '→ moved'}` : ''}
@@ -145,20 +145,20 @@ export default function BranchReview() {
         </div>
       )}
       <div className="flex gap-1">
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={() => go(-1)} disabled={r.index === 0} title={`Previous branch${keySuffix(keys['forestReview.prev'])}`}>◀</button>
-        <button type="button" className="btn btn-primary !h-6 flex-[2] justify-center mono text-[10px]" onClick={accept} title={`The branch is right where it is: mark it and go on${keySuffix(keys['forestReview.ok'])}`}>Right ▶</button>
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={() => go(1)} disabled={r.index >= total - 1} title={`Next branch without marking${keySuffix(keys['forestReview.next'])}`}>▶</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center text-[11px]" onClick={() => go(-1)} disabled={r.index === 0} title={`Previous branch${keySuffix(keys['forestReview.prev'])}`}>◀</button>
+        <button type="button" className="btn btn-primary !h-6 flex-[2] justify-center text-[11px]" onClick={accept} title={`The branch is right where it is: mark it and go on${keySuffix(keys['forestReview.ok'])}`}>Right ▶</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center text-[11px]" onClick={() => go(1)} disabled={r.index >= total - 1} title={`Next branch without marking${keySuffix(keys['forestReview.next'])}`}>▶</button>
       </div>
       <div className="flex gap-1">
-        <button type="button" className="btn !h-6 flex-[2] justify-center mono text-[10px]" disabled={busy || !cur || mark === 'moved'} onClick={() => void move()}
+        <button type="button" className="btn !h-6 flex-[2] justify-center text-[11px]" disabled={busy || !cur || mark === 'moved'} onClick={() => void move()}
           title={`Give the branch's points to the other tree — an edit like any other, ${undoKey} undoes it${keySuffix(keys['branchReview.move'])}`}>
           {cur ? `Move to tree ${cur.other}` : 'Move'}
         </button>
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" disabled={!cur} onClick={look} title={`Back to the branch${keySuffix(keys['branchReview.look'])}`}>Look</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center text-[11px]" disabled={!cur} onClick={look} title={`Back to the branch${keySuffix(keys['branchReview.look'])}`}>Look</button>
       </div>
-      {note && <div className="mono text-[9.5px]" style={{ color: note.warn ? 'var(--danger, #f87171)' : 'var(--text-dim)', lineHeight: 1.4 }}>{note.text}</div>}
+      {note && <div className="text-[11px]" style={{ color: note.warn ? 'var(--danger, #f87171)' : 'var(--text-dim)', lineHeight: 1.4 }}>{note.text}</div>}
       <div className="flex gap-1">
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={exit} title={`End the review${keySuffix(keys['forestReview.end'])}`}>End review</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center text-[11px]" onClick={exit} title={`End the review${keySuffix(keys['forestReview.end'])}`}>End review</button>
       </div>
     </div>
   );

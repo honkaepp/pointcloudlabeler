@@ -181,6 +181,17 @@ pub fn current_project(state: &AppState) -> Option<ProjectState> {
     guard.as_ref().map(payload)
 }
 
+/// `p` as a full path, without `.` steps: relative to the working
+/// directory when it is relative.
+pub(crate) fn absolute(p: &std::path::Path) -> PathBuf {
+    let joined = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().map(|d| d.join(p)).unwrap_or_else(|_| p.to_path_buf())
+    };
+    joined.components().filter(|c| !matches!(c, std::path::Component::CurDir)).collect()
+}
+
 /// Make a project folder (project.json, clouds/, project.db) and open it.
 pub fn create_project(state: &AppState, opts: CreateOptions) -> AppResult<ProjectState> {
     if opts.folder.is_empty() {
@@ -189,7 +200,7 @@ pub fn create_project(state: &AppState, opts: CreateOptions) -> AppResult<Projec
     if opts.name.is_empty() {
         return Err(AppError::msg("name is required"));
     }
-    let folder = crate::fsgrant::os_path(&opts.folder);
+    let folder = absolute(&crate::fsgrant::os_path(&opts.folder));
     if folder.join(PROJECT_FILE).exists() {
         return Err(AppError::msg(format!(
             "A project already exists in {}",
@@ -225,6 +236,11 @@ pub fn create_project(state: &AppState, opts: CreateOptions) -> AppResult<Projec
 /// Open the project in `folder`, closing whatever was open, and put it
 /// at the top of the recent list.
 pub fn open_project(state: &AppState, folder: &std::path::Path) -> AppResult<ProjectState> {
+    // A folder given relative to where a command was run is kept, and
+    // listed among the recent projects, by its full path: the window
+    // started elsewhere could not find `./plot` again.
+    let folder_abs = absolute(folder);
+    let folder = folder_abs.as_path();
     if !is_project_folder(folder) {
         return Err(AppError::msg(format!(
             "Not a project folder: {}",
@@ -415,4 +431,20 @@ pub fn project_remove_recent(app: AppHandle, folder: String) -> Vec<String> {
     let list = remove_recent(&folder);
     crate::menu::apply(&app);
     list
+}
+
+#[cfg(test)]
+mod absolute_path_tests {
+    use super::absolute;
+    use std::path::Path;
+
+    #[test]
+    fn a_relative_project_folder_is_kept_by_its_full_path() {
+        let cwd = std::env::current_dir().unwrap();
+        assert_eq!(absolute(Path::new("./plot")), cwd.join("plot"));
+        assert_eq!(absolute(Path::new("plot")), cwd.join("plot"));
+        let abs = cwd.join("a").join("b");
+        assert_eq!(absolute(&abs), abs);
+        assert!(!absolute(Path::new("./x/./y")).to_string_lossy().contains("/./"));
+    }
 }

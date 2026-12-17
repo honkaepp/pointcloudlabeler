@@ -11,6 +11,7 @@
 import { useState } from 'react';
 import E57ImportDialog from './E57ImportDialog';
 import E57ScanList from './E57ScanList';
+import { ImporterCard, type Status } from './dataParts';
 
 export interface E57ScanPosition {
   id: string;
@@ -43,88 +44,49 @@ export interface E57ProjectSummary {
 interface Props {
   projects: E57ProjectSummary[];
   onChange: () => void | Promise<void>;
-  onStatus: (s: { kind: 'ok' | 'err' | 'info'; msg: string } | null) => void;
 }
 
-export default function E57ProjectPanel({ projects, onChange, onStatus }: Props) {
+export default function E57ProjectPanel({ projects, onChange }: Props) {
   const [importOpen, setImportOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(projects[0]?.id ?? null);
-  const selected = projects.find(p => p.id === selectedId) ?? null;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // What the last action here came to, shown under its button.
+  const [status, setStatus] = useState<Status>(null);
+  // The first file until another is picked — the list arrives after
+  // the first render, so a selection taken then would stay empty.
+  const selected = projects.find(p => p.id === selectedId) ?? projects[0] ?? null;
 
   return (
     <>
-      <div className="rounded-md" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <div className="flex items-center px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
-          <div className="flex-1 min-w-0">
-            <div className="text-[12.5px]" style={{ color: 'var(--text)' }}>E57 files</div>
-            <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>
-              ASTM E2807, the open exchange format: an E57 written by any terrestrial or mobile scanner, or by the software that registers its scans.
-            </div>
+      <ImporterCard
+        title="E57 files"
+        lead="The open exchange format (ASTM E2807): an E57 written by any terrestrial or mobile scanner, or by the software that registers its scans."
+        importLabel="+ Import E57 file"
+        importTitle="Pick a .e57 file on disk"
+        onImport={() => setImportOpen(true)}
+        items={projects.map(p => ({
+          id: p.id, name: p.name,
+          meta: `${p.scanPositions.length} scan position${p.scanPositions.length === 1 ? '' : 's'}${p.libraryVersion ? ` · ${p.libraryVersion.split(' ')[0]}` : ''}`,
+        }))}
+        selectedId={selected?.id ?? null}
+        onSelect={(id) => { setSelectedId(id); setStatus(null); }}
+        status={status}
+        empty={<>
+          <div className="text-[12.5px]" style={{ color: 'var(--text-dim)' }}>No E57 files yet.</div>
+          <div className="text-[11.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
+            Import an <span className="mono">.e57</span> file to list its scan positions, then merge the ones you want — cropped if you like — into one LAS or LAZ for the Editor.
           </div>
-          <button
-            className="btn btn-primary !h-8 !px-3 mono text-[11.5px]"
-            onClick={() => setImportOpen(true)}
-            title="Pick a .e57 file on disk"
-          >+ Import E57 file</button>
-        </div>
-
-        {projects.length === 0 ? (
-          <div className="p-6 text-center">
-            <div className="mono text-[12px]" style={{ color: 'var(--text-dim)', marginBottom: 4 }}>
-              No E57 files yet.
-            </div>
-            <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-              Import an <span style={{ color: 'var(--text-dim)' }}>.e57</span> file to list its scan positions. Then crop a region and export to the Editor as a single LAS / LAZ.
-            </div>
-          </div>
-        ) : (
-          <div className="grid" style={{ gridTemplateColumns: '260px 1fr', minHeight: 360 }}>
-            <div className="overflow-y-auto scroll-thin" style={{ borderRight: '1px solid var(--line)' }}>
-              {projects.map(p => {
-                const active = p.id === selectedId;
-                return (
-                  <button
-                    key={p.id}
-                    onClick={() => setSelectedId(p.id)}
-                    className="w-full text-left px-3 py-2.5 transition-all"
-                    style={{
-                      borderBottom: '1px solid var(--line)',
-                      background: active ? 'color-mix(in oklch, var(--accent) 10%, transparent)' : 'transparent',
-                      borderLeft: `3px solid ${active ? 'var(--accent)' : 'transparent'}`,
-                    }}
-                  >
-                    <div className="mono text-[11.5px] truncate" style={{ color: active ? 'var(--text)' : 'var(--text-dim)' }}>{p.name}</div>
-                    <div className="mono text-[9.5px] truncate" style={{ color: 'var(--text-mute)' }}>
-                      {p.scanPositions.length} scan position{p.scanPositions.length === 1 ? '' : 's'}
-                      {p.libraryVersion ? ` · ${p.libraryVersion.split(' ')[0]}` : ''}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="overflow-y-auto scroll-thin">
-              {selected ? (
-                <E57ScanList
-                  project={selected}
-                  onChange={onChange}
-                  onStatus={onStatus}
-                />
-              ) : (
-                <div className="p-6 mono text-[11px]" style={{ color: 'var(--text-mute)' }}>
-                  Pick a file on the left.
-                </div>
-              )}
-            </div>
-          </div>
+        </>}
+      >
+        {selected && (
+          <E57ScanList key={selected.id} project={selected} onChange={onChange} onStatus={setStatus} status={status} />
         )}
-      </div>
+      </ImporterCard>
 
       {importOpen && (
         <E57ImportDialog
           onClose={() => setImportOpen(false)}
           onImported={async () => { setImportOpen(false); await onChange(); }}
-          onStatus={onStatus}
+          onStatus={setStatus}
         />
       )}
     </>

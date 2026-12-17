@@ -38,20 +38,20 @@ export default function ProjectCrs() {
 
   const presetIndex = COORD_PRESETS.findIndex((p) => p.epsg === crs?.epsg);
   return (
-    <div className="flex items-center gap-2 mono text-[10.5px] flex-wrap" style={{ color: 'var(--text-mute)' }}
+    <div className="flex items-center gap-2 text-[11.5px] flex-wrap" style={{ color: 'var(--text-mute)' }}
       title="The project's coordinate system, as recorded in project.json. A dataset keeps its own coordinate system; one that records none is taken to be in this one, and its exports, GeoTIFFs and survey files say so.">
       <span>Project coordinate system</span>
       {!editing ? (
         <>
-          <span style={{ color: label ? 'var(--accent)' : 'var(--text-dim)' }}>{label ?? 'not set'}</span>
-          <button className="mono text-[10.5px]" onClick={() => setEditing(true)}
-            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--text-mute)', textDecoration: 'underline' }}>
+          <span className={label ? 'mono' : ''} style={{ color: label ? 'var(--accent)' : 'var(--text-dim)' }}>{label ?? 'not set'}</span>
+          <button className="text-[11.5px] underline underline-offset-2" onClick={() => setEditing(true)}
+            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--accent)' }}>
             change
           </button>
         </>
       ) : (
         <>
-          <select className="mono text-[10.5px] rounded-md px-1.5 py-1" autoFocus
+          <select className="text-[12px] rounded-md px-1.5 py-1" autoFocus aria-label="Project coordinate system"
             style={{ background: 'var(--wash-2)', border: '1px solid var(--line)', color: 'var(--text)' }}
             value={presetIndex >= 0 ? String(presetIndex) : crs?.epsg ? 'custom' : 'none'}
             onChange={(e) => {
@@ -66,14 +66,14 @@ export default function ProjectCrs() {
             <option value="custom">Other EPSG code…</option>
             <option value="none">Not set</option>
           </select>
-          <input className="mono text-[10.5px] rounded-md px-1.5 py-1" style={{ width: 80, background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
+          <input className="mono text-[12px] rounded-md px-1.5 py-1" aria-label="EPSG code" style={{ width: 80, background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
             placeholder="EPSG" value={custom} onChange={(e) => setCustom(e.target.value.replace(/[^0-9]/g, ''))}
             onKeyDown={(e) => { if (e.key === 'Enter' && /^\d{4,6}$/.test(custom)) void save({ epsg: parseInt(custom, 10), name: `EPSG:${custom}` }); if (e.key === 'Escape') setEditing(false); }} />
-          <button className="mono text-[10.5px]" onClick={() => setEditing(false)}
+          <button className="text-[11.5px] underline underline-offset-2" onClick={() => setEditing(false)}
             style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--text-mute)' }}>cancel</button>
         </>
       )}
-      {err && <span style={{ color: '#f08a7e' }}>{err}</span>}
+      {err && <span style={{ color: 'var(--danger, #e0506b)' }}>{err}</span>}
     </div>
   );
 }

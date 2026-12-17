@@ -113,36 +113,42 @@ export default function ProjectFiles({ datasets, onOpenDataset }: { datasets: Oc
 
   if (!folder) return null;
   return (
-    <div className="mt-2">
-      <div className="flex items-center gap-1.5 mb-1">
-        <button onClick={toggleOpen} className="chip" title="The files unpacked into this project (imports/)">
-          {open ? '▾' : '▸'} Project files
+    <div className="rounded-md p-2.5 flex flex-col gap-2" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
+      <div className="flex items-center gap-2 min-h-[28px]">
+        <button onClick={toggleOpen} className="flex items-center gap-1.5 text-left shrink-0" aria-expanded={open}
+          title="The files unpacked into this project (imports/)">
+          <span className="text-[10.5px]" style={{ width: 10, color: 'var(--text-mute)' }}>{open ? '▾' : '▸'}</span>
+          <span className="text-[12.5px] font-semibold" style={{ color: 'var(--text)' }}>Project files</span>
         </button>
-        <span className="flex-1" />
+        <span className="text-[11px] truncate min-w-0" style={{ color: 'var(--text-mute)' }}>unpacked into imports/</span>
         {open && (
-          <>
-            <button className="mono text-[9px]" style={{ color: all ? 'var(--accent)' : 'var(--text-mute)' }} onClick={() => setAll((v) => !v)}
+          <span className="ml-auto flex items-center gap-1.5 shrink-0">
+            <button className="text-[11px] px-1.5 py-0.5 rounded" aria-pressed={all}
+              style={{ color: all ? 'var(--accent)' : 'var(--text-dim)', border: `1px solid ${all ? 'color-mix(in oklch, var(--accent) 45%, transparent)' : 'var(--line)'}` }}
+              onClick={() => setAll((v) => !v)}
               title="Every file the runs wrote, not only clouds and layers">all files</button>
-            <button className="mono text-[9px] px-1" style={{ color: 'var(--text-mute)' }} onClick={() => void refresh()} title="List the files again">↻</button>
-          </>
+            <button className="text-[12px] px-1" style={{ color: 'var(--text-dim)' }} onClick={() => void refresh()} title="List the files again">↻</button>
+          </span>
         )}
       </div>
       {open && (
         <div className="flex flex-col gap-1.5">
-          {error && <div className="mono text-[9.5px]" style={{ color: '#e0506b' }}>{error}</div>}
+          {error && (
+            <div className="text-[11.5px] px-2.5 py-1.5 rounded-md" style={{ color: 'var(--danger, #e0506b)', background: 'rgba(224,80,107,0.10)', overflowWrap: 'anywhere' }}>{error}</div>
+          )}
           {files && groups.length === 0 && (
-            <div className="mono text-[9.5px] px-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
+            <div className="text-[11px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
               Nothing unpacked yet: archives opened into this project go into its imports/ folder, and what they hold is listed here.
             </div>
           )}
           {groups.map((g) => (
-            <div key={g.folder} className="rounded-md px-1.5 py-1" style={{ border: '1px solid var(--line)' }}>
-              <div className="mono text-[9.5px] truncate mb-0.5" style={{ color: 'var(--text-dim)' }} title={g.folder}>{lastPart(g.folder)}</div>
+            <div key={g.folder} className="rounded-md px-2 py-1.5" style={{ border: '1px solid var(--line)' }}>
+              <div className="mono text-[11px] truncate mb-0.5" style={{ color: 'var(--text-dim)' }} title={g.folder}>{lastPart(g.folder)}</div>
               {g.files.map((f) => (
                 <FileRow key={f.path} file={f} dataset={f.kind === 'cloud' ? datasetOf(f) : undefined} shown={layerState(f.path, s)}
                   onOpenDataset={onOpenDataset} onError={setError} />
               ))}
-              {g.hidden > 0 && <div className="mono text-[8.5px]" style={{ color: 'var(--text-mute)' }}>+ {g.hidden} other file{g.hidden === 1 ? '' : 's'}</div>}
+              {g.hidden > 0 && <div className="text-[11px]" style={{ color: 'var(--text-mute)' }}>+ {g.hidden} other file{g.hidden === 1 ? '' : 's'}</div>}
             </div>
           ))}
         </div>
@@ -157,26 +163,29 @@ function FileRow({ file, dataset, shown, onOpenDataset, onError }: {
 }) {
   const run = (f: () => Promise<unknown>) => void f().catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)));
   const layer = LAYER_KINDS.has(file.kind);
+  const action = 'text-[11px] px-1.5 py-0.5 rounded shrink-0';
+  const actionStyle = { border: '1px solid var(--line)', color: 'var(--text-dim)' };
   return (
-    <div className="flex items-center gap-1.5 mono text-[9.5px] py-0.5">
+    <div className="flex items-center gap-1.5 text-[11.5px] py-0.5">
       {layer ? (
         <button onClick={() => setLayerVisible(file.path, !shown.visible)} title={shown.visible ? 'Hide' : 'Show over the cloud'}
-          style={{ color: shown.visible ? 'var(--accent)' : 'var(--text-mute)', width: 14 }}>
+          aria-pressed={shown.visible}
+          className="shrink-0" style={{ color: shown.visible ? 'var(--accent)' : 'var(--text-mute)', width: 14 }}>
           {shown.visible ? '●' : '○'}
         </button>
-      ) : <span style={{ width: 14 }} />}
-      <span className="truncate flex-1" style={{ color: 'var(--text)' }} title={file.path}>{file.name}</span>
-      <span style={{ color: 'var(--text-mute)' }}>{KIND_LABEL[file.kind]}</span>
-      <span style={{ color: 'var(--text-mute)', minWidth: 44, textAlign: 'right' }}>{formatBytes(file.bytes)}</span>
+      ) : <span className="shrink-0" style={{ width: 14 }} />}
+      <span className="truncate flex-1 min-w-0" style={{ color: 'var(--text)' }} title={file.path}>{file.name}</span>
+      <span className="text-[11px] shrink-0" style={{ color: 'var(--text-mute)' }}>{KIND_LABEL[file.kind]}</span>
+      <span className="mono text-[10.5px] shrink-0" style={{ color: 'var(--text-mute)', minWidth: 44, textAlign: 'right' }}>{formatBytes(file.bytes)}</span>
       {file.kind === 'cloud' && (dataset ? (
-        <button className="px-1 rounded-sm" style={{ border: '1px solid var(--line)', color: 'var(--text-dim)' }} onClick={() => onOpenDataset(dataset)}
+        <button className={action} style={actionStyle} onClick={() => onOpenDataset(dataset)}
           title="Open the dataset made from it">Open</button>
       ) : (
-        <button className="px-1 rounded-sm" style={{ border: '1px solid var(--line)', color: 'var(--text-dim)' }}
+        <button className={action} style={actionStyle}
           onClick={() => run(() => openFileLayer(file.path))} title="Import into the editor (octree conversion)">Import</button>
       ))}
       {file.kind === 'qsm' && (
-        <button className="px-1 rounded-sm" style={{ border: '1px solid var(--line)', color: 'var(--text-dim)' }}
+        <button className={action} style={actionStyle}
           onClick={() => run(() => openFileLayer(file.path))} title="Show its tubes">Show</button>
       )}
     </div>

@@ -224,12 +224,12 @@ export default function StemReview() {
   const doubts = cur ? stemDoubts(seeds, cur, f.suggestions) : [];
   return (
     <div className="flex flex-col gap-1.5 rounded-md p-1.5" style={{ border: '1px solid color-mix(in oklch, var(--accent) 45%, transparent)' }}>
-      <div className="flex items-center justify-between mono text-[10.5px]" style={{ color: 'var(--text)' }}>
+      <div className="flex items-center justify-between text-[11.5px]" style={{ color: 'var(--text)' }}>
         <span>Stem review · {Math.min(r.index + 1, total)} / {total}</span>
-        <span className="text-[9.5px]" style={{ color: 'var(--text-mute)' }}>{marked} looked at</span>
+        <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>{marked} looked at</span>
       </div>
       {cur ? (
-        <div className="flex flex-col gap-0.5 mono text-[9.5px]" style={{ color: 'var(--text-dim)', lineHeight: 1.45 }}>
+        <div className="flex flex-col gap-0.5 text-[11px]" style={{ color: 'var(--text-dim)', lineHeight: 1.45 }}>
           <span>
             stem #{cur.id} · tree {cur.tree} · {cur.source === 'manual' ? 'measured by hand' : cur.source}
             {cur.r > 0 ? ` · ⌀ ${(cur.r * 200).toFixed(1)} cm` : ' · no diameter'}
@@ -238,12 +238,12 @@ export default function StemReview() {
           {doubts.map((d) => <span key={d} style={{ color: 'var(--warn, #f59e0b)' }}>• {d}</span>)}
         </div>
       ) : (
-        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>this stem is gone</div>
+        <div className="text-[11px]" style={{ color: 'var(--text-mute)' }}>this stem is gone</div>
       )}
       <div className="flex gap-1">
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={() => go(-1)} disabled={r.index === 0} title={`Previous stem${keySuffix(keys['forestReview.prev'])}`}>◀</button>
-        <button type="button" className="btn btn-primary !h-6 flex-[2] justify-center mono text-[10px]" onClick={accept} title={`The stem is right: mark it and go on${keySuffix(keys['forestReview.ok'])}`}>OK ▶</button>
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={() => go(1)} disabled={r.index >= total - 1} title={`Next stem without marking${keySuffix(keys['forestReview.next'])}`}>▶</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center text-[11px]" onClick={() => go(-1)} disabled={r.index === 0} title={`Previous stem${keySuffix(keys['forestReview.prev'])}`}>◀</button>
+        <button type="button" className="btn btn-primary !h-6 flex-[2] justify-center text-[11px]" onClick={accept} title={`The stem is right: mark it and go on${keySuffix(keys['forestReview.ok'])}`}>OK ▶</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center text-[11px]" onClick={() => go(1)} disabled={r.index >= total - 1} title={`Next stem without marking${keySuffix(keys['forestReview.next'])}`}>▶</button>
       </div>
       <div className="flex gap-1">
         {CLICKS.map(([m, label, action, hint]) => {
@@ -258,41 +258,41 @@ export default function StemReview() {
               }}>{label}</button>
           );
         })}
-        <button type="button" className="btn !h-6 !px-1.5 mono text-[10px]" disabled={busy || !cur} onClick={() => void fit()}
+        <button type="button" className="btn !h-6 !px-1.5 text-[11px]" disabled={busy || !cur} onClick={() => void fit()}
           title={`Fit a circle to the points of the slab round the stem (the virtual caliper) and take it${keySuffix(keys['stemReview.fit'])}`}>Fit</button>
-        <button type="button" className="btn !h-6 !px-1.5 mono text-[10px]" disabled={!cur} onClick={remove} title={`Delete the stem: a stump, a shrub, a branch${keySuffix(keys['stemReview.delete'])}`}>Delete</button>
+        <button type="button" className="btn !h-6 !px-1.5 text-[11px]" disabled={!cur} onClick={remove} title={`Delete the stem: a stump, a shrub, a branch${keySuffix(keys['stemReview.delete'])}`}>Delete</button>
       </div>
       {mode && (
-        <div className="mono text-[9.5px]" style={{ color: 'var(--accent)', lineHeight: 1.4 }}>
+        <div className="text-[11px]" style={{ color: 'var(--accent)', lineHeight: 1.4 }}>
           {CLICKS.find(([m]) => m === mode)?.[3]}.{keys['forestReview.end'] ? ` ${formatChord(keys['forestReview.end'])} to move the view.` : ''}
         </div>
       )}
-      {note && <div className="mono text-[9.5px]" style={{ color: note.warn ? 'var(--danger, #f87171)' : 'var(--text-dim)', lineHeight: 1.4 }}>{note.text}</div>}
+      {note && <div className="text-[11px]" style={{ color: note.warn ? 'var(--danger, #f87171)' : 'var(--text-dim)', lineHeight: 1.4 }}>{note.text}</div>}
       {cur && (
         <div className="flex gap-1">
-          <button type="button" className="btn !h-6 !px-1.5 mono text-[9.5px]" onClick={() => editSeeds((list) => splitSeed(list, cur.id))}
+          <button type="button" className="btn !h-6 !px-1.5 text-[11px]" onClick={() => editSeeds((list) => splitSeed(list, cur.id))}
             disabled={seeds.filter((s) => s.tree === cur.tree).length < 2} title="Make this stem a tree of its own">Own tree</button>
           {cur.source === 'manual' && (
-            <button type="button" className="btn !h-6 !px-1.5 mono text-[9.5px]" onClick={() => editSeeds((list) => unmeasureSeed(list, cur.id))}
+            <button type="button" className="btn !h-6 !px-1.5 text-[11px]" onClick={() => editSeeds((list) => unmeasureSeed(list, cur.id))}
               title="Let the forest pass measure this stem again at the next re-grow">Measure on re-grow</button>
           )}
-          <button type="button" className="btn !h-6 !px-1.5 mono text-[9.5px]" onClick={look} title="Back to the stem from above">Re-centre</button>
+          <button type="button" className="btn !h-6 !px-1.5 text-[11px]" onClick={look} title="Back to the stem from above">Re-centre</button>
         </div>
       )}
-      <div className="flex items-center gap-1 mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
+      <div className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--text-mute)' }}>
         <span>view</span>
         {VIEWS.map((v) => (
-          <button key={v} type="button" className="btn !h-5 !px-1 text-[9px]" style={r.view === v ? { color: 'var(--accent)' } : undefined}
+          <button key={v} type="button" className="btn !h-5 !px-1 text-[10.5px]" style={r.view === v ? { color: 'var(--accent)' } : undefined}
             onClick={() => setForestState({ review: { ...r, view: v } })}>{v} m</button>
         ))}
         <span className="ml-1">slab ±</span>
         {SLABS.map((v) => (
-          <button key={v} type="button" className="btn !h-5 !px-1 text-[9px]" style={r.slab === v ? { color: 'var(--accent)' } : undefined}
+          <button key={v} type="button" className="btn !h-5 !px-1 text-[10.5px]" style={r.slab === v ? { color: 'var(--accent)' } : undefined}
             onClick={() => setForestState({ review: { ...r, slab: v } })}>{Math.round(v * 1000) / 10} cm</button>
         ))}
       </div>
       <div className="flex gap-1">
-        <button type="button" className="btn !h-6 flex-1 justify-center mono text-[10px]" onClick={exit} title={`Back to the view as it was${keySuffix(keys['forestReview.end'])}`}>End review</button>
+        <button type="button" className="btn !h-6 flex-1 justify-center text-[11px]" onClick={exit} title={`Back to the view as it was${keySuffix(keys['forestReview.end'])}`}>End review</button>
       </div>
     </div>
   );

@@ -32,11 +32,13 @@ import { computePlotStats, estimatedPlotAreaHa, inclusionWeights } from '../../m
 import { useEdgeSetting, edgeCorrectionLabel } from '../../metrics/edgeCorrection';
 import { describeVolumeSources } from '../../metrics/volumeFunctions';
 import { SPECIES_DENSITIES } from '../../metrics/biomass';
-import { csvNum, csvBlob } from '../../io/csv';
-import { getCurrency, setCurrency, MAX_CURRENCY_LEN } from '../../metrics/currency';
+import { csvNum } from '../../io/csv';
+import { getCurrency } from '../../metrics/currency';
 import { DEFAULT_METRIC_PARAMS } from '../../metrics/params';
 import { useCachedTreeMetrics } from '../../metrics/useCachedTreeMetrics';
 import { saveCsvFile } from '../../io/saveDownload';
+import { Btn, Choice, Disclosure, Err, Labeled, Lead, MethodList, Note, Num, RunButton, Section, Warn } from './panelUi';
+import { ColourKey, CurrencyField, ListBox, PlotAreaField, Slider, Stat, measureError, useStageProgress } from './analyseParts';
 
 interface Desktop {
   octreeReadQsm?: (dir: string) => Promise<QsmResult | null>;
@@ -133,11 +135,12 @@ export default function ThinningPanel() {
       setMetrics(res);
       setMetricsAt(Date.now());
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(measureError(e));
     } finally {
       setComputing(false);
     }
   }, [desktop, octree?.dir, api]);
+  const metricsPct = useStageProgress(computing, 'metrics');
   // Auto-load on open. Not forced: with the plot already measured by any
   // other panel this returns from the shared cache without touching the
   // cloud, and only an unmeasured (or edited) plot pays for a pass.
@@ -182,10 +185,10 @@ export default function ThinningPanel() {
   // instead of letting all three look equally precise.
   const edgeSetting = useEdgeSetting();
   const areaBasisLabel = useMemo(() => {
-    if (!autoArea) return 'manual override';
+    if (!autoArea) return 'area you typed';
     return boundaryPlotArea != null
-      ? `defined plot boundary · ${edgeCorrectionLabel(edgeSetting)} edge correction`
-      : 'estimated area (tree bbox)';
+      ? `plot boundary (${edgeCorrectionLabel(edgeSetting)} edge correction)`
+      : 'rectangle around the trees';
   }, [autoArea, boundaryPlotArea, edgeSetting]);
 
   // With the boundary's area, the plan is the plot's: trees outside the
@@ -296,23 +299,6 @@ export default function ThinningPanel() {
       newDotPx.push({ x: px, y: py, r: r + 4, treeId: t.treeId });
     }
     dotPx.current = newDotPx;
-
-    // Legend.
-    ctx.font = '9.5px ui-monospace,monospace';
-    const legend: [string, string][] = [
-      ['#e0506b', 'in road'],
-      ['#e0817b', 'selected'],
-      ['#67d391', 'keep'],
-      ['#666',    'unreachable'],
-    ];
-    let lx = 14, ly = 14;
-    for (const [col, label] of legend) {
-      ctx.fillStyle = col;
-      ctx.fillRect(lx, ly - 7, 8, 8);
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      ctx.fillText(label, lx + 12, ly);
-      lx += 80;
-    }
   }, [plan, trees, roadWidth]);
 
   const onCanvasClick = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -392,222 +378,156 @@ export default function ThinningPanel() {
     return [...plan.removed].sort((a, b) => b.dbh - a.dbh).slice(0, 200);
   }, [plan]);
 
-  return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 480 }}>
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
-      )}
+  const [more, setMore] = useState(false);
+  const [roadsMore, setRoadsMore] = useState(false);
+  const speciesLabel = SPECIES_DENSITIES.find(sp => sp.key === defaultSpecies)?.label ?? defaultSpecies;
+  const moreSummary = [
+    !autoArea ? `plot area ${plotArea ?? '—'} ha` : boundaryPlotArea != null ? 'area from the plot boundary' : 'area around the trees',
+    speciesLabel,
+    `${pricePerM3} ${currency}/m³`,
+  ].join(' · ');
+  const roadsSummary = `${roadWidth} m wide · reach ${boomReach} m`;
 
-      {computing && (
-        <div className="mono text-[10px] px-1 py-0.5 rounded-sm" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)' }}>
-          Computing per-tree metrics — streaming the cloud…
+  return (
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Plans a thinning: strip roads through the stand, then the trees to take out within the harvester's reach until
+        the basal area left meets your target. Nothing in the cloud changes; the plan is to look at and export.
+      </Lead>
+      {error && <Err>{error}</Err>}
+
+      {(computing || !metrics) && (
+        <div className="flex flex-col gap-1.5">
+          {!metrics && !computing && <Note>The trees have not been measured yet. It takes one pass over the cloud; your edits are saved first.</Note>}
+          <RunButton busy={computing} disabled={!desktop?.octreeTreeMetrics || !octree?.dir} onClick={() => void computeMetrics(true)}
+            label="Measure the trees" busyLabel="Measuring the trees…" pct={metricsPct} cancelStages={['metrics']}
+            title="Measure every tree: position, DBH, height and lean" />
         </div>
-      )}
-      {!metrics && !computing && (
-        <button className="btn !h-7 mono text-[11px]" onClick={() => void computeMetrics(true)}>Compute per-tree metrics</button>
       )}
 
       {treeSet.trees.length > 0 && (
         <>
-          {/* Targets */}
-          <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Target BA (m²/ha)</label>
-              <input
-                type="range" min={6} max={32} step={0.5}
-                value={targetBa}
-                onChange={(e) => setTargetBa(parseFloat(e.target.value))}
-                className="flex-1"
-              />
-              <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{targetBa.toFixed(1)}</span>
+          <Section title="1 · Target">
+            <Slider label="Basal area to leave" value={targetBa} min={6} max={32} step={0.5}
+              onChange={setTargetBa} show={`${targetBa.toFixed(1)} m²/ha`}
+              title="The basal area the stand keeps after the thinning (target BA)" />
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px]" style={{ color: 'var(--text)' }}>Which trees go first</span>
+              <MethodList value={strategy} onChange={setStrategy} options={STRATEGIES} />
             </div>
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Plot area (ha)</label>
-              <input
-                type="number" step={0.001} min={0.001}
-                disabled={autoArea}
-                value={plotArea?.toFixed(3) ?? ''}
-                onChange={(e) => setPlotArea(parseFloat(e.target.value) || 0.01)}
-                className="bg-transparent mono text-[10.5px] px-1 py-0.5 w-[80px]"
-                style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-              />
-              <label className="mono text-[10px] flex items-center gap-1" style={{ color: 'var(--text-dim)', cursor: 'pointer' }}>
-                <input type="checkbox" checked={autoArea} onChange={() => setAutoArea(a => !a)} /> auto
-              </label>
-              <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>({areaBasisLabel})</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Strategy</label>
-              <select
-                className="bg-transparent mono text-[10.5px] flex-1 px-1 py-0.5"
-                style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-                value={strategy}
-                onChange={(e) => setStrategy(e.target.value as Strategy)}
-              >
-                <option value="low">Low thinning — small + suppressed out</option>
-                <option value="quality">Quality — defective stems first (lean, taper)</option>
-                <option value="mixed">Mixed — quality + small (50/50)</option>
-                <option value="high">High thinning — large overstorey out</option>
-              </select>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Price ({currency}/m³)</label>
-              <input
-                type="number" step={1} min={0}
-                value={pricePerM3}
-                onChange={(e) => setPricePerM3(parseFloat(e.target.value) || 0)}
-                className="bg-transparent mono text-[10.5px] px-1 py-0.5 w-[80px]"
-                style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-              />
-              <input
-                type="text"
-                maxLength={MAX_CURRENCY_LEN}
-                value={currency}
-                onChange={(e) => setCurrencyState(e.target.value)}
-                onBlur={(e) => setCurrencyState(setCurrency(e.target.value))}
-                className="bg-transparent mono text-[10.5px] px-1 py-0.5 w-[52px] text-center"
-                style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-                title="Symbol or code this price and the revenue estimate are in. Shared with the Bucking panel and the report."
-              />
-              <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>(mixed grade — bucking panel gives the breakdown)</span>
-            </div>
-            {/* The species decides the volume function, so it sits with
-                the price the volume is multiplied by — not with the
-                strip roads, which it has nothing to do with. */}
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Species (default)</label>
-              <select
-                className="bg-transparent mono text-[10.5px] px-1 py-0.5 flex-1"
-                style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-                value={defaultSpecies}
-                onChange={(e) => setDefaultSpecies(e.target.value)}
-                title="For trees with no assignment in Tree Review. Pine, spruce and birch get the Laasasenaho 1982 national volume function; anything else falls back to the constant form factor."
-              >
-                {SPECIES_DENSITIES.map(sp => (
-                  <option key={sp.key} value={sp.key}>{sp.label}</option>
-                ))}
-              </select>
-            </div>
-          </div>
+            <Disclosure title="More options" open={more} setOpen={setMore} summary={moreSummary}>
+              <PlotAreaField value={plotArea} auto={autoArea} onAuto={setAutoArea} onChange={(v) => setPlotArea(v)}
+                basis={!autoArea
+                  ? 'Typed by you: every tree counts whole.'
+                  : boundaryPlotArea != null
+                    ? `The plot boundary's area. Trees outside it are left out of the plan; trees on its edge count with the ${edgeCorrectionLabel(edgeSetting)} edge correction.`
+                    : 'The rectangle around the trees, as no plot boundary is set: every tree counts.'} />
+              {/* The species decides the volume function, so it sits with
+                  the price the volume is multiplied by — not with the
+                  strip roads, which it has nothing to do with. */}
+              <Labeled label="Species (default)" title="For trees with no species set in Tree review. Pine, spruce and birch get the Laasasenaho 1982 national volume function; anything else the constant form factor.">
+                <Choice value={defaultSpecies} onChange={setDefaultSpecies} options={SPECIES_DENSITIES.map(sp => [sp.key, sp.label] as [string, string])} />
+              </Labeled>
+              <Num label="Price per m³" unit={currency} value={pricePerM3} min={0} step={1} onChange={setPricePerM3}
+                hint="One mixed-grade price, for the revenue estimate. Stem bucking splits the value by assortment." />
+              <CurrencyField value={currency} onChange={setCurrencyState} />
+            </Disclosure>
+          </Section>
 
-          {/* Strip-road controls */}
-          <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-            <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Strip roads (ajourat)</div>
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Heading (°)</label>
-              <input type="range" min={0} max={180} step={5}
-                value={heading} onChange={(e) => setHeading(parseFloat(e.target.value))}
-                className="flex-1" />
-              <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{heading.toFixed(0)}°</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Spacing (m)</label>
-              <input type="range" min={10} max={40} step={1}
-                value={roadSpacing} onChange={(e) => setRoadSpacing(parseFloat(e.target.value))}
-                className="flex-1" />
-              <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{roadSpacing.toFixed(0)}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Width (m)</label>
-              <input type="range" min={2} max={6} step={0.25}
-                value={roadWidth} onChange={(e) => setRoadWidth(parseFloat(e.target.value))}
-                className="flex-1" />
-              <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{roadWidth.toFixed(2)}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[124px]" style={{ color: 'var(--text-dim)' }}>Boom reach (m)</label>
-              <input type="range" min={4} max={12} step={0.5}
-                value={boomReach} onChange={(e) => setBoomReach(parseFloat(e.target.value))}
-                className="flex-1" />
-              <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{boomReach.toFixed(1)}</span>
-            </div>
-          </div>
+          <Section title="2 · Strip roads" sub="the harvester's trails">
+            <Slider label="Heading" value={heading} min={0} max={180} step={5}
+              onChange={setHeading} show={`${heading.toFixed(0)}°`}
+              hint="From the X axis, counter-clockwise: 0° runs east–west, 90° north–south." />
+            <Slider label="Spacing" value={roadSpacing} min={10} max={40} step={1}
+              onChange={setRoadSpacing} show={`${roadSpacing.toFixed(0)} m`} title="Between the roads' centrelines" />
+            <Disclosure title="Width and reach" open={roadsMore} setOpen={setRoadsMore} summary={roadsSummary}>
+              <Slider label="Width" value={roadWidth} min={2} max={6} step={0.25}
+                onChange={setRoadWidth} show={`${roadWidth.toFixed(2)} m`} hint="Every tree within half of it from a centreline goes." />
+              <Slider label="Boom reach" value={boomReach} min={4} max={12} step={0.5}
+                onChange={setBoomReach} show={`${boomReach.toFixed(1)} m`} hint="How far from a centreline the harvester reaches; trees beyond it stay." />
+            </Disclosure>
+          </Section>
 
-          {/* Plan view */}
-          <div className="rounded-md" style={{ border: '1px solid var(--line)', background: 'rgba(0,0,0,0.18)', height: 320 }}>
-            <canvas ref={canvasRef} onClick={onCanvasClick} style={{ width: '100%', height: '100%', cursor: 'pointer' }} />
-          </div>
-
-          {/* Stats card */}
-          {stats && (
-            <div className="rounded-md p-2 flex flex-col gap-1" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-              <StatLine label="Basal area (m²/ha)" before={stats.baBefore.toFixed(1)} after={stats.baAfter.toFixed(1)} removed={`−${stats.baRemoved.toFixed(1)}`} hint={areaBasisLabel} />
-              <StatLine label="Trees" before={`${stats.nTotal}`} after={`${stats.nKept}`} removed={`−${stats.nForced + stats.nSelected}`} hint={`${stats.nForced} in roads · ${stats.nSelected} selected · ${stats.nUnreach} unreachable`} />
-              <StatLine label="Volume" before="" after="" removed={`${stats.volRemoved.toFixed(2)} m³`} hint={volumeBasisLabel} />
-              <StatLine label="Revenue (est.)" before="" after="" removed={`${stats.revenue.toFixed(0)} ${currency}`} />
-              {/* What the figures above could not include. A stem with no
-                  fitted DBH has no basal area, so it is in none of them —
-                  and it has no row in the exported harvest list either, so
-                  the machine meets a tree the plan does not mention. */}
-              {treeSet.nNoDbh > 0 && (
-                <div className="mono text-[10px] px-1.5 py-1 rounded-sm mt-1" style={{ color: '#e6c068', background: 'rgba(230,192,104,0.10)', border: '1px solid rgba(230,192,104,0.35)' }}>
-                  {treeSet.nNoDbh} segmented stem{treeSet.nNoDbh === 1 ? '' : 's'} could not be measured at breast height and {treeSet.nNoDbh === 1 ? 'is' : 'are'} in none of these figures — not the basal area, not the target, not the removal list. Run the stem fit, or expect {treeSet.nNoDbh === 1 ? 'it' : 'them'} standing when the harvester arrives.
-                </div>
-              )}
-              {/* What "stem quality" is, so a reader does not take it for
-                  a grading of the wood or for how well the tree was seen. */}
-              {plan && plan.qualityAvailable && (
-                <div className="mono text-[10px] px-1.5 py-1 rounded-sm" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
-                  Stem quality is the defects the program measures: a lean beyond {LEAN_DEFECT_FROM_DEG}° (a full defect from {LEAN_DEFECT_FULL_DEG}°) and, with a QSM, a stem that thickens upward (fork, burl or whorl). How well the scans saw a stem is not a defect and is not scored.
-                </div>
-              )}
-              {plan && !plan.qualityAvailable && (
-                <div className="mono text-[10px] px-1.5 py-1 rounded-sm" style={{ color: 'var(--text-mute)' }}>
-                  No tree has a measured lean or a QSM, so the stem-quality term has nothing to score. Its weight is given to the size term — this run is a pure {strategy === 'high' ? 'large' : 'small'}-stem selection.
-                </div>
-              )}
-              {nOutsidePlot > 0 && (
-                <div className="mono text-[10px] px-1.5 py-1 rounded-sm" style={{ color: 'var(--text-mute)' }}>
-                  {nOutsidePlot} tree{nOutsidePlot === 1 ? '' : 's'} outside the plot boundary {nOutsidePlot === 1 ? 'is' : 'are'} left out of the plan.
-                </div>
-              )}
-              {stats.cannotReachTarget && (
-                <div className="mono text-[10px] px-1.5 py-1 rounded-sm mt-1" style={{ color: '#e6c068', background: 'rgba(230,192,104,0.10)', border: '1px solid rgba(230,192,104,0.35)' }}>
-                  Target not reached: even every reachable tree is selected. Add more strip roads (lower spacing) or relax the target BA.
-                </div>
-              )}
-              <div className="pt-1 flex items-center justify-end">
-                <button className="btn !h-6 !px-2 mono text-[10px]" onClick={exportCsv}>Export removed CSV</button>
+          <Section title="3 · The plan" sub="click a tree to go to it">
+            <div className="flex flex-col gap-1.5">
+              <div className="rounded-md" style={{ border: '1px solid var(--line)', background: 'rgba(0,0,0,0.18)', height: 320 }}>
+                <canvas ref={canvasRef} onClick={onCanvasClick} style={{ width: '100%', height: '100%', cursor: 'pointer' }} />
               </div>
+              <ColourKey items={[['#e0506b', 'in a road'], ['#e0817b', 'selected'], ['#67d391', 'kept'], ['#666', 'out of reach']]} />
             </div>
-          )}
+
+            {stats && (
+              <div className="flex flex-col">
+                <PlanRow label="Basal area" unit="m²/ha" before={stats.baBefore.toFixed(1)} after={stats.baAfter.toFixed(1)} removed={stats.baRemoved.toFixed(1)} />
+                <PlanRow label="Trees" before={`${stats.nTotal}`} after={`${stats.nKept}`} removed={`${stats.nForced + stats.nSelected}`} />
+                <Note>{stats.nForced} in the roads · {stats.nSelected} selected · {stats.nUnreach} out of reach. Per hectare of the {areaBasisLabel}.</Note>
+                <Stat label="Volume removed" value={`${stats.volRemoved.toFixed(2)} m³`} hint={volumeBasisLabel} width={120} />
+                <Stat label="Revenue (est.)" value={`${stats.revenue.toFixed(0)} ${currency}`} hint={`at ${pricePerM3} ${currency}/m³`} width={120} accent />
+              </div>
+            )}
+            {stats?.cannotReachTarget && (
+              <Warn>Target not reached: every tree in reach is already selected. Lower the road spacing, raise the boom reach or relax the target.</Warn>
+            )}
+            {/* What the figures above could not include. A stem with no
+                fitted DBH has no basal area, so it is in none of them —
+                and it has no row in the exported harvest list either, so
+                the machine meets a tree the plan does not mention. */}
+            {treeSet.nNoDbh > 0 && (
+              <Warn>
+                {treeSet.nNoDbh} segmented stem{treeSet.nNoDbh === 1 ? '' : 's'} could not be measured at breast height and {treeSet.nNoDbh === 1 ? 'is' : 'are'} in none of these figures — not the basal area, not the target, not the harvest list. Fit the stems, or expect {treeSet.nNoDbh === 1 ? 'it' : 'them'} standing when the harvester arrives.
+              </Warn>
+            )}
+            {/* What "stem quality" is, so a reader does not take it for
+                a grading of the wood or for how well the tree was seen. */}
+            {plan && plan.qualityAvailable && (
+              <Note>
+                Stem quality is the defects the program measures: a lean beyond {LEAN_DEFECT_FROM_DEG}° (a full defect from {LEAN_DEFECT_FULL_DEG}°) and, with a QSM, a stem that thickens upward (fork, burl or whorl). How well the scans saw a stem is not a defect and is not scored.
+              </Note>
+            )}
+            {plan && !plan.qualityAvailable && (
+              <Note>
+                No tree has a measured lean or a QSM, so stem quality has nothing to score; its weight goes to size, and this
+                plan takes the {strategy === 'high' ? 'largest' : 'smallest'} stems.
+              </Note>
+            )}
+            {nOutsidePlot > 0 && (
+              <Note>{nOutsidePlot} tree{nOutsidePlot === 1 ? '' : 's'} outside the plot boundary {nOutsidePlot === 1 ? 'is' : 'are'} left out of the plan.</Note>
+            )}
+            {plan && <Btn onClick={exportCsv} title="Every tree the plan removes, with why, where, its size and its volume">Export the harvest list (CSV)</Btn>}
+          </Section>
 
           {/* Removed list (top 200 by DBH) */}
           {removedSorted.length > 0 && (
-            <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-              <div className="px-2 py-1 mono text-[10px]" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
-                Removed — {plan && plan.removed.length > removedSorted.length
-                  ? `top ${removedSorted.length} of ${plan.removed.length} by DBH (the CSV has them all)`
-                  : `${removedSorted.length} by DBH`}
-              </div>
-              <div className="max-h-[180px] overflow-y-auto scroll-thin">
-                {removedSorted.map((t) => {
-                  const forced = plan?.forced.some(f => f.treeId === t.treeId);
-                  return (
-                    <button
-                      key={t.treeId}
-                      className="w-full text-left px-2 py-1 flex items-center gap-2 hover:bg-white/[0.025]"
-                      style={{
-                        borderBottom: '1px solid var(--line)',
-                        borderLeft: `3px solid ${forced ? '#e0506b' : '#e0817b'}`,
-                      }}
-                      onClick={() => {
-                        const bb = t.bbox;
-                        if (!bb) return;
-                        setFilters({ isolateTreeId: t.treeId, isolateBox: [bb.min, bb.max], isolateAnchor: null });
-                        api?.frameBox(bb.min, bb.max);
-                      }}
-                    >
-                      <span className="mono text-[10.5px]" style={{ color: 'var(--text)', width: 46 }}>#{t.treeId}</span>
-                      <span className="mono text-[10px]" style={{ color: 'var(--text-mute)', width: 64 }}>{forced ? 'road' : 'selected'}</span>
-                      <span className="mono text-[10.5px] flex-1" style={{ color: 'var(--text-dim)' }}>
-                        DBH {(t.dbh * 100).toFixed(1)} cm · {t.volume.toFixed(2)} m³
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <ListBox maxHeight={180}
+              title={plan && plan.removed.length > removedSorted.length
+                ? `Removed — the ${removedSorted.length} thickest of ${plan.removed.length} (the CSV has them all)`
+                : `Removed — ${removedSorted.length}, thickest first`}>
+              {removedSorted.map((t) => {
+                const forced = plan?.forced.some(f => f.treeId === t.treeId);
+                return (
+                  <button
+                    key={t.treeId}
+                    className="w-full text-left px-2.5 py-1 flex items-baseline gap-2 text-[12px] hover:bg-white/[0.025]"
+                    style={{
+                      borderBottom: '1px solid var(--line)',
+                      borderLeft: `3px solid ${forced ? '#e0506b' : '#e0817b'}`,
+                    }}
+                    onClick={() => {
+                      const bb = t.bbox;
+                      if (!bb) return;
+                      setFilters({ isolateTreeId: t.treeId, isolateBox: [bb.min, bb.max], isolateAnchor: null });
+                      api?.frameBox(bb.min, bb.max);
+                    }}
+                  >
+                    <span style={{ color: 'var(--text)', width: 70 }}>Tree <span className="mono">{t.treeId}</span></span>
+                    <span className="text-[11px]" style={{ color: 'var(--text-mute)', width: 56 }}>{forced ? 'road' : 'selected'}</span>
+                    <span className="mono flex-1" style={{ color: 'var(--text-dim)' }}>
+                      {(t.dbh * 100).toFixed(1)} cm · {t.volume.toFixed(2)} m³
+                    </span>
+                  </button>
+                );
+              })}
+            </ListBox>
           )}
         </>
       )}
@@ -615,16 +535,23 @@ export default function ThinningPanel() {
   );
 }
 
-function StatLine({ label, before, after, removed, hint }: {
-  label: string; before: string; after: string; removed: string; hint?: string;
-}) {
+/** The strategies: which trees the score takes first. */
+const STRATEGIES: Array<{ v: Strategy; label: string; when: string; suits: string; tag?: string }> = [
+  { v: 'low', label: 'Low thinning', suits: 'small, suppressed out', when: '70 % small diameter, 30 % stem quality' },
+  { v: 'quality', label: 'Quality', suits: 'defective stems first', when: '80 % stem quality (lean, taper), 20 % small diameter' },
+  { v: 'mixed', label: 'Mixed', suits: 'quality and small', when: 'Half stem quality, half small diameter' },
+  { v: 'high', label: 'High thinning', suits: 'large overstorey out', when: '70 % large diameter, 30 % stem quality' },
+];
+
+/** One figure before and after the plan, and what it takes. */
+function PlanRow({ label, unit, before, after, removed }: { label: string; unit?: string; before: string; after: string; removed: string }) {
   return (
-    <div className="flex items-baseline gap-2 mono text-[10.5px]">
-      <span style={{ color: 'var(--text-dim)', width: 132 }}>{label}</span>
-      {before !== '' && <span style={{ color: 'var(--text-mute)', width: 60 }}>before {before}</span>}
-      {after !== '' && <span style={{ color: 'var(--text)', width: 70 }}>after {after}</span>}
-      <span style={{ color: '#e0817b' }}>{removed}</span>
-      {hint && <span style={{ color: 'var(--text-mute)' }}>{hint}</span>}
+    <div className="flex items-baseline gap-2 text-[12px]" style={{ lineHeight: 1.5 }}>
+      <span className="shrink-0" style={{ width: 120, color: 'var(--text-dim)' }}>{label}{unit && <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}> {unit}</span>}</span>
+      <span className="mono" style={{ color: 'var(--text-mute)' }}>{before}</span>
+      <span aria-hidden style={{ color: 'var(--text-mute)' }}>→</span>
+      <span className="mono" style={{ color: 'var(--text)' }}>{after}</span>
+      <span className="mono" style={{ color: '#e0817b' }}>−{removed}</span>
     </div>
   );
 }

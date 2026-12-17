@@ -81,6 +81,7 @@ import StemPanel from './StemPanel';
 import {
   buildMarks, branchColor, emptyBranchFile, parseBranchFile, serializeBranchFile, type BranchFile,
 } from '../../persistence/branchStore';
+import { deadwoodAssignId } from './deadwoodId';
 import SegmentPanel from './SegmentPanel';
 import GroundPanel from './GroundPanel';
 import PointQcPanel from './PointQcPanel';
@@ -699,8 +700,8 @@ export default function EditorShell({
       case 'edit.clearSelection': api?.clearSelection(); break;
       case 'edit.assign':
         if (mode === 'tree_id') api?.apply({ treeId: Math.max(0, Math.floor(tools.activeTreeId)) });
-        else if (mode === 'standing_deadwood') api?.apply({ standingDeadwood: Math.max(0, Math.floor(tools.activeStandingId)) });
-        else if (mode === 'laying_deadwood') api?.apply({ layingDeadwood: Math.max(0, Math.floor(tools.activeLayingId)) });
+        else if (mode === 'standing_deadwood') api?.apply({ standingDeadwood: deadwoodAssignId(tools.activeStandingId) });
+        else if (mode === 'laying_deadwood') api?.apply({ layingDeadwood: deadwoodAssignId(tools.activeLayingId) });
         else if (mode === 'semantic') api?.apply({ semantic: 1 });
         break;
       case 'edit.reset':
@@ -956,13 +957,13 @@ export default function EditorShell({
               <FloatingPanel id="survey" title="Survey" width={500} initial={{ x: 72, y: 60 }} open={visiblePanels.has('survey')} onClose={() => togglePanel('survey')}>
                 <SurveyPanel />
               </FloatingPanel>
-              <FloatingPanel id="viewtools" title="Views & video" width={440} initial={{ x: 96, y: 90 }} open={visiblePanels.has('viewtools')} onClose={() => togglePanel('viewtools')}>
+              <FloatingPanel id="viewtools" title="Views & video" width={360} initial={{ x: 96, y: 90 }} open={visiblePanels.has('viewtools')} onClose={() => togglePanel('viewtools')}>
                 <ViewToolsPanel />
               </FloatingPanel>
-              <FloatingPanel id="tools" title="Tools" initial={{ x: 16, y: 16 }} open={visiblePanels.has('tools')} onClose={() => togglePanel('tools')}>
+              <FloatingPanel id="tools" title="Tools" width={300} initial={{ x: 16, y: 16 }} open={visiblePanels.has('tools')} onClose={() => togglePanel('tools')}>
                 <ToolsPanel />
               </FloatingPanel>
-              <FloatingPanel id="display" title="Display" initial={{ x: 16, y: 360 }} open={visiblePanels.has('display')} onClose={() => togglePanel('display')}>
+              <FloatingPanel id="display" title="Display" width={320} initial={{ x: 16, y: 360 }} open={visiblePanels.has('display')} onClose={() => togglePanel('display')}>
                 <DisplayPanel />
               </FloatingPanel>
               <FloatingPanel id="filters" title="Filters" initial={{ x: 16, y: 760 }} open={visiblePanels.has('filters')} onClose={() => togglePanel('filters')}>
@@ -983,7 +984,7 @@ export default function EditorShell({
                   content declared minWidth 320 — the rows overflowed the
                   frame, and each of them carries a reason AND a
                   sentence-long hint. */}
-              <FloatingPanel id="qc" title="QC — flags" width={480} initial={{ x: 620, y: 100 }} open={visiblePanels.has('qc')} onClose={() => togglePanel('qc')}>
+              <FloatingPanel id="qc" title="QC flags" width={480} initial={{ x: 620, y: 100 }} open={visiblePanels.has('qc')} onClose={() => togglePanel('qc')}>
                 <QcPanel />
               </FloatingPanel>
               <FloatingPanel id="rescan" title="Rescan advisor" width={460} initial={{ x: 720, y: 120 }} open={visiblePanels.has('rescan')} onClose={() => togglePanel('rescan')}>
@@ -998,7 +999,7 @@ export default function EditorShell({
               <FloatingPanel id="thinning" title="Thinning simulator" width={500} initial={{ x: 840, y: 180 }} open={visiblePanels.has('thinning')} onClose={() => togglePanel('thinning')}>
                 <ThinningPanel />
               </FloatingPanel>
-              <FloatingPanel id="density" title="Density metrics" width={460} initial={{ x: 880, y: 200 }} open={visiblePanels.has('density')} onClose={() => togglePanel('density')}>
+              <FloatingPanel id="density" title="Density metrics" width={420} initial={{ x: 880, y: 200 }} open={visiblePanels.has('density')} onClose={() => togglePanel('density')}>
                 <DensityMetricsPanel />
               </FloatingPanel>
               <FloatingPanel id="report" title="Report" width={460} initial={{ x: 920, y: 220 }} open={visiblePanels.has('report')} onClose={() => togglePanel('report')}>
@@ -1032,7 +1033,7 @@ export default function EditorShell({
               <FloatingPanel id="centerline" title="Stem centerlines" width={420} initial={{ x: 1160, y: 340 }} open={visiblePanels.has('centerline')} onClose={() => togglePanel('centerline')}>
                 <StemCenterlinePanel />
               </FloatingPanel>
-              <FloatingPanel id="tst" title="Tree Skeleton Transfer" width={460} initial={{ x: 1200, y: 360 }} open={visiblePanels.has('tst')} onClose={() => togglePanel('tst')}>
+              <FloatingPanel id="tst" title="Tree Skeleton Transfer" width={480} initial={{ x: 1200, y: 360 }} open={visiblePanels.has('tst')} onClose={() => togglePanel('tst')}>
                 <SkeletonTransferPanel />
               </FloatingPanel>
               <FloatingPanel id="m3c2" title="M3C2 change detection" width={452} initial={{ x: 1150, y: 320 }} open={visiblePanels.has('m3c2')} onClose={() => togglePanel('m3c2')}>
@@ -1053,22 +1054,22 @@ export default function EditorShell({
               <FloatingPanel id="finereg" title="Fine registration" width={492} initial={{ x: 1000, y: 240 }} open={visiblePanels.has('finereg')} onClose={() => togglePanel('finereg')}>
                 <FineRegistrationPanel />
               </FloatingPanel>
-              <FloatingPanel id="segment" title="Auto-segment" width={300} initial={{ x: 600, y: 16 }} open={visiblePanels.has('segment')} onClose={() => togglePanel('segment')}>
+              <FloatingPanel id="segment" title="Auto-segment" width={340} initial={{ x: 600, y: 16 }} open={visiblePanels.has('segment')} onClose={() => togglePanel('segment')}>
                 <SegmentPanel />
               </FloatingPanel>
-              <FloatingPanel id="pointqc" title="Point QC" width={352} initial={{ x: 640, y: 140 }} open={visiblePanels.has('pointqc')} onClose={() => togglePanel('pointqc')}>
+              <FloatingPanel id="pointqc" title="Point QC" width={380} initial={{ x: 640, y: 140 }} open={visiblePanels.has('pointqc')} onClose={() => togglePanel('pointqc')}>
                 <PointQcPanel />
               </FloatingPanel>
-              <FloatingPanel id="ground" title="Terrain" width={272} initial={{ x: 580, y: 360 }} open={visiblePanels.has('ground')} onClose={() => togglePanel('ground')}>
+              <FloatingPanel id="ground" title="Terrain" width={340} initial={{ x: 580, y: 360 }} open={visiblePanels.has('ground')} onClose={() => togglePanel('ground')}>
                 <GroundPanel />
               </FloatingPanel>
               <FloatingPanel id="history" title="History" initial={{ x: 300, y: 16 }} open={visiblePanels.has('history')} onClose={() => togglePanel('history')}>
                 <HistoryPanel />
               </FloatingPanel>
-              <FloatingPanel id="layers" title="Layers" width={296} initial={{ x: 16, y: 540 }} open={visiblePanels.has('layers')} onClose={() => togglePanel('layers')}>
+              <FloatingPanel id="layers" title="Layers" width={320} initial={{ x: 16, y: 540 }} open={visiblePanels.has('layers')} onClose={() => togglePanel('layers')}>
                 <LayersPanel list={octreeList} currentDir={octree.dir} onOpen={onOpenOctree} onImport={onImport} onRemoveDataset={onRemoveDataset} />
               </FloatingPanel>
-              <FloatingPanel id="subset" title="Subset / extract" width={288} initial={{ x: 340, y: 96 }} open={visiblePanels.has('subset')} onClose={() => togglePanel('subset')}>
+              <FloatingPanel id="subset" title="Subset / extract" width={320} initial={{ x: 340, y: 96 }} open={visiblePanels.has('subset')} onClose={() => togglePanel('subset')}>
                 <SubsetPanel />
               </FloatingPanel>
               <FloatingPanel id="keys" title="Keyboard shortcuts" width={314} initial={{ x: 360, y: 60 }} open={visiblePanels.has('keys')} onClose={() => togglePanel('keys')}>

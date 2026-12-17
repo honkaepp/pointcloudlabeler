@@ -10,6 +10,7 @@ import { cachedTreeMetrics, loadTreeMetrics, type MetricsSource } from '../../me
 import {
   TREE_METRICS, publishTreeMetrics, subscribeTreeData, treeData, treeMetricDef, treeValues,
 } from '../../three/treeMetricColors';
+import { Err, Note } from './panelUi';
 
 export default function TreeMetricPicker() {
   const { display, setDisplay, octree } = useOctreeShell();
@@ -45,8 +46,8 @@ export default function TreeMetricPicker() {
 
   const coloured = treeValues(metric.id, rows, pairs, mine ? store.qc : null).size;
   return (
-    <div>
-      <div className="chip mb-1.5">Trees by</div>
+    <div className="flex flex-col gap-1.5">
+      <div className="text-[12px]" style={{ color: 'var(--text-dim)' }}>Trees by</div>
       <div className="grid grid-cols-2 gap-1">
         {TREE_METRICS.map((m) => {
           const active = metric.id === m.id;
@@ -54,7 +55,7 @@ export default function TreeMetricPicker() {
           return (
             <button key={m.id} type="button" disabled={off} onClick={() => setDisplay({ treeMetric: m.id })}
               title={off ? `${m.hint} — pair the two epochs in the Tree growth panel first` : m.hint}
-              className="rounded-md px-2 py-1 mono text-[10.5px] text-left"
+              className="rounded-md px-2 py-1 text-[11.5px] text-left whitespace-nowrap truncate"
               style={{
                 border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
                 background: active ? 'color-mix(in oklch, var(--accent) 10%, transparent)' : 'transparent',
@@ -66,25 +67,25 @@ export default function TreeMetricPicker() {
           );
         })}
       </div>
-      <div className="mono text-[9.5px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
+      <Note>
         {metric.growth
           ? pairs ? `${coloured} trees paired with the earlier epoch.` : 'Pair the epochs in the Tree growth panel to colour by growth.'
-          : rows ? `${rows.length} trees measured, ${coloured} with a ${metric.label.toLowerCase()}.` : 'The trees have not been measured yet.'}
-      </div>
+          : rows ? `${rows.length} trees measured, ${coloured} with a ${metric.label.toLowerCase()}. A tree without one is grey.` : 'The trees have not been measured yet: measure them once, a pass over the whole cloud.'}
+      </Note>
       {!metric.growth && (
-        <div className="flex gap-1 mt-1.5">
-          <button type="button" className="btn !h-7 flex-1 justify-center mono text-[10.5px]" disabled={!dir || busy || !desktop?.octreeTreeMetrics}
+        <div className="flex gap-1.5">
+          <button type="button" className="btn !h-8 flex-1 justify-center text-[12px]" disabled={!dir || busy || !desktop?.octreeTreeMetrics}
             onClick={() => void measure(!!rows)}
             title="Measure every tree of the plot (height, DBH, crown, lean) — a pass over the whole cloud; the other panels then have the numbers too">
             {busy ? 'Measuring…' : rows ? 'Measure again' : 'Measure the trees'}
           </button>
           {!rows && (
-            <button type="button" className="btn !h-7 mono text-[10.5px]" onClick={lookAgain} disabled={!dir}
+            <button type="button" className="btn !h-8 !px-3 text-[12px]" onClick={lookAgain} disabled={!dir}
               title="Look for measurements another panel has made since">↻</button>
           )}
         </div>
       )}
-      {error && <div className="mono text-[9.5px] mt-1" style={{ color: 'var(--danger, #e0506b)', lineHeight: 1.4 }}>{error}</div>}
+      {error && <Err>{error}</Err>}
     </div>
   );
 }

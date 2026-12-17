@@ -1,265 +1,302 @@
-// Tools panel — the primary editing surface. Selection tool + depth,
-// active tree_id with stepper / new / eyedropper hint, semantic labels,
-// and hide / unhide. Reads everything from the shell context so it can
-// float anywhere. No "edit mode" gate: a drag in the viewport always
-// selects, Shift+drag orbits, Alt subtracts (handled in OctreeView).
+// Tools panel — the editing surface, and the first panel a user meets.
+// It reads in the order the work is done: 1 the mode (camera or edit;
+// measuring a distance beside it), 2 how a drag selects, 3 the label the
+// selection gets — a tree id, a stem/branch/leaf label or a deadwood id,
+// whichever the colour mode shows — and, apart, deleting points. The
+// whole-cloud resets and the highlight colour sit under More options.
+// Reads everything from the shell context so it can float anywhere; a
+// drag in the viewport selects in Edit mode, Shift+drag orbits, Alt
+// subtracts (handled in OctreeView).
 
-import { useState } from 'react';
-import { useOctreeShell } from './OctreeShellContext';
+import { useState, type ReactNode } from 'react';
+import { useOctreeShell, type SelectTool } from './OctreeShellContext';
 import { isDeadwoodExtra } from '../../persistence/octreeReader';
-import { useKeybindings, formatChord, keySuffix } from '../../state/keybindings';
+import { deadwoodAssignId } from './deadwoodId';
+import { useKeybindings, formatChord, keySuffix, type KeyActionId } from '../../state/keybindings';
 import { confirmDialog } from '../../ui/dialogs';
+import { Disclosure, Lead, LinkBtn, Note, Section, Segmented, Warn } from './panelUi';
+
+const TOOL_HINT: Record<SelectTool, string> = {
+  lasso: 'Draw round the points.',
+  rect: 'Drag a rectangle over the points.',
+  poly: 'Click the corners; double-click, or click the first corner again, to close.',
+};
 
 export default function ToolsPanel() {
   const { tools, setTools, api, selectedCount, editMode, setEditMode, measuring, setMeasuring, display, setDisplay, octree } = useOctreeShell();
   const keys = useKeybindings();
-  // Shortcut labels shown on the Assign / Reset buttons so the hotkeys
-  // are discoverable; empty when the user has cleared the binding.
-  const assignKey = keys['edit.assign'] ? formatChord(keys['edit.assign']) : '';
-  const resetKey = keys['edit.reset'] ? formatChord(keys['edit.reset']) : '';
-  // The keys the hints below name: the user's own, or none when unbound.
-  const modeKey = keys['mode.toggle'] ? formatChord(keys['mode.toggle']) : '';
-  const measureKey = keys['mode.measure'] ? formatChord(keys['mode.measure']) : '';
+  // The user's own key for an action, as shown; empty when unbound.
+  const key = (id: KeyActionId) => (keys[id] ? formatChord(keys[id]) : '');
   const hasSel = selectedCount > 0;
   const ready = !!api;
   const canSelect = editMode && !measuring;
   // Whether this dataset carries the two reserved deadwood id channels.
   // New imports always do; only a legacy dataset imported before the
-  // feature lacks them (then the Deadwood tab is hidden).
+  // feature lacks them (then the Deadwood choice is hidden).
   const hasDeadwood = (octree?.meta.extras ?? []).some(e => isDeadwoodExtra(e.name));
   // Which label workflow the current colour mode maps to. Tree-id,
-  // semantic and deadwood editing are deliberately separate: the section
-  // shown below follows this so what you edit is always what you see. Any
-  // other colour mode (height / intensity / class / flat) is display-only.
+  // semantic and deadwood editing are deliberately separate: the controls
+  // shown follow this so what you edit is always what you see. Any other
+  // colour mode (height / intensity / class / flat) is display-only.
   const editTarget: 'tree_id' | 'semantic' | 'deadwood' | null =
     display.colorMode === 'tree_id' ? 'tree_id'
     : display.colorMode === 'semantic' ? 'semantic'
     : (display.colorMode === 'standing_deadwood' || display.colorMode === 'laying_deadwood') ? 'deadwood'
     : null;
+  const undoKey = key('edit.undo');
 
   return (
-    <div className="flex flex-col gap-3" style={{ width: 252 }}>
-      {/* Mode — camera vs edit. Its key toggles globally; the chip here
-          mirrors the active mode so the user can see at a glance which
-          one a left-drag will execute. */}
-      <Section label="Mode">
-        <Segmented
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Select points in the view, then label them or delete them. Every change is an edit
+        {undoKey ? <> that <Kbd>{undoKey}</Kbd> undoes</> : ' you can undo'}.
+      </Lead>
+
+      {/* 1 · Mode — camera vs edit. Its key toggles globally; the control
+          here mirrors the active mode so the user can see at a glance which
+          one a left-drag will execute. Measuring is a mode of its own. */}
+      <Section title="1 · Mode">
+        <IconSegmented
+          label="Mode"
           value={editMode ? 'edit' : 'camera'}
           onChange={(v) => setEditMode(v === 'edit')}
           options={[
-            { value: 'camera', label: 'Camera', icon: <CameraIcon /> },
-            { value: 'edit',   label: 'Edit',   icon: <EditIcon /> },
+            { value: 'camera', label: 'Camera', icon: <CameraIcon />, title: `A drag turns the view${keySuffix(keys['mode.toggle'])}` },
+            { value: 'edit', label: 'Edit', icon: <EditIcon />, title: `A drag selects points${keySuffix(keys['mode.toggle'])}` },
           ]}
         />
-        <Hint>
-          {modeKey && <><b>{modeKey}</b> toggles · </>}Camera: drag rotates · Edit: drag selects, <b>Shift</b>+drag orbits, <b>Shift</b>+click picks id
-        </Hint>
+        <Note>
+          {editMode
+            ? <>A drag selects points. <b>Shift</b>+drag turns the view; <b>Shift</b>+click a tree to make its id the active one.</>
+            : <>A drag turns the view. Choose <b>Edit</b> to select points.</>}
+          {key('mode.toggle') && <> <Kbd>{key('mode.toggle')}</Kbd> switches between the two.</>}
+        </Note>
         <button
           onClick={() => setMeasuring(!measuring)}
-          className="btn !h-7 w-full justify-center gap-1.5 mono text-[11px] mt-1.5"
+          className="btn !h-8 w-full justify-center gap-1.5 text-[12px]"
           style={{
             border: `1px solid ${measuring ? 'color-mix(in oklch, #ffd24a 60%, transparent)' : 'var(--line)'}`,
             background: measuring ? 'rgba(255,210,74,0.12)' : 'transparent',
             color: measuring ? '#ffd24a' : 'var(--text-dim)',
           }}
-          title={`Measure distance between two points${keySuffix(keys['mode.measure'])}`}
+          title={`Measure the distance between two points${keySuffix(keys['mode.measure'])}`}
         >
-          <RulerIcon /> {measuring ? 'Measuring…' : 'Measure'}
+          <RulerIcon /> {measuring ? 'Measuring — click two points' : 'Measure a distance'}
+          {!measuring && key('mode.measure') && <Kbd>{key('mode.measure')}</Kbd>}
         </button>
         {measuring && (
-          <Hint>Click two points for a 3D distance · drag still orbits · <b>Esc</b> clears{measureKey && <> · <b>{measureKey}</b> exits</>}</Hint>
+          <Note>
+            Click two points for the 3D distance between them. A drag still turns the view; <b>Esc</b> clears the
+            measurement{key('mode.measure') && <>, <Kbd>{key('mode.measure')}</Kbd> ends measuring</>}.
+          </Note>
         )}
       </Section>
 
-      {/* Selection tool — segmented control */}
-      <Section label="Selection">
-        <Segmented
+      {/* 2 · Select — the shape a drag draws, and how deep it reaches. */}
+      <Section title="2 · Select">
+        <IconSegmented
+          label="Selection shape"
           value={tools.selectTool}
           onChange={(v) => setTools({ selectTool: v as typeof tools.selectTool })}
           options={[
-            { value: 'lasso', label: 'Lasso', icon: <LassoIcon /> },
-            { value: 'rect', label: 'Rect', icon: <RectIcon /> },
-            { value: 'poly', label: 'Poly', icon: <PolyIcon /> },
+            { value: 'lasso', label: 'Lasso', icon: <LassoIcon />, title: 'Draw freely round the points' },
+            { value: 'rect', label: 'Rect', icon: <RectIcon />, title: 'Drag a rectangle' },
+            { value: 'poly', label: 'Poly', icon: <PolyIcon />, title: 'Click the corners of a polygon; double-click to close' },
           ]}
         />
-        <div className="mt-1.5">
-          <Segmented
-            value={tools.selectDepth}
-            onChange={(v) => setTools({ selectDepth: v as typeof tools.selectDepth })}
-            options={[
-              { value: 'visible', label: 'Visible' },
-              { value: 'through', label: 'Through' },
-            ]}
-          />
-        </div>
+        <Segmented
+          label="Selection depth"
+          value={tools.selectDepth}
+          onChange={(v) => setTools({ selectDepth: v as typeof tools.selectDepth })}
+          options={[
+            { v: 'visible', label: 'Visible', title: 'Select only the front surface you see' },
+            { v: 'through', label: 'Through', title: 'Select every point under the shape through the whole depth, points not loaded yet too' },
+          ]}
+        />
+        <Note>
+          {TOOL_HINT[tools.selectTool]}{' '}
+          {tools.selectDepth === 'through'
+            ? 'Every point under the shape is taken, through the whole depth.'
+            : 'Only the surface you see is taken.'}
+          {' '}Each shape adds to the selection; hold <b>Alt</b> while drawing to take points away.
+        </Note>
         {!canSelect && (
-          <Hint>Selection is off in Camera mode — {modeKey && <>press <b>{modeKey}</b> or </>}click <b>Edit</b> above.</Hint>
+          <Warn>
+            {measuring
+              ? <>Selection is off while measuring.{key('mode.measure') && <> Press <Kbd>{key('mode.measure')}</Kbd> to stop.</>}</>
+              : <>Selection is off in Camera mode — {key('mode.toggle') && <>press <Kbd>{key('mode.toggle')}</Kbd> or </>}choose <b>Edit</b> above.</>}
+          </Warn>
         )}
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-[12px]" style={{ color: hasSel ? 'var(--text)' : 'var(--text-mute)' }}>
+            {hasSel
+              ? <><span className="mono">{selectedCount.toLocaleString()}</span> point{selectedCount === 1 ? '' : 's'} selected</>
+              : 'Nothing selected'}
+          </span>
+          {hasSel && (
+            <LinkBtn onClick={() => api?.clearSelection()} title={`Clear the selection; no label changes${keySuffix(keys['edit.clearSelection'])}`}>Deselect</LinkBtn>
+          )}
+        </div>
       </Section>
 
-      {/* Edit target — tree_id vs semantic are two separate workflows.
-          Picking one switches the viewport colouring to match, so what
-          you edit is always what you see: Tree id paints instance ids
-          (with the active-tree highlight); Semantic paints stem/branch
-          (no highlight, no active tree needed). Other colour modes
-          (height / intensity / class) are display-only — pick an edit
-          target here to start labelling. */}
-      <Section label="Edit">
-        <Segmented
+      {/* 3 · Label — tree_id, semantic and deadwood are separate
+          workflows. Picking one switches the viewport colouring to match,
+          so what you edit is always what you see: Tree id paints instance
+          ids (with the active-tree highlight); Semantic paints stem /
+          branch / leaf (no highlight, no active tree needed); Deadwood
+          paints one of the two deadwood id channels. Other colour modes
+          (height / intensity / class) are display-only. */}
+      <Section title="3 · Label">
+        <IconSegmented
+          label="What to label"
           value={editTarget ?? ''}
           onChange={(v) => {
             if (v === 'deadwood') {
               // Drop into whichever deadwood channel is currently active so
-              // the highlight + tools target it; the section's toggle flips
-              // both the channel and the colour mode together.
+              // the highlight + tools target it; the channel toggle below
+              // flips both the channel and the colour mode together.
               setDisplay({ colorMode: tools.deadwoodChannel === 'standing' ? 'standing_deadwood' : 'laying_deadwood' });
             } else {
               setDisplay({ colorMode: v as 'tree_id' | 'semantic' });
             }
           }}
           options={[
-            { value: 'tree_id', label: 'Tree id', icon: <TreeIcon /> },
-            { value: 'semantic', label: 'Semantic', icon: <LeafIcon /> },
-            ...(hasDeadwood ? [{ value: 'deadwood', label: 'Deadwood', icon: <DeadwoodIcon /> }] : []),
+            { value: 'tree_id', label: 'Tree id', icon: <TreeIcon />, title: 'Give the selection a tree id; the points are coloured by tree' },
+            { value: 'semantic', label: 'Semantic', icon: <LeafIcon />, title: 'Label the selection stem, branch or leaf; the points are coloured by that label' },
+            ...(hasDeadwood ? [{ value: 'deadwood', label: 'Deadwood', icon: <DeadwoodIcon />, title: 'Give the selection a standing or lying deadwood id' }] : []),
           ]}
         />
         {editTarget === null && (
-          <Hint>
-            Colouring by <b>{display.colorMode}</b> — pick <b>Tree id</b>, <b>Semantic</b>
-            {hasDeadwood ? <> or <b>Deadwood</b></> : null} above to edit labels.
-          </Hint>
+          <Note>
+            The points are coloured by <b>{display.colorMode}</b>, which is not a label. Choose <b>Tree id</b>,{' '}
+            <b>Semantic</b>{hasDeadwood ? <> or <b>Deadwood</b></> : null} above: the colours switch to show what you label.
+          </Note>
         )}
+        {editTarget === 'tree_id' && <TreeIdEditor ready={ready} hasSel={hasSel} />}
+        {editTarget === 'semantic' && <SemanticEditor ready={ready} hasSel={hasSel} />}
+        {editTarget === 'deadwood' && <DeadwoodEditor ready={ready} hasSel={hasSel} />}
       </Section>
 
-      {/* Tree-id editing — only in tree_id colour mode. */}
-      {editTarget === 'tree_id' && (
-        <Section label="Tree id">
-          <div className="flex items-center gap-1.5">
-            <Stepper
-              value={tools.activeTreeId}
-              onChange={(n) => setTools({ activeTreeId: Math.max(0, n) })}
-            />
-            <button
-              className="btn btn-ghost !h-7 !px-2 mono text-[11px]"
-              disabled={!ready}
-              onClick={() => api?.newTree()}
-              title="Next unused tree id"
-            >+ New</button>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5 mt-1.5">
-            <button
-              className="btn btn-primary !h-7 !px-2 mono text-[11px] justify-center gap-1.5"
-              disabled={!ready || !hasSel}
-              onClick={() => api?.apply({ treeId: Math.max(0, Math.floor(tools.activeTreeId)) })}
-              title={`Assign active tree id to the selection${assignKey ? ` (${assignKey})` : ''}`}
-            >Assign{assignKey && <kbd className="kbd">{assignKey}</kbd>}</button>
-            <button
-              className="btn !h-7 !px-2 mono text-[11px] justify-center gap-1.5"
-              disabled={!ready || !hasSel}
-              onClick={() => api?.apply({ treeId: 0 })}
-              title={`Reset tree id of the selection back to 0 / unassigned${resetKey ? ` (${resetKey})` : ''}`}
-            >Reset{resetKey && <kbd className="kbd">{resetKey}</kbd>}</button>
-          </div>
-          <ClearSelButton ready={ready} hasSel={hasSel} count={selectedCount} onClear={() => api?.clearSelection()} />
-          <ResetColumnButton
-            ready={ready}
-            label="Reset every tree_id"
-            confirmMsg="Reset EVERY point's tree_id back to 0? This clears all instance segmentation across the whole cloud (undoable edits are discarded). The change is saved immediately."
-            onReset={() => api?.resetAttribute('tree_id')}
-          />
-          {/* Active-tree highlight colour — the tree the tools act on. */}
-          <label className="flex items-center gap-2 mt-2 cursor-pointer">
-            <span className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>highlight</span>
-            <span
-              className="rounded-sm relative overflow-hidden"
-              style={{ width: 22, height: 14, background: display.activeTreeColor, boxShadow: '0 0 0 1px rgba(255,255,255,0.2)' }}
-            >
-              <input
-                type="color"
-                value={display.activeTreeColor}
-                onChange={(e) => setDisplay({ activeTreeColor: e.target.value })}
-                className="absolute inset-0 opacity-0 cursor-pointer"
-                style={{ width: '100%', height: '100%' }}
-                title="Active-tree highlight colour"
-              />
-            </span>
-            <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>{display.activeTreeColor}</span>
-          </label>
-        </Section>
-      )}
-
-      {/* Semantic editing — only in semantic colour mode. No active tree
-          / highlight here; you lasso points and paint stem / branch
-          directly onto whatever's selected. */}
-      {editTarget === 'semantic' && (
-        <Section label="Semantic">
-          <div className="grid grid-cols-3 gap-1.5">
-            <SemBtn color="#af6e3c" label="Stem" disabled={!ready || !hasSel} onClick={() => api?.apply({ semantic: 1 })} />
-            <SemBtn color="#e1a55f" label="Branch" disabled={!ready || !hasSel} onClick={() => api?.apply({ semantic: 2 })} />
-            <SemBtn color="#46b45a" label="Leaf" disabled={!ready || !hasSel} onClick={() => api?.apply({ semantic: 4 })} />
-            <SemBtn color="#888" label="Unlabel" disabled={!ready || !hasSel} onClick={() => api?.apply({ semantic: 3 })} />
-          </div>
-          <ClearSelButton ready={ready} hasSel={hasSel} count={selectedCount} onClear={() => api?.clearSelection()} />
-          <ResetColumnButton
-            ready={ready}
-            label="Clear every semantic label"
-            confirmMsg="Clear EVERY point's semantic label (stem / branch / leaf) across the whole cloud? Undoable edits are discarded and the change is saved immediately."
-            onReset={() => api?.resetAttribute('semantic')}
-          />
-          <Hint>Lasso points → paint <b>Stem</b> / <b>Branch</b> · <b>Unlabel</b> removes the label. Works on any visible tree.</Hint>
-        </Section>
-      )}
-
-      {/* Deadwood editing — two id channels (standing dead trees + fallen /
-          lying logs). Pick a channel, set the active id, lasso the dead
-          tree, Assign. Each labelled instance gets its own deadwood id;
-          Clear sets the selection back to 0 (unlabelled). Reset wipes a
-          whole channel. The values export as the standing_deadwood /
-          laying_deadwood Extra-Bytes columns. */}
-      {editTarget === 'deadwood' && (
-        <DeadwoodSection ready={ready} hasSel={hasSel} selectedCount={selectedCount} />
-      )}
-
-      {/* Delete + selection. "Delete" marks the selection as removed — the
-          points vanish from the view AND are dropped from any export /
-          terrain / analysis (it's the same per-point flag the exporter
-          skips). "Restore" brings a previously-deleted selection back.
-          Both are fully undoable and never touch the source file. */}
-      <Section label="Points">
+      {/* Delete marks the selection as removed — the points vanish from
+          the view AND are dropped from any export / terrain / analysis
+          (the same per-point flag the exporter skips). Restore brings a
+          previously-deleted selection back. Both are undoable edits and
+          never touch the source file. */}
+      <Section title="Delete points">
         <div className="grid grid-cols-2 gap-1.5">
-          <button className="btn !h-7 !px-2 mono text-[11px]" disabled={!ready || !hasSel} onClick={() => api?.apply({ deleted: 1 })} title={`Delete selected — removed from the view and from every export${keySuffix(keys['edit.delete'])}`}>Delete</button>
-          <button className="btn !h-7 !px-2 mono text-[11px]" disabled={!ready || !hasSel} onClick={() => api?.apply({ deleted: 2 })} title={`Restore previously deleted points in the selection${keySuffix(keys['edit.restore'])}`}>Restore</button>
+          <button className="btn !h-8 !px-2 text-[12px] justify-center gap-1.5" disabled={!ready || !hasSel} onClick={() => api?.apply({ deleted: 1 })}
+            title={`Delete the selection: it leaves the view and every export${keySuffix(keys['edit.delete'])}`}>
+            Delete{key('edit.delete') && <Kbd>{key('edit.delete')}</Kbd>}
+          </button>
+          <button className="btn !h-8 !px-2 text-[12px] justify-center gap-1.5" disabled={!ready || !hasSel} onClick={() => api?.apply({ deleted: 2 })}
+            title={`Bring back the deleted points inside the selection${keySuffix(keys['edit.restore'])}`}>
+            Restore{key('edit.restore') && <Kbd>{key('edit.restore')}</Kbd>}
+          </button>
         </div>
-        <button
-          className="btn btn-ghost !h-7 w-full justify-center mono text-[11px] mt-1.5"
-          disabled={!hasSel}
-          onClick={() => api?.clearSelection()}
-        >
-          {hasSel ? `Deselect ${selectedCount.toLocaleString()}` : 'No selection'}
-        </button>
+        <Note>Deleted points leave the view and every export, terrain model and analysis. Your original file is never changed.</Note>
       </Section>
     </div>
   );
 }
 
+// ---------------- tree id ----------------
+
+function TreeIdEditor({ ready, hasSel }: { ready: boolean; hasSel: boolean }) {
+  const { tools, setTools, api } = useOctreeShell();
+  const keys = useKeybindings();
+  const assignKey = keys['edit.assign'] ? formatChord(keys['edit.assign']) : '';
+  const resetKey = keys['edit.reset'] ? formatChord(keys['edit.reset']) : '';
+  const [more, setMore] = useState(false);
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <span className="text-[12px]" style={{ color: 'var(--text-dim)' }} title="The active tree id: the one Assign gives">Tree</span>
+        <Stepper label="Active tree id" value={tools.activeTreeId} onChange={(n) => setTools({ activeTreeId: Math.max(0, n) })} />
+        <button
+          className="btn !h-8 !px-2.5 text-[12px] ml-auto"
+          disabled={!ready}
+          onClick={() => api?.newTree()}
+          title={`Make the next unused tree id the active one${keySuffix(keys['edit.newTree'])}`}
+        >+ New</button>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <button
+          className="btn btn-primary !h-8 !px-2 text-[12px] justify-center gap-1.5"
+          disabled={!ready || !hasSel}
+          onClick={() => api?.apply({ treeId: Math.max(0, Math.floor(tools.activeTreeId)) })}
+          title={`Give the selection the active tree id${assignKey ? ` (${assignKey})` : ''}`}
+        >Assign{assignKey && <Kbd>{assignKey}</Kbd>}</button>
+        <button
+          className="btn !h-8 !px-2 text-[12px] justify-center gap-1.5"
+          disabled={!ready || !hasSel}
+          onClick={() => api?.apply({ treeId: 0 })}
+          title={`Set the selection's tree id back to 0, no tree${resetKey ? ` (${resetKey})` : ''}`}
+        >Reset{resetKey && <Kbd>{resetKey}</Kbd>}</button>
+      </div>
+      <Note><b>Assign</b> gives the selection the active id; <b>Reset</b> sets it back to 0, no tree. <b>Shift</b>+click a tree in the view to make its id active.</Note>
+      <Disclosure title="More options" open={more} setOpen={setMore} summary="highlight colour · reset the whole cloud">
+        <HighlightColour title="The colour the active tree is drawn in" />
+        <ResetColumnButton
+          ready={ready}
+          label="Reset every tree_id…"
+          confirmMsg="Reset EVERY point's tree_id back to 0? This clears all instance segmentation across the whole cloud (undoable edits are discarded). The change is saved immediately."
+          onReset={() => api?.resetAttribute('tree_id')}
+        />
+      </Disclosure>
+    </>
+  );
+}
+
+// ---------------- semantic ----------------
+
+/** Stem / branch / leaf labels: no active tree and no highlight; you
+ *  select points and paint the label straight onto them. */
+function SemanticEditor({ ready, hasSel }: { ready: boolean; hasSel: boolean }) {
+  const { api } = useOctreeShell();
+  const keys = useKeybindings();
+  const [more, setMore] = useState(false);
+  const k = (id: KeyActionId) => (keys[id] ? formatChord(keys[id]) : '');
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-1.5">
+        <SemBtn color="#af6e3c" label="Stem" keyLabel={k('edit.semStem')} disabled={!ready || !hasSel} onClick={() => api?.apply({ semantic: 1 })} />
+        <SemBtn color="#e1a55f" label="Branch" keyLabel={k('edit.semBranch')} disabled={!ready || !hasSel} onClick={() => api?.apply({ semantic: 2 })} />
+        <SemBtn color="#46b45a" label="Leaf" keyLabel={k('edit.semLeaf')} disabled={!ready || !hasSel} onClick={() => api?.apply({ semantic: 4 })} />
+        <SemBtn color="#888" label="Unlabel" keyLabel={k('edit.semUnlabel')} disabled={!ready || !hasSel} onClick={() => api?.apply({ semantic: 3 })} />
+      </div>
+      <Note>Press a label to give it to the selection; <b>Unlabel</b> takes it off. No active tree is needed: it works on any tree you can see.</Note>
+      <Disclosure title="More options" open={more} setOpen={setMore} summary="clear the whole cloud">
+        <ResetColumnButton
+          ready={ready}
+          label="Clear every semantic label…"
+          confirmMsg="Clear EVERY point's semantic label (stem / branch / leaf) across the whole cloud? Undoable edits are discarded and the change is saved immediately."
+          onReset={() => api?.resetAttribute('semantic')}
+        />
+      </Disclosure>
+    </>
+  );
+}
+
 // ---------------- deadwood ----------------
 
-/** Manual labelling of standing + laying deadwood. Mirrors the tree_id
+/** Manual labelling of standing + lying deadwood. Mirrors the tree_id
  *  workflow (active id stepper + New + Assign / Clear) but with a channel
  *  toggle, and writes into the dataset's two reserved deadwood id columns
  *  via the patch overlay (so it's undoable + non-destructive until saved). */
-function DeadwoodSection({ ready, hasSel, selectedCount }: {
-  ready: boolean; hasSel: boolean; selectedCount: number;
-}) {
+function DeadwoodEditor({ ready, hasSel }: { ready: boolean; hasSel: boolean }) {
   const { tools, setTools, api, display, setDisplay } = useOctreeShell();
+  const keys = useKeybindings();
+  const [more, setMore] = useState(false);
+  const assignKey = keys['edit.assign'] ? formatChord(keys['edit.assign']) : '';
+  const resetKey = keys['edit.reset'] ? formatChord(keys['edit.reset']) : '';
   // Channel is derived from the active colour mode (the source of truth for
   // what's drawn + highlighted), so picking a deadwood mode from the
-  // Display panel and from this toggle can never disagree. This section
+  // Display panel and from this toggle can never disagree. This editor
   // only renders while colourMode is one of the two deadwood channels.
   const channel: 'standing' | 'laying' = display.colorMode === 'standing_deadwood' ? 'standing' : 'laying';
   const activeId = channel === 'standing' ? tools.activeStandingId : tools.activeLayingId;
   const setActiveId = (n: number) => setTools(
-    channel === 'standing' ? { activeStandingId: Math.max(0, n) } : { activeLayingId: Math.max(0, n) },
+    channel === 'standing' ? { activeStandingId: deadwoodAssignId(n) } : { activeLayingId: deadwoodAssignId(n) },
   );
   const assign = (id: number) => api?.apply(
     channel === 'standing' ? { standingDeadwood: id } : { layingDeadwood: id },
@@ -271,111 +308,98 @@ function DeadwoodSection({ ready, hasSel, selectedCount }: {
     setDisplay({ colorMode: v === 'standing' ? 'standing_deadwood' : 'laying_deadwood' });
   };
   const accent = channel === 'standing' ? '#e0763c' : '#3a9cd6';
+  const what = channel === 'standing' ? 'standing' : 'lying';
 
   return (
-    <Section label="Deadwood">
+    <>
       {/* Channel — standing dead trees vs fallen / lying logs. */}
-      <Segmented
+      <IconSegmented
+        label="Deadwood channel"
         value={channel}
         onChange={(v) => setChannel(v as 'standing' | 'laying')}
         options={[
-          { value: 'standing', label: 'Standing', icon: <StandingDeadIcon /> },
-          { value: 'laying', label: 'Laying', icon: <LayingDeadIcon /> },
+          { value: 'standing', label: 'Standing', icon: <StandingDeadIcon />, title: 'Dead trees still standing' },
+          { value: 'laying', label: 'Lying', icon: <LayingDeadIcon />, title: 'Fallen logs lying on the ground' },
         ]}
       />
-      <div className="flex items-center gap-1.5 mt-1.5">
-        <Stepper value={activeId} onChange={setActiveId} />
+      <div className="flex items-center gap-2">
+        <span className="text-[12px]" style={{ color: 'var(--text-dim)' }} title="The active deadwood id: the one Assign gives">Id</span>
+        <Stepper label={`Active ${what} deadwood id`} value={activeId} min={1} onChange={setActiveId} />
         <button
-          className="btn btn-ghost !h-7 !px-2 mono text-[11px]"
+          className="btn !h-8 !px-2.5 text-[12px] ml-auto"
           disabled={!ready}
           onClick={() => setActiveId((api?.maxDeadwoodId(channel) ?? 0) + 1)}
-          title="Next unused deadwood id in this channel"
+          title={`Make the next unused ${what} deadwood id the active one`}
         >+ New</button>
       </div>
-      <div className="grid grid-cols-2 gap-1.5 mt-1.5">
+      <div className="grid grid-cols-2 gap-1.5">
         <button
-          className="btn !h-7 !px-2 mono text-[11px] justify-center"
+          className="btn !h-8 !px-2 text-[12px] justify-center gap-1.5"
           style={{ border: `1px solid color-mix(in oklch, ${accent} 60%, transparent)`, background: `color-mix(in oklch, ${accent} 16%, transparent)`, color: accent }}
           disabled={!ready || !hasSel}
-          onClick={() => assign(Math.max(1, Math.floor(activeId)))}
-          title={`Label the selection as ${channel} deadwood id ${activeId}`}
-        >Assign</button>
+          onClick={() => assign(deadwoodAssignId(activeId))}
+          title={`Label the selection ${what} deadwood id ${activeId}${assignKey ? ` (${assignKey})` : ''}`}
+        >Assign{assignKey && <Kbd>{assignKey}</Kbd>}</button>
         <button
-          className="btn !h-7 !px-2 mono text-[11px] justify-center"
+          className="btn !h-8 !px-2 text-[12px] justify-center gap-1.5"
           disabled={!ready || !hasSel}
           onClick={() => assign(0)}
-          title="Clear the deadwood label of the selection (back to none) in this channel"
-        >Clear</button>
+          title={`Take the ${what} deadwood label off the selection${resetKey ? ` (${resetKey})` : ''}`}
+        >Clear{resetKey && <Kbd>{resetKey}</Kbd>}</button>
       </div>
-      <ClearSelButton ready={ready} hasSel={hasSel} count={selectedCount} onClear={() => api?.clearSelection()} />
-      <ResetColumnButton
-        ready={ready}
-        label={`Reset every ${channel} deadwood id`}
-        confirmMsg={`Reset EVERY point's ${channel}-deadwood id back to 0 across the whole cloud? This clears all ${channel}-deadwood labelling (undoable edits are discarded). The change is saved immediately.`}
-        onReset={() => api?.resetAttribute(channel === 'standing' ? 'standing_deadwood' : 'laying_deadwood')}
-      />
-      {/* Active-instance highlight colour — the log the tools act on, shown
-          when you Shift+click an existing one. Shares the tree-id highlight
-          colour so the "active" convention reads the same everywhere. */}
-      <label className="flex items-center gap-2 mt-2 cursor-pointer">
-        <span className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>highlight</span>
-        <span
-          className="rounded-sm relative overflow-hidden"
-          style={{ width: 22, height: 14, background: display.activeTreeColor, boxShadow: '0 0 0 1px rgba(255,255,255,0.2)' }}
-        >
-          <input
-            type="color"
-            value={display.activeTreeColor}
-            onChange={(e) => setDisplay({ activeTreeColor: e.target.value })}
-            className="absolute inset-0 opacity-0 cursor-pointer"
-            style={{ width: '100%', height: '100%' }}
-            title="Active-instance highlight colour"
-          />
-        </span>
-        <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>{display.activeTreeColor}</span>
-      </label>
-      <Hint>
-        Pick a channel + id, lasso a dead {channel === 'standing' ? 'standing trunk' : 'fallen log'} → <b>Assign</b>.
-        <b> Shift+click</b> an existing one to make it active and re-edit it (it highlights).
-        <b> + New</b> starts a fresh instance · <b>Clear</b> unlabels the selection.
-        Exports as the <b>{channel === 'standing' ? 'standing_deadwood' : 'laying_deadwood'}</b> column.
-      </Hint>
-    </Section>
+      <Note>
+        Select a {channel === 'standing' ? 'dead standing trunk' : 'fallen log'} and press <b>Assign</b>; <b>+ New</b> starts
+        the next one. <b>Shift</b>+click an existing one to make it active and edit it again. It exports as the{' '}
+        <span className="mono">{channel === 'standing' ? 'standing_deadwood' : 'laying_deadwood'}</span> column.
+      </Note>
+      <Disclosure title="More options" open={more} setOpen={setMore} summary="highlight colour · reset the whole cloud">
+        {/* Active-instance highlight colour — the log the tools act on, shown
+            when you Shift+click an existing one. Shares the tree-id highlight
+            colour so the "active" convention reads the same everywhere. */}
+        <HighlightColour title="The colour the active deadwood piece is drawn in" />
+        <ResetColumnButton
+          ready={ready}
+          label={`Reset every ${what} deadwood id…`}
+          confirmMsg={`Reset EVERY point's ${what}-deadwood id back to 0 across the whole cloud? This clears all ${what}-deadwood labelling (undoable edits are discarded). The change is saved immediately.`}
+          onReset={() => api?.resetAttribute(channel === 'standing' ? 'standing_deadwood' : 'laying_deadwood')}
+        />
+      </Disclosure>
+    </>
   );
 }
 
 // ---------------- building blocks ----------------
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="chip mb-1.5">{label}</div>
-      {children}
-    </div>
-  );
+function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="kbd" style={{ fontSize: 10.5 }}>{children}</kbd>;
 }
 
-function Hint({ children }: { children: React.ReactNode }) {
-  return <div className="mono text-[9.5px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>{children}</div>;
-}
-
-function Segmented<T extends string>({ value, onChange, options }: {
+/** Mutually exclusive buttons with an icon each — the look of the
+ *  dialogs' Segmented, which takes no icons. */
+function IconSegmented<T extends string>({ value, onChange, options, label }: {
   value: T;
   onChange: (v: T) => void;
-  options: { value: T; label: string; icon?: React.ReactNode }[];
+  options: { value: T; label: string; icon?: ReactNode; title?: string }[];
+  label: string;
 }) {
   return (
-    <div className="flex gap-1 p-0.5 rounded-md" style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)' }}>
-      {options.map(o => {
+    <div className="flex rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }} role="radiogroup" aria-label={label}>
+      {options.map((o, i) => {
         const active = o.value === value;
         return (
           <button
             key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            title={o.title}
             onClick={() => onChange(o.value)}
-            className="flex-1 flex items-center justify-center gap-1.5 rounded py-1.5 mono text-[11px] transition-all"
+            className="flex-1 min-w-0 flex items-center justify-center gap-1.5 py-1.5 text-[12px] whitespace-nowrap"
             style={{
+              borderLeft: i > 0 ? '1px solid var(--line)' : undefined,
               background: active ? 'color-mix(in oklch, var(--accent) 20%, transparent)' : 'transparent',
-              color: active ? 'var(--accent)' : 'var(--text-dim)',
+              color: active ? 'var(--text)' : 'var(--text-dim)',
+              fontWeight: active ? 600 : 400,
             }}
           >
             {o.icon}{o.label}
@@ -386,74 +410,85 @@ function Segmented<T extends string>({ value, onChange, options }: {
   );
 }
 
-function Stepper({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+function Stepper({ value, onChange, label, min = 0 }: { value: number; onChange: (n: number) => void; label: string; min?: number }) {
   return (
     <div className="flex items-center rounded-md overflow-hidden" style={{ border: '1px solid var(--line-strong)' }}>
-      <button className="px-2 py-1 hover:bg-white/5" style={{ color: 'var(--text-dim)' }} onClick={() => onChange(value - 1)}>−</button>
+      <button className="px-2 h-8 hover:bg-white/5 text-[13px]" style={{ color: 'var(--text-dim)' }} onClick={() => onChange(value - 1)} disabled={value <= min} title="Previous id">−</button>
       <input
-        type="number" min={0} value={value}
+        type="number" min={min} value={value}
         onChange={(e) => onChange(parseInt(e.target.value || '0', 10))}
-        className="bg-transparent w-12 text-center mono text-[12px] py-1"
+        aria-label={label}
+        className="bg-transparent w-12 text-center mono text-[12.5px] py-1"
         style={{ color: 'var(--text)', border: 'none', outline: 'none' }}
       />
-      <button className="px-2 py-1 hover:bg-white/5" style={{ color: 'var(--text-dim)' }} onClick={() => onChange(value + 1)}>+</button>
+      <button className="px-2 h-8 hover:bg-white/5 text-[13px]" style={{ color: 'var(--text-dim)' }} onClick={() => onChange(value + 1)} title="Next id">+</button>
     </div>
   );
 }
 
-/** Clear the current selection — surfaced inside the tree_id + semantic
- *  edit sections (next to Assign / Reset / paint) so undoing a pick is one
- *  click away from where you select, not buried in another section. */
-function ClearSelButton({ ready, hasSel, count, onClear }: {
-  ready: boolean; hasSel: boolean; count: number; onClear: () => void;
-}) {
+/** The colour the active tree (or deadwood piece) is drawn in. */
+function HighlightColour({ title }: { title: string }) {
+  const { display, setDisplay } = useOctreeShell();
   return (
-    <button
-      className="btn btn-ghost !h-7 w-full justify-center mono text-[11px] mt-1.5"
-      disabled={!ready || !hasSel}
-      onClick={onClear}
-      title="Clear the current point selection (does not change any labels)"
-    >
-      {hasSel ? `Deselect ${count.toLocaleString()}` : 'No selection'}
-    </button>
+    <label className="flex items-center gap-2 cursor-pointer" title={title}>
+      <span className="text-[12px]" style={{ color: 'var(--text)' }}>Highlight colour</span>
+      <span
+        className="rounded-sm relative overflow-hidden"
+        style={{ width: 26, height: 16, background: display.activeTreeColor, boxShadow: '0 0 0 1px rgba(255,255,255,0.2)' }}
+      >
+        <input
+          type="color"
+          value={display.activeTreeColor}
+          onChange={(e) => setDisplay({ activeTreeColor: e.target.value })}
+          className="absolute inset-0 opacity-0 cursor-pointer"
+          style={{ width: '100%', height: '100%' }}
+          title={title}
+        />
+      </span>
+      <span className="mono text-[11px]" style={{ color: 'var(--text-dim)' }}>{display.activeTreeColor}</span>
+    </label>
   );
 }
 
-/** Reset an entire column (tree_id / semantic) to 0 across the whole
- *  cloud. Destructive + immediate (it writes to disk), so it confirms
- *  first and shows a brief running state. Distinct from the per-selection
- *  Reset above, which only touches the current pick. */
+/** Reset an entire column (tree_id / semantic / a deadwood channel) to 0
+ *  across the whole cloud. Destructive + immediate (it writes to disk),
+ *  so it confirms first and shows a brief running state. Distinct from
+ *  the per-selection Reset / Clear, which only touch the current pick. */
 function ResetColumnButton({ ready, label, confirmMsg, onReset }: {
   ready: boolean; label: string; confirmMsg: string; onReset?: () => Promise<number> | undefined;
 }) {
   const [busy, setBusy] = useState(false);
   return (
-    <button
-      className="btn btn-ghost !h-7 w-full justify-center mono text-[10.5px] mt-1.5"
-      style={{ color: 'var(--text-mute)' }}
-      disabled={!ready || busy}
-      title={label}
-      onClick={async () => {
-        if (busy || !onReset) return;
-        if (!await confirmDialog(confirmMsg)) return;
-        setBusy(true);
-        try { await onReset(); } finally { setBusy(false); }
-      }}
-    >
-      {busy ? 'Resetting…' : label}
-    </button>
+    <div className="flex flex-col gap-1">
+      <button
+        className="btn !h-8 w-full justify-center text-[12px]"
+        disabled={!ready || busy}
+        title={`${label.replace(/…$/, '')} — saved at once, and cannot be undone`}
+        onClick={async () => {
+          if (busy || !onReset) return;
+          if (!await confirmDialog(confirmMsg)) return;
+          setBusy(true);
+          try { await onReset(); } finally { setBusy(false); }
+        }}
+      >
+        {busy ? 'Resetting…' : label}
+      </button>
+      <Note>For the whole cloud, not the selection. Saved at once; it cannot be undone.</Note>
+    </div>
   );
 }
 
-function SemBtn({ color, label, onClick, disabled }: { color: string; label: string; onClick: () => void; disabled: boolean }) {
+function SemBtn({ color, label, keyLabel, onClick, disabled }: { color: string; label: string; keyLabel: string; onClick: () => void; disabled: boolean }) {
   return (
     <button
-      className="btn !h-7 !px-1.5 mono text-[11px] justify-center gap-1.5"
+      className="btn !h-8 !px-2 text-[12px] justify-center gap-1.5"
       disabled={disabled}
       onClick={onClick}
+      title={`${label === 'Unlabel' ? 'Take the stem / branch / leaf label off the selection' : `Label the selection ${label.toLowerCase()}`}${keyLabel ? ` (${keyLabel})` : ''}`}
     >
-      <span style={{ width: 8, height: 8, borderRadius: 2, background: color, display: 'inline-block' }} />
+      <span style={{ width: 9, height: 9, borderRadius: 2, background: color, display: 'inline-block' }} />
       {label}
+      {keyLabel && <Kbd>{keyLabel}</Kbd>}
     </button>
   );
 }

@@ -173,7 +173,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> AppResult<Menu<R>> {
         .item(&item(app, "Tree Review…", "panel-review")?)
         .item(&item(app, "Branches…", "panel-branches")?)
         .item(&item(app, "Stems…", "panel-stems")?)
-        .item(&item(app, "QC — Flag Suspect Trees…", "panel-qc")?)
+        .item(&item(app, "QC Flags…", "panel-qc")?)
         .item(&item(app, "Point QC…", "panel-pointqc")?)
         .separator()
         .item(&item(app, "Tree Skeleton Transfer…", "panel-tst")?)

@@ -21,6 +21,7 @@ import { viewer, type Vec3 } from './viewToolsStore'; // The section view
 import { sceneToWorld, toSceneXYZ } from '../../io/sceneAxes';
 import { parseTerrainGrid, type TerrainGrid } from '../../three/terrainGrid';
 import { describeSlabGround, slabGround, slabGroundSpot, type SlabGround } from './slabGround';
+import { Lead, Note, Section, Segmented, Warn } from './panelUi';
 
 /** The camera of a section view — parallel, looking along the
  *  slab's normal at `target` (world), far enough back that a `w` × `h`
@@ -324,183 +325,176 @@ export default function SlabPanel() {
       if (draping === 'aboveGround' && groundOffset !== null) {
         // Below zero too: counted from one spot, the ground downhill of
         // it is lower than the spot.
-        return { min: Math.min(0, zMin - groundOffset), max: zMax - groundOffset, unit: 'm', label: 'Height above gnd' };
+        return { min: Math.min(0, zMin - groundOffset), max: zMax - groundOffset, unit: 'm', label: 'Height above ground' };
       }
-      return { min: zMin - offsetGround, max: zMax - offsetGround, unit: 'm', label: 'Z (world)' };
+      return { min: zMin - offsetGround, max: zMax - offsetGround, unit: 'm', label: 'Elevation (Z)' };
     }
     if (orientation === 'northSouth') return { min: xMin, max: xMax, unit: 'm', label: 'X (east)' };
     if (orientation === 'eastWest')   return { min: yMin, max: yMax, unit: 'm', label: 'Y (north)' };
     // Custom: ± half of the plot's diagonal.
     const diag = Math.hypot(xMax - xMin, yMax - yMin);
-    return { min: -diag * 0.5, max: diag * 0.5, unit: 'm', label: 'Distance' };
+    return { min: -diag * 0.5, max: diag * 0.5, unit: 'm', label: 'Distance from the middle' };
   }, [orientation, draping, groundOffset, xMin, xMax, yMin, yMax, zMin, zMax]);
   const sliderBoundsRef = useRef(sliderBounds);
   sliderBoundsRef.current = sliderBounds;
 
   return (
-    // No minimum width: the panel that hosts this is 400 px wide, and a
-    // 400 px minimum plus the padding overflowed it — the frame button
-    // at the right edge was cut in half and the body no longer sat on
-    // the panel's own background.
-    <div className="flex flex-col gap-2 px-2.5 py-2.5">
+    // No minimum width: the panel that hosts this sets it (a 400 px
+    // minimum plus the padding once overflowed it — the frame button at
+    // the right edge was cut in half).
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Shows only the points in a thin slab through the cloud — a breast-height band, a canopy layer, a profile across
+        the stand. The rest is hidden, not deleted.
+      </Lead>
+
       {/* On/off */}
       <div className="flex items-center gap-1.5">
         <button
-          className="btn !h-8 mono text-[11.5px] flex-1 justify-center"
+          className={`btn ${active ? '' : 'btn-primary'} !h-9 flex-1 justify-center text-[12.5px] font-semibold`}
           onClick={() => setActive(a => !a)}
-          style={{
-            background: active ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : undefined,
-            color: active ? 'var(--accent)' : undefined,
-            borderColor: active ? 'var(--accent)' : undefined,
-          }}
+          data-active={active}
+          aria-pressed={active}
+          title={active ? 'Take the slab away and show the whole cloud' : 'Show only the points in the slab'}
         >
-          {active ? 'Slab on — cross-section live' : 'Show cross-section slab'}
+          {active ? 'Slab on — click to hide it' : 'Show the slab'}
         </button>
-        <button className="btn !h-8 !px-2 mono text-[11px]"
+        <button className="btn !h-9 !px-3 text-[13px]"
           onClick={frameSlab} disabled={!active || !api}
-          title="Fly the camera so the slab fills the viewport">↗</button>
-      </div>
-      {/* The section view and stepping */}
-      <div className="flex items-center gap-1.5">
-        <button className="btn !h-8 mono text-[11px] flex-1 justify-center" onClick={lookAlong} disabled={!active}
-          title={`A parallel (orthographic) view straight along the slab: the cross-section at true scale, as a profile window shows it. Step it through the plot with ◀ ▶${stepKeys ? ` or ${stepKeys}` : ''}.`}>
-          Section view
-        </button>
-        <button className="btn !h-8 !px-2.5 mono text-[11px]" onClick={() => step(-1)} disabled={!active} title={`Move the slab back one thickness${keySuffix(keys['slab.back'])}`}>◀</button>
-        <button className="btn !h-8 !px-2.5 mono text-[11px]" onClick={() => step(1)} disabled={!active} title={`Move the slab on one thickness${keySuffix(keys['slab.forward'])}`}>▶</button>
+          title="Fly the camera so the slab fills the view">↗</button>
       </div>
 
-      {/* Orientation */}
-      <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Orientation</div>
-        <div className="flex items-center gap-1 flex-wrap">
-          <ChipBtn label="Horizontal"  active={orientation === 'horizontal'}  onClick={() => setOrientation('horizontal')} />
-          <ChipBtn label="N–S vertical" active={orientation === 'northSouth'} onClick={() => setOrientation('northSouth')} />
-          <ChipBtn label="E–W vertical" active={orientation === 'eastWest'}   onClick={() => setOrientation('eastWest')} />
-          <ChipBtn label="Custom"       active={orientation === 'custom'}     onClick={() => setOrientation('custom')} />
-        </div>
-        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-          {orientation === 'horizontal' && 'Horizontal slab — scrub Z to see canopy layers, DBH bands, stump cuts.'}
-          {orientation === 'northSouth' && 'N–S vertical slab — scrub east-west to see canopy structure cross-section.'}
-          {orientation === 'eastWest' && 'E–W vertical slab — scrub north-south to see canopy structure cross-section.'}
-          {orientation === 'custom' && 'Custom — bearing + tilt define the slab normal. Slab plane is perpendicular to the normal.'}
-        </div>
-      </div>
-
-      {/* Anchor mode (horizontal only — vertical slabs are always absolute) */}
-      {orientation === 'horizontal' && (
-        <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Anchor mode</div>
-          <div className="flex items-center gap-1">
-            <ChipBtn label="Absolute Z"  active={draping === 'absolute'}    onClick={() => setDraping('absolute')} />
-            <ChipBtn label="Above ground" active={draping === 'aboveGround'} onClick={() => { if (groundOffset === null) void sampleGround(); setDraping('aboveGround'); }} />
-          </div>
-          <div className="mono text-[9.5px]" style={{ color: ground?.from === 'lowest' && draping === 'aboveGround' ? '#e6c068' : 'var(--text-mute)', lineHeight: 1.4 }}>
-            {draping === 'absolute'
-              ? `Slab Z is read in absolute world elevation. Dataset Z range: ${zMin.toFixed(2)} – ${zMax.toFixed(2)} m.`
-              : ground !== null
-                ? describeSlabGround(ground)
-                : 'Reading the ground model…'
-            }
-          </div>
-          {draping === 'aboveGround' && ground !== null && (
-            <div className="flex items-center gap-1">
-              <button className="btn !h-6 mono text-[10px] flex-1 justify-center" onClick={() => void sampleGround()}
-                title={ground.from === 'lowest'
-                  ? 'Read the ground model again — after classifying the ground in Terrain'
-                  : 'Count the heights from the ground under the centre of the view'}>
-                Ground at view centre
+      <Section title="1 · Place the slab">
+        {/* Presets: one click sets everything and shows the slab */}
+        <div className="flex flex-col gap-1">
+          <span className="text-[12px]" style={{ color: 'var(--text)' }}>Presets</span>
+          <div className="flex flex-wrap gap-1">
+            {presets.map(p => (
+              <button key={p.label} className="text-[11.5px] px-2 py-1 rounded-md whitespace-nowrap" onClick={p.set}
+                style={{ border: '1px solid var(--line)', color: 'var(--text-dim)' }} title={`${p.label}: set it and show the slab`}>
+                {p.label}
               </button>
-              {ground.from !== 'lowest' && (
-                <button className="btn !h-6 mono text-[10px] flex-1 justify-center" onClick={pickSpot}
-                  style={{ color: pickingSpot ? 'var(--accent)' : undefined, borderColor: pickingSpot ? 'var(--accent)' : undefined }}
-                  title="Click a point in the view — a stem cut by the slab, say — and count the heights from the ground under it">
-                  {pickingSpot ? 'Click a spot · (cancel)' : 'Pick a spot'}
+            ))}
+          </div>
+        </div>
+
+        {/* Orientation */}
+        <div className="flex flex-col gap-1">
+          <span className="text-[12px]" style={{ color: 'var(--text)' }}>Orientation</span>
+          <Segmented value={orientation} onChange={setOrientation} label="Orientation" options={[
+            { v: 'horizontal', label: 'Horizontal', title: 'A level slab, moved up and down' },
+            { v: 'northSouth', label: 'N–S vertical', title: 'A vertical slab running north–south, moved east and west' },
+            { v: 'eastWest', label: 'E–W vertical', title: 'A vertical slab running east–west, moved north and south' },
+            { v: 'custom', label: 'Custom', title: 'A slab facing a bearing, tilted' },
+          ]} />
+          <Note>
+            {orientation === 'horizontal' && 'Level: move it up and down for breast-height bands, stumps and canopy layers.'}
+            {orientation === 'northSouth' && 'Runs north–south: move it east and west for a profile across the stand.'}
+            {orientation === 'eastWest' && 'Runs east–west: move it north and south for a profile across the stand.'}
+            {orientation === 'custom' && 'Faces a compass bearing, tilted from level: for a section across a leaning stem or along a slope.'}
+          </Note>
+        </div>
+
+        {/* Custom-orientation bearing + tilt */}
+        {orientation === 'custom' && (
+          <>
+            <Slider label="Bearing" value={`${customBearing}°`} hint="The way the slab faces, clockwise from north.">
+              <input type="range" min={0} max={360} step={5} aria-label="Bearing"
+                value={customBearing} onChange={(e) => setCustomBearing(parseFloat(e.target.value))} className="w-full" />
+            </Slider>
+            <Slider label="Tilt" value={`${customTilt}°`} hint={`Up from level. Facing (${normal[0].toFixed(2)}, ${normal[1].toFixed(2)}, ${normal[2].toFixed(2)}).`}>
+              <input type="range" min={-90} max={90} step={5} aria-label="Tilt"
+                value={customTilt} onChange={(e) => setCustomTilt(parseFloat(e.target.value))} className="w-full" />
+            </Slider>
+          </>
+        )}
+
+        {/* Heights (horizontal only — vertical slabs are always absolute) */}
+        {orientation === 'horizontal' && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[12px]" style={{ color: 'var(--text)' }}>Heights</span>
+            <Segmented value={draping} label="Heights" onChange={(d) => {
+              if (d === 'aboveGround' && groundOffset === null) void sampleGround();
+              setDraping(d);
+            }} options={[
+              { v: 'absolute', label: 'Absolute Z', title: 'The position is an elevation' },
+              { v: 'aboveGround', label: 'Above ground', title: 'The position is a height above the ground model under one spot' },
+            ]} />
+            {draping === 'absolute'
+              ? <Note>The position is elevation. This dataset runs from {zMin.toFixed(2)} to {zMax.toFixed(2)} m.</Note>
+              : ground !== null
+                ? (ground.from === 'lowest' ? <Warn>{describeSlabGround(ground)}</Warn> : <Note>{describeSlabGround(ground)}</Note>)
+                : <Note>Reading the ground model…</Note>}
+            {draping === 'aboveGround' && ground !== null && (
+              <div className="flex items-center gap-1.5">
+                <button className="btn !h-8 text-[12px] flex-1 justify-center" onClick={() => void sampleGround()}
+                  title={ground.from === 'lowest'
+                    ? 'Read the ground model again — after classifying the ground in Terrain'
+                    : 'Count the heights from the ground under the centre of the view'}>
+                  Ground at view centre
                 </button>
-              )}
-            </div>
-          )}
-          {draping === 'aboveGround' && hagColumn && (
-            <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-              For a band that follows the ground everywhere, filter this dataset's height_above_ground column in Filters (1.25–1.35 for breast height) instead of a level slab.
-            </div>
-          )}
-        </div>
-      )}
+                {ground.from !== 'lowest' && (
+                  <button className="btn !h-8 text-[12px] flex-1 justify-center" onClick={pickSpot}
+                    data-active={pickingSpot}
+                    title="Click a point in the view — a stem cut by the slab, say — and count the heights from the ground under it">
+                    {pickingSpot ? 'Click a spot · cancel' : 'Pick a spot'}
+                  </button>
+                )}
+              </div>
+            )}
+            {draping === 'aboveGround' && hagColumn && (
+              <Note>
+                For a band that follows the ground everywhere, keep 1.25–1.35 of this dataset&rsquo;s height_above_ground
+                column in Filters → More filters instead of a level slab.
+              </Note>
+            )}
+          </div>
+        )}
 
-      {/* Custom-orientation bearing + tilt */}
-      {orientation === 'custom' && (
-        <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="flex items-center gap-1.5">
-            <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>Bearing (° from N)</label>
-            <input type="range" min={0} max={360} step={5}
-              value={customBearing} onChange={(e) => setCustomBearing(parseFloat(e.target.value))}
-              className="flex-1" />
-            <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{customBearing}°</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>Tilt (° from horiz)</label>
-            <input type="range" min={-90} max={90} step={5}
-              value={customTilt} onChange={(e) => setCustomTilt(parseFloat(e.target.value))}
-              className="flex-1" />
-            <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{customTilt}°</span>
-          </div>
-          <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-            Normal: ({normal[0].toFixed(2)}, {normal[1].toFixed(2)}, {normal[2].toFixed(2)})
-          </div>
-        </div>
-      )}
-
-      {/* Position + half-height */}
-      <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>{sliderBounds.label}</label>
-          <input type="range"
+        {/* Position + half-height */}
+        <Slider label={sliderBounds.label} value={`${pos.toFixed(2)} ${sliderBounds.unit}`}>
+          <input type="range" aria-label={sliderBounds.label}
             min={sliderBounds.min} max={sliderBounds.max} step={0.05}
             value={pos} onChange={(e) => setPos(parseFloat(e.target.value))}
-            className="flex-1" />
-          <span className="mono text-[10px] w-[60px] text-right" style={{ color: 'var(--text)' }}>{pos.toFixed(2)} {sliderBounds.unit}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>Half-height</label>
-          <input type="range"
+            className="w-full" />
+        </Slider>
+        <Slider label="Half-height" value={`± ${halfHeightCm} cm · ${(halfHeightCm * 2).toFixed(0)} cm thick`}>
+          <input type="range" aria-label="Half-height"
             min={1} max={200} step={1}
             value={halfHeightCm} onChange={(e) => setHalfHeightCm(parseInt(e.target.value, 10))}
-            className="flex-1" />
-          <span className="mono text-[10px] w-[60px] text-right" style={{ color: 'var(--text)' }}>{halfHeightCm} cm</span>
-        </div>
-        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-          Slab thickness: {(halfHeightCm * 2).toFixed(0)} cm
-        </div>
-      </div>
+            className="w-full" />
+        </Slider>
+      </Section>
 
-      {/* Presets */}
-      <div className="rounded-md p-2 flex flex-col gap-1" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Presets</div>
-        {presets.map(p => (
-          <button key={p.label} className="btn !h-6 mono text-[10.5px] justify-start" onClick={p.set}>
-            {p.label}
+      {/* The section view and stepping */}
+      <Section title="2 · Look along it">
+        <div className="flex items-center gap-1.5">
+          <button className="btn !h-8 text-[12px] flex-1 justify-center" onClick={lookAlong} disabled={!active}
+            title={`A parallel (orthographic) view straight along the slab: the cross-section at true scale, as a profile window shows it. Step it through the plot with ◀ ▶${stepKeys ? ` or ${stepKeys}` : ''}.`}>
+            Section view
           </button>
-        ))}
-      </div>
-
-      <div className="mono text-[9.5px] px-1.5 py-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-        The slab is a plane filter — every point within ± half-height of the plane stays visible, the rest is hidden. Stacks with isolate / XY clips / hide-unassigned. Drag the slider to scrub. Horizontal for DBH bands + canopy layers; vertical for stand cross-sections; custom for stem profiles along inclined trunks.
-      </div>
+          <button className="btn !h-8 !px-3 text-[12px]" onClick={() => step(-1)} disabled={!active} title={`Move the slab back one thickness${keySuffix(keys['slab.back'])}`}>◀</button>
+          <button className="btn !h-8 !px-3 text-[12px]" onClick={() => step(1)} disabled={!active} title={`Move the slab on one thickness${keySuffix(keys['slab.forward'])}`}>▶</button>
+        </div>
+        <Note>
+          The camera looks straight along the slab in a parallel view, so the section is at true scale. ◀ ▶
+          {stepKeys ? ` (or ${stepKeys})` : ''} step the slab through the plot by its own thickness.
+        </Note>
+      </Section>
     </div>
   );
 }
 
-function ChipBtn({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+/** A slider with its name and its value above it, and a line under it. */
+function Slider({ label, value, hint, children }: { label: string; value: string; hint?: string; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} className="mono text-[10px] px-2 py-0.5 rounded-sm whitespace-nowrap"
-      style={{
-        color: active ? 'var(--accent)' : 'var(--text-dim)',
-        background: active ? 'color-mix(in oklch, var(--accent) 14%, transparent)' : 'transparent',
-        border: `1px solid ${active ? 'var(--accent)' : 'var(--line)'}`,
-        cursor: 'pointer',
-      }}>
-      {label}
-    </button>
+    <div className="flex flex-col gap-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[12px]" style={{ color: 'var(--text)' }}>{label}</span>
+        <span className="tnum text-[11.5px]" style={{ color: 'var(--text-dim)' }}>{value}</span>
+      </div>
+      {children}
+      {hint && <Note>{hint}</Note>}
+    </div>
   );
 }

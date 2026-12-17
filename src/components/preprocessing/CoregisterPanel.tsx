@@ -14,6 +14,11 @@
 //     manifest (the importer's preprocessing folder).
 //     The original importer files on disk stay untouched — only our
 //     cached pose changes.
+//  5. Optionally refine with ICP on the real points, or adjust every
+//     scan at once (MSA).
+//
+// On screen these are numbered steps in that order, each with what it
+// came to under its own button; the thresholds sit folded at the end.
 
 import { Fragment as Fragment_, useCallback, useEffect, useMemo, useState } from 'react';
 import { EDITION, coregisterSources } from '../../build/edition';
@@ -21,6 +26,8 @@ import { useProject } from '../../context/ProjectContext';
 import { csvText, stripBom } from '../../io/csv';
 import CoregisterParams, { COREG_DEFAULTS, coregPayload, type CoregParams } from './CoregisterParams';
 import { confirmDialog } from '../../ui/dialogs';
+import { Btn, Check, Disclosure, Err, LinkBtn, Note, NextStep, Ok, RunButton, Section, Segmented, Warn } from '../shell/panelUi';
+import { StatusLine, type Status } from './dataParts';
 
 export interface UnifiedScan {
   importer: 'e57' | 'ptx'
@@ -33,9 +40,8 @@ export interface UnifiedScan {
   worldTranslation: [number, number, number];
 }
 
-interface Props {
-  onStatus: (s: { kind: 'ok' | 'err' | 'info'; msg: string } | null) => void;
-}
+/** The step a message belongs under. */
+type Step = 'pair' | 'icp' | 'msa';
 
 type TieRow = {
   sx: string; sy: string; sz: string;
@@ -44,8 +50,16 @@ type TieRow = {
 
 const emptyTie = (): TieRow => ({ sx: '', sy: '', sz: '', tx: '', ty: '', tz: '' });
 
-export default function CoregisterPanel({ onStatus }: Props) {
+export default function CoregisterPanel() {
   const { project } = useProject();
+  // What the last action came to, shown under the step that did it.
+  const [note, setNote] = useState<{ at: Step; s: Status } | null>(null);
+  const reporter = (at: Step) => (s: Status) => setNote(s ? { at, s } : null);
+  const sayPair = reporter('pair');
+  const sayIcp = reporter('icp');
+  const sayMsa = reporter('msa');
+  const [moreIcp, setMoreIcp] = useState(false);
+  const [poseOpen, setPoseOpen] = useState(false);
   const [scans, setScans] = useState<UnifiedScan[]>([]);
   const [loading, setLoading] = useState(false);
   const [sourceKey, setSourceKey] = useState<string>('');
@@ -173,9 +187,10 @@ export default function CoregisterPanel({ onStatus }: Props) {
       if (!api?.coregisterSolve) throw new Error('coregister_solve unavailable');
       const res = await api.coregisterSolve(parsedTies);
       setSolution(res);
-      onStatus({ kind: 'ok', msg: `Solved — RMSE ${res.rmse.toFixed(3)} m across ${parsedTies.length} tie points.` });
+      // The result is shown under the button from `solution`.
+      sayPair(null);
     } catch (e) {
-      onStatus({ kind: 'err', msg: `Solve failed: ${e instanceof Error ? e.message : String(e)}` });
+      sayPair({ kind: 'err', msg: `Solve failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
       setSolveBusy(false);
     }
@@ -208,11 +223,11 @@ export default function CoregisterPanel({ onStatus }: Props) {
         scanId: source.scanId,
         delta: solution.pose,
       });
-      onStatus({ kind: 'ok', msg: `Applied new pose to "${source.scanName}" (${source.importer}). Re-export the cropped LAS / LAZ to use it.` });
+      sayPair({ kind: 'ok', msg: `Applied the new pose to "${source.scanName}" (${source.importer}). Merge its file's scans again to use it.` });
       setSolution(null);
       await refresh();
     } catch (e) {
-      onStatus({ kind: 'err', msg: `Apply failed: ${e instanceof Error ? e.message : String(e)}` });
+      sayPair({ kind: 'err', msg: `Apply failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
       setApplyBusy(false);
     }
@@ -281,17 +296,17 @@ export default function CoregisterPanel({ onStatus }: Props) {
       coregisterListScans?: (a: string) => Promise<UnifiedScan[]>;
     } | undefined;
     if (!api?.coregisterDetectSpheres || !api?.coregisterMatchSpheres || !api?.coregisterMsa) {
-      onStatus({ kind: 'err', msg: 'MSA backend missing.' }); return;
+      sayMsa({ kind: 'err', msg: 'MSA backend missing.' }); return;
     }
     setMsaBusy(true);
     setMsaResult(null);
-    onStatus({ kind: 'info', msg: `Detecting sphere targets in ${scans.length} scans…` });
+    sayMsa({ kind: 'info', msg: `Detecting sphere targets in ${scans.length} scans…` });
     try {
       const cpv = coregPayload(cp);
       const detectParams = cpv.sphereDetect;
       let usable = scans;
       if (usable.length < 2) {
-        onStatus({ kind: 'err', msg: 'MSA needs at least 2 E57 / PTX scans whose points this build can read.' });
+        sayMsa({ kind: 'err', msg: 'MSA needs at least 2 E57 / PTX scans whose points this build can read.' });
         setMsaBusy(false);
         return;
       }
@@ -374,13 +389,13 @@ export default function CoregisterPanel({ onStatus }: Props) {
           if (sa.length >= 3 && sb.length >= 3) totalPairs++;
         }
       }
-      onStatus({ kind: 'info', msg: `Found ${totalSphereCorr} sphere + ${totalPlaneCorr} plane correspondences across ${totalPairs} scan pairs.` });
+      sayMsa({ kind: 'info', msg: `Found ${totalSphereCorr} sphere + ${totalPlaneCorr} plane correspondences across ${totalPairs} scan pairs.` });
       if (correspondences.length < 3) {
-        onStatus({ kind: 'err', msg: `Only ${correspondences.length} matched sphere correspondences across ${totalPairs} pairs. Need ≥ 3 — place more targets.` });
+        sayMsa({ kind: 'err', msg: `Only ${correspondences.length} matched sphere correspondences across ${totalPairs} pairs. Need ≥ 3 — place more targets.` });
         setMsaBusy(false);
         return;
       }
-      onStatus({ kind: 'info', msg: `Solving MSA over ${usable.length} scans, ${correspondences.length} sphere correspondences…` });
+      sayMsa({ kind: 'info', msg: `Solving MSA over ${usable.length} scans, ${correspondences.length} sphere correspondences…` });
       // Use identity as the initial pose for ALL scans since sphere
       // centres are in world (= current-manifest-pose-applied)
       // coordinates. The MSA delta is the EXTRA refinement on top of
@@ -425,9 +440,10 @@ export default function CoregisterPanel({ onStatus }: Props) {
         iterations: result.rmseHistory.length,
         converged: result.converged,
       });
-      onStatus({ kind: 'ok', msg: `MSA converged on ${usable.length} scans · RMSE ${(result.finalRmse * 1000).toFixed(2)} mm. Apply to write refined poses to manifests.` });
+      // The result is shown under the button from `msaResult`.
+      sayMsa(null);
     } catch (e) {
-      onStatus({ kind: 'err', msg: `MSA failed: ${e instanceof Error ? e.message : String(e)}` });
+      sayMsa({ kind: 'err', msg: `MSA failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
       setMsaBusy(false);
     }
@@ -454,7 +470,7 @@ export default function CoregisterPanel({ onStatus }: Props) {
         // side refuses it too; this stops the caller before it asks.
         if (!(ps.deltaT >= 1e-6) && !(ps.deltaR >= 1e-6)) continue; // no change
         if (!Number.isFinite(ps.deltaT) || !Number.isFinite(ps.deltaR)) {
-          onStatus({ kind: 'err', msg: `${ps.label}: the MSA solution is not a usable pose — skipped, its manifest is untouched.` });
+          sayMsa({ kind: 'err', msg: `${ps.label}: the MSA solution is not a usable pose — skipped, its manifest is untouched.` });
           continue;
         }
         const found = scans.find(s => `${s.importer}|${s.projectId}|${s.scanId}` === ps.key);
@@ -478,7 +494,7 @@ export default function CoregisterPanel({ onStatus }: Props) {
           pose: next,
         });
       }
-      onStatus({ kind: 'ok', msg: 'MSA poses applied to all manifests. Re-export to use them.' });
+      sayMsa({ kind: 'ok', msg: 'The adjusted poses are applied. Merge the scans again to use them.' });
       setMsaResult(null);
       // Refresh like doApply and doIcpApply: this composes its delta
       // onto the pose held in `scans`, so without re-reading, a second
@@ -486,7 +502,7 @@ export default function CoregisterPanel({ onStatus }: Props) {
       // silently discard the first.
       await refresh();
     } catch (e) {
-      onStatus({ kind: 'err', msg: `MSA apply failed: ${e instanceof Error ? e.message : String(e)}` });
+      sayMsa({ kind: 'err', msg: `MSA apply failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
       setMsaApplyBusy(false);
     }
@@ -511,10 +527,10 @@ export default function CoregisterPanel({ onStatus }: Props) {
       }>;
     } | undefined;
     if (!api?.coregisterDetectSpheres || !api?.coregisterMatchSpheres) {
-      onStatus({ kind: 'err', msg: 'Auto-match backend missing.' }); return;
+      sayPair({ kind: 'err', msg: 'Auto-match backend missing.' }); return;
     }
     setAutoMatchBusy(true);
-    onStatus({ kind: 'info', msg: 'Detecting sphere targets in both scans…' });
+    sayPair({ kind: 'info', msg: 'Detecting sphere targets in both scans…' });
     try {
       const cpv = coregPayload(cp);
       const detectParams = cpv.sphereDetect;
@@ -531,17 +547,17 @@ export default function CoregisterPanel({ onStatus }: Props) {
         }),
       ]);
       if (src.length === 0 || tgt.length === 0) {
-        onStatus({ kind: 'err', msg: `No sphere targets detected (source ${src.length}, target ${tgt.length}). Place retroreflective spheres in the scene or fall back to manual tie points.` });
+        sayPair({ kind: 'err', msg: `No sphere targets detected (source ${src.length}, target ${tgt.length}). Place retroreflective spheres in the scene or fall back to manual tie points.` });
         setAutoMatchBusy(false);
         return;
       }
-      onStatus({ kind: 'info', msg: `Found ${src.length} / ${tgt.length} spheres — matching…` });
+      sayPair({ kind: 'info', msg: `Found ${src.length} / ${tgt.length} spheres — matching…` });
       const match = await api.coregisterMatchSpheres({
         source: src, target: tgt,
         params: cpv.sphereMatch,
       });
       if (match.pairs.length < 3) {
-        onStatus({ kind: 'err', msg: `RANSAC found only ${match.pairs.length} inliers (need ≥ 3). Move the spheres farther apart or scan more positions.` });
+        sayPair({ kind: 'err', msg: `RANSAC found only ${match.pairs.length} inliers (need ≥ 3). Move the spheres farther apart or scan more positions.` });
         setAutoMatchBusy(false);
         return;
       }
@@ -555,9 +571,9 @@ export default function CoregisterPanel({ onStatus }: Props) {
       while (newTies.length < 3) newTies.push(emptyTie());
       setTies(newTies);
       setSolution(null);
-      onStatus({ kind: 'ok', msg: `Auto-matched ${match.pairs.length} sphere pairs (RMSE ${(match.rmse * 1000).toFixed(2)} mm). Click Solve to refine + Apply.` });
+      sayPair({ kind: 'ok', msg: `Matched ${match.pairs.length} sphere pairs (RMSE ${(match.rmse * 1000).toFixed(2)} mm) and filled the rows with their centres. Press Solve the alignment next.` });
     } catch (e) {
-      onStatus({ kind: 'err', msg: `Auto-match failed: ${e instanceof Error ? e.message : String(e)}` });
+      sayPair({ kind: 'err', msg: `Auto-match failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
       setAutoMatchBusy(false);
     }
@@ -567,7 +583,7 @@ export default function CoregisterPanel({ onStatus }: Props) {
     if (!source || !target || !project?.folder) return;
     setIcpBusy(true); setIcpPct(0); setIcpResult(null);
     const unsubscribe = subscribeIcpProgress();
-    onStatus({ kind: 'info', msg: 'Running ICP fine-refinement…' });
+    sayIcp(null);
     try {
       const api = (window as unknown as Record<string, unknown>).desktop as {
         coregisterIcp?: (args: {
@@ -596,10 +612,11 @@ export default function CoregisterPanel({ onStatus }: Props) {
       });
       setIcpResult(res);
       if (res) {
-        onStatus({ kind: 'ok', msg: `ICP ${res.converged ? 'converged' : 'stopped'} — RMSE ${res.rmse.toFixed(4)} m over ${res.rmseHistory.length} iters, ${res.correspondences.toLocaleString()} correspondences.` });
+        // The result is shown under the button from `icpResult`.
+        sayIcp(null);
       }
     } catch (e) {
-      onStatus({ kind: 'err', msg: `ICP failed: ${e instanceof Error ? e.message : String(e)}` });
+      sayIcp({ kind: 'err', msg: `ICP failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
       if (unsubscribe) unsubscribe();
       setIcpBusy(false); setIcpPct(0);
@@ -621,11 +638,11 @@ export default function CoregisterPanel({ onStatus }: Props) {
         scanId: source.scanId,
         pose: icpResult.pose,
       });
-      onStatus({ kind: 'ok', msg: `Applied ICP-refined pose to "${source.scanName}". Re-export to use it.` });
+      sayIcp({ kind: 'ok', msg: `Applied the refined pose to "${source.scanName}". Merge its file's scans again to use it.` });
       setIcpResult(null);
       await refresh();
     } catch (e) {
-      onStatus({ kind: 'err', msg: `Apply failed: ${e instanceof Error ? e.message : String(e)}` });
+      sayIcp({ kind: 'err', msg: `Apply failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
       setIcpApplyBusy(false);
     }
@@ -638,7 +655,7 @@ export default function CoregisterPanel({ onStatus }: Props) {
       writeFile?: (path: string, content: string) => Promise<void>;
     } | undefined;
     if (!api?.saveCsvDialog || !api?.writeFile) {
-      onStatus({ kind: 'err', msg: 'CSV save needs the desktop build.' }); return;
+      sayPair({ kind: 'err', msg: 'CSV save needs the desktop build.' }); return;
     }
     const path = await api.saveCsvDialog('tie_points.csv');
     if (!path) return;
@@ -646,9 +663,9 @@ export default function CoregisterPanel({ onStatus }: Props) {
     for (const t of ties) lines.push([t.sx, t.sy, t.sz, t.tx, t.ty, t.tz].join(','));
     try {
       await api.writeFile(path, csvText([...lines, '']));
-      onStatus({ kind: 'ok', msg: `Saved ${ties.length} tie-point rows → ${path}` });
+      sayPair({ kind: 'ok', msg: `Saved ${ties.length} tie-point rows → ${path}` });
     } catch (e) {
-      onStatus({ kind: 'err', msg: `Save failed: ${e instanceof Error ? e.message : String(e)}` });
+      sayPair({ kind: 'err', msg: `Save failed: ${e instanceof Error ? e.message : String(e)}` });
     }
   };
 
@@ -658,7 +675,7 @@ export default function CoregisterPanel({ onStatus }: Props) {
       readFile?: (path: string) => Promise<ArrayBuffer>;
     } | undefined;
     if (!api?.openFileDialog || !api?.readFile) {
-      onStatus({ kind: 'err', msg: 'CSV load needs the desktop build.' }); return;
+      sayPair({ kind: 'err', msg: 'CSV load needs the desktop build.' }); return;
     }
     const picked = await api.openFileDialog({ filters: [{ name: 'CSV / text', extensions: ['csv', 'txt'] }] });
     if (!picked?.path) return;
@@ -679,73 +696,87 @@ export default function CoregisterPanel({ onStatus }: Props) {
         if (!Number.isFinite(parseFloat(cells[0]))) continue;
         rows.push({ sx: cells[0], sy: cells[1], sz: cells[2], tx: cells[3], ty: cells[4], tz: cells[5] });
       }
-      if (rows.length < 1) { onStatus({ kind: 'err', msg: 'No valid tie-point rows found in the file.' }); return; }
+      if (rows.length < 1) { sayPair({ kind: 'err', msg: 'No valid tie-point rows found in the file.' }); return; }
       while (rows.length < 3) rows.push(emptyTie());
       setTies(rows);
       setSolution(null);
-      onStatus({ kind: 'ok', msg: `Loaded ${rows.length} tie-point rows from ${picked.path}` });
+      sayPair({ kind: 'ok', msg: `Loaded ${rows.length} tie-point rows from ${picked.path}` });
     } catch (e) {
-      onStatus({ kind: 'err', msg: `Load failed: ${e instanceof Error ? e.message : String(e)}` });
+      sayPair({ kind: 'err', msg: `Load failed: ${e instanceof Error ? e.message : String(e)}` });
     }
   };
 
+  const sameScan = !!source && !!target && keyFor(source) === keyFor(target);
+  const said = (at: Step) => note?.at === at && <StatusLine status={note.s} />;
+  const icpSummary = `${icpMaxIters.trim() || '30'} iterations · pairs within ${icpMaxDist.trim() || '0.5'} m`;
+  const rmseTone = (r: number) => (r < 0.05 ? 'var(--accent)' : r < 0.2 ? 'var(--text)' : 'var(--danger, #e0506b)');
+
   return (
     <div className="rounded-md" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-      <div className="flex items-center px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
-        <div className="flex-1 min-w-0">
-          <div className="text-[12.5px]" style={{ color: 'var(--text)' }}>Co-registration</div>
-          <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>
-            Align scan positions across {coregisterSources(EDITION)} into a shared frame. Pick source + target, enter ≥ 3 tie points, solve via Kabsch.
+      <div className="flex items-start gap-3 px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
+        <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+          <div className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>Co-registration</div>
+          <div className="text-[11.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
+            Puts the scan positions of the {coregisterSources(EDITION)} files above onto each other before you merge them:
+            pick the scan to move and the one it should fit, give three or more points both scans see, and solve.
+            Only the poses this project keeps for the scans change — never the scanner files.
           </div>
         </div>
-        <button className="btn !h-7 !px-2 mono text-[10.5px]" onClick={() => void refresh()} disabled={loading} title="Re-scan importer manifests">
-          {loading ? 'Refreshing…' : 'Refresh'}
-        </button>
+        <span className="shrink-0 pt-0.5">
+          <LinkBtn onClick={() => { if (!loading) void refresh(); }} title="Read the scan positions of the files above again">
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </LinkBtn>
+        </span>
       </div>
 
       {scans.length === 0 ? (
-        <div className="p-6 text-center mono text-[11px]" style={{ color: 'var(--text-mute)' }}>
-          No scan positions found. Import a scanner project ({coregisterSources(EDITION)}) first.
+        <div className="px-6 py-5 text-center text-[12px]" style={{ color: 'var(--text-mute)' }}>
+          No scan positions yet. Import a scanner file ({coregisterSources(EDITION)}) above first.
         </div>
       ) : (
-        <div className="p-4 flex flex-col gap-4">
-          {/* Source / target pickers */}
-          <div className="grid grid-cols-2 gap-3">
-            <ScanPicker
-              label="Source (move this)"
-              scans={scans}
-              value={sourceKey}
-              onChange={(v) => { setSourceKey(v); setSolution(null); }}
-              keyFor={keyFor}
-            />
-            <ScanPicker
-              label="Target (anchor)"
-              scans={scans}
-              value={targetKey}
-              onChange={(v) => { setTargetKey(v); setSolution(null); }}
-              keyFor={keyFor}
-            />
-          </div>
-
-          {/* Tie points */}
-          <div>
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="chip" style={{ margin: 0 }}>Tie points</span>
-              <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-                world coords (post-pose) · need ≥ 3 rows · {parsedTies.length} valid
-              </span>
-              <div className="flex-1" />
-              <button className="mono text-[10px] px-2 py-0.5 rounded-sm" style={{ color: 'var(--text-dim)', border: '1px solid var(--line)' }} onClick={() => void loadTiesCsv()} title="Load tie points from a CSV (source_x,…,target_z)">Load CSV</button>
-              <button className="mono text-[10px] px-2 py-0.5 rounded-sm" style={{ color: 'var(--text-dim)', border: '1px solid var(--line)' }} onClick={() => void saveTiesCsv()} title="Save the current tie points to a CSV">Save CSV</button>
+        <div className="p-4 flex flex-col gap-3">
+          <Section title="1 · Two scans">
+            <div className="grid grid-cols-2 gap-3">
+              <ScanPicker
+                label="Scan to move (source)"
+                scans={scans}
+                value={sourceKey}
+                onChange={(v) => { setSourceKey(v); setSolution(null); }}
+                keyFor={keyFor}
+              />
+              <ScanPicker
+                label="Reference scan (target)"
+                scans={scans}
+                value={targetKey}
+                onChange={(v) => { setTargetKey(v); setSolution(null); }}
+                keyFor={keyFor}
+              />
             </div>
-            <div className="rounded-md overflow-auto scroll-thin mono text-[10.5px]" style={{ border: '1px solid var(--line)', maxHeight: 280 }}>
+            {sameScan && <Err>Pick two different scans.</Err>}
+          </Section>
+
+          <Section title="2 · Tie points" sub={`${parsedTies.length} of ${ties.length} rows complete · at least 3`}>
+            <Note>
+              Each row is one physical point — a target, a stem base, a corner — as it lies in each scan now, in world
+              coordinates. Type them, load them from a CSV, or let the program find sphere targets in both scans.
+            </Note>
+            <div className="flex items-center gap-3 flex-wrap">
+              <Btn onClick={() => void doAutoMatch()}
+                disabled={!source || !target || sameScan || autoMatchBusy}
+                title="Find the sphere targets (7.5 or 14.5 cm radius) in both scans, match them, and fill the rows with their centres">
+                {autoMatchBusy ? 'Finding spheres…' : 'Find sphere targets'}
+              </Btn>
+              <LinkBtn onClick={() => void loadTiesCsv()} title="Load tie points from a CSV (source_x,…,target_z)">Load CSV…</LinkBtn>
+              <LinkBtn onClick={() => void saveTiesCsv()} title="Save the current tie points to a CSV">Save CSV…</LinkBtn>
+            </div>
+            <div className="rounded-md overflow-auto scroll-thin mono text-[11.5px]" style={{ border: '1px solid var(--line)', maxHeight: 280 }}>
               <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%', minWidth: 640 }}>
                 <thead style={{ background: 'var(--wash-1)', position: 'sticky', top: 0 }}>
                   <tr>
                     <th style={thStyle}>#</th>
                     <th colSpan={3} style={{ ...thStyle, textAlign: 'center', borderRight: '1px solid var(--line)' }}>Source world XYZ</th>
                     <th colSpan={3} style={{ ...thStyle, textAlign: 'center' }}>Target world XYZ</th>
-                    <th style={thStyle}>Residual</th>
+                    <th style={thStyle} title="How far the tie misses after the solve: green under 5 cm, red over 20 cm">Residual</th>
                     <th style={thStyle}></th>
                   </tr>
                 </thead>
@@ -777,254 +808,142 @@ export default function CoregisterPanel({ onStatus }: Props) {
                 </tbody>
               </table>
             </div>
-            <div className="mt-1.5 flex justify-between items-center gap-1.5">
-              <button
-                className="btn !h-7 !px-2 mono text-[10.5px]"
-                onClick={addTieRow}
-                title="Add another tie point row"
-              >+ Add row</button>
-              <button
-                className="btn !h-7 !px-2 mono text-[10.5px]"
-                onClick={() => void doAutoMatch()}
-                disabled={!source || !target || source?.scanId === target?.scanId || autoMatchBusy}
-                title="Auto-detect retroreflective sphere targets in both scans + match them via RANSAC. Fills the tie-point list with the matched centres. Requires sphere targets in the scene (7.5 cm or 14.5 cm radius)."
-                style={{
-                  background: autoMatchBusy ? 'var(--wash-2)' : undefined,
-                  borderColor: autoMatchBusy ? 'var(--accent)' : undefined,
-                  color: autoMatchBusy ? 'var(--accent)' : undefined,
-                }}
-              >
-                {autoMatchBusy ? 'Detecting + matching…' : '🎯 Auto-match spheres'}
-              </button>
-              <span className="flex-1" />
-              {solution && (
-                <span className="mono text-[10.5px]" style={{ color: solution.rmse < 0.05 ? 'var(--accent)' : solution.rmse < 0.2 ? 'var(--text)' : '#ffb4be' }}>
-                  RMSE: {solution.rmse.toFixed(3)} m
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Solve + Apply */}
-          <div className="flex gap-2">
-            <button
-              className="btn flex-1 !h-9 mono text-[12px] justify-center"
-              disabled={!canSolve}
-              onClick={() => void doSolve()}
-              title={canSolve ? 'Compute the rigid transform that aligns the tie points (Kabsch)' : 'Pick source + target scans and fill ≥ 3 tie points'}
-            >
-              {solveBusy ? 'Solving…' : 'Solve'}
-            </button>
-            <button
-              className="btn btn-primary flex-1 !h-9 mono text-[12px] justify-center"
-              disabled={!canApply}
-              onClick={() => void doApply()}
-              title={canApply ? `Write the new pose to ${source?.scanName}'s manifest` : 'Solve first'}
-            >
-              {applyBusy ? 'Applying…' : 'Apply pose to source'}
-            </button>
-          </div>
-
-          {solution && (
-            <div className="rounded-md p-3 mono text-[10.5px]" style={{ border: '1px solid var(--line)', background: 'rgba(0,0,0,0.25)' }}>
-              <div style={{ color: 'var(--text-mute)', marginBottom: 6 }}>New pose (row-major 4×4):</div>
-              <table style={{ borderCollapse: 'collapse' }}>
-                <tbody>
-                  {[0, 1, 2, 3].map(r => (
-                    <tr key={r}>
-                      {[0, 1, 2, 3].map(c => (
-                        <td key={c} style={{ padding: '2px 8px', color: 'var(--text-dim)', textAlign: 'right' }}>
-                          {solution.pose[r * 4 + c]?.toFixed(4) ?? '0.0000'}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* ICP fine-refinement */}
-          <div className="rounded-md p-3" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="chip" style={{ margin: 0 }}>ICP fine-refinement</span>
-              <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-                reads real points · {icpMethod === 'pointToPlane' ? 'point-to-plane (Chen & Medioni 1991) · planar surface ICP' : 'point-to-point (Besl & McKay 1992)'} · refines from current poses
-              </span>
-            </div>
-            <div className="flex items-center gap-1 mb-2">
-              <span className="mono text-[10px]" style={{ color: 'var(--text-dim)', minWidth: 56 }}>Method</span>
-              <button
-                onClick={() => setIcpMethod('pointToPoint')}
-                className="mono text-[10px] px-2 py-0.5 rounded-sm"
-                style={{
-                  color: icpMethod === 'pointToPoint' ? 'var(--accent)' : 'var(--text-dim)',
-                  background: icpMethod === 'pointToPoint' ? 'color-mix(in oklch, var(--accent) 14%, transparent)' : 'transparent',
-                  border: `1px solid ${icpMethod === 'pointToPoint' ? 'var(--accent)' : 'var(--line)'}`,
-                  cursor: 'pointer',
-                }}
-                title="Besl & McKay 1992 — minimises Σ ‖R·p + t − q‖². Classic ICP, robust on dense blob-like overlaps."
-              >Point-to-point</button>
-              <button
-                onClick={() => setIcpMethod('pointToPlane')}
-                className="mono text-[10px] px-2 py-0.5 rounded-sm"
-                style={{
-                  color: icpMethod === 'pointToPlane' ? 'var(--accent)' : 'var(--text-dim)',
-                  background: icpMethod === 'pointToPlane' ? 'color-mix(in oklch, var(--accent) 14%, transparent)' : 'transparent',
-                  border: `1px solid ${icpMethod === 'pointToPlane' ? 'var(--accent)' : 'var(--line)'}`,
-                  cursor: 'pointer',
-                }}
-                title="Chen & Medioni 1991 — minimises Σ ((R·p + t − q)·n_q)². The vendor suites and Cyclone REGISTER 360 use this; ~3× faster convergence + tight fits on planar / cylindrical surfaces (stems, walls, floors, water)."
-              >Point-to-plane</button>
-              {icpMethod === 'pointToPlane' && (
-                <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-                  · normals via 12-NN PCA
-                </span>
-              )}
-            </div>
-            {!icpReadable(source) && source ? (
-              <div className="mono text-[10px] mb-2" style={{ color: '#ffd9a0' }}>
-                {unreadableHint(source)}
-              </div>
-            ) : null}
-            <div className="flex items-end gap-3 mb-2">
-              <label className="flex flex-col">
-                <span className="mono text-[9px] mb-0.5" style={{ color: 'var(--text-mute)' }}>Max iters</span>
-                <input
-                  className="mono text-[11px] py-1 px-1.5 rounded-md outline-none"
-                  style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', width: 70 }}
-                  value={icpMaxIters}
-                  onChange={(e) => setIcpMaxIters(e.target.value)}
-                />
-              </label>
-              <label className="flex flex-col">
-                <span className="mono text-[9px] mb-0.5" style={{ color: 'var(--text-mute)' }}>Max corr. dist (m)</span>
-                <input
-                  className="mono text-[11px] py-1 px-1.5 rounded-md outline-none"
-                  style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', width: 90 }}
-                  value={icpMaxDist}
-                  onChange={(e) => setIcpMaxDist(e.target.value)}
-                />
-              </label>
-              <button
-                className="btn flex-1 !h-8 mono text-[11.5px] justify-center"
-                disabled={!canIcp}
-                onClick={() => void doIcp()}
-                title={canIcp ? 'Iteratively refine the source pose against the target point cloud' : 'Pick two readable (E57 / PTX) scans first'}
-              >
-                {icpBusy ? `Running… ${icpPct > 0 ? `${Math.round(icpPct * 100)}%` : ''}` : 'Run ICP'}
-              </button>
-            </div>
-
-            {icpResult && (
-              <div className="rounded-md p-2.5 mt-1" style={{ border: '1px solid var(--line)', background: 'rgba(0,0,0,0.25)' }}>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="mono text-[10.5px]" style={{ color: icpResult.rmse < 0.05 ? 'var(--accent)' : icpResult.rmse < 0.2 ? 'var(--text)' : '#ffb4be' }}>
-                    RMSE {icpResult.rmse.toFixed(4)} m · {icpResult.converged ? 'converged' : 'stopped at max iters'}
-                  </span>
-                  <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-                    {icpResult.correspondences.toLocaleString()} pairs · {icpResult.sourcePoints.toLocaleString()}↔{icpResult.targetPoints.toLocaleString()} pts
-                  </span>
-                </div>
-                <RmseSparkline history={icpResult.rmseHistory} />
-                <button
-                  className="btn btn-primary w-full !h-8 mono text-[11.5px] justify-center mt-2"
-                  disabled={icpApplyBusy}
-                  onClick={() => void doIcpApply()}
-                  title={`Write the ICP-refined pose to ${source?.scanName}'s manifest`}
-                >
-                  {icpApplyBusy ? 'Applying…' : 'Apply ICP pose to source'}
-                </button>
-              </div>
+            <LinkBtn onClick={addTieRow} title="Add another tie point row">+ Add row</LinkBtn>
+            {!canSolve && !solveBusy && !sameScan && (
+              <Note>{!source || !target ? 'Pick the two scans first (step 1).' : 'Fill at least three complete rows.'}</Note>
             )}
-          </div>
+            <RunButton busy={solveBusy} disabled={!canSolve} onClick={() => void doSolve()}
+              label="Solve the alignment" busyLabel="Solving…"
+              title={canSolve ? 'Compute the rigid move that best puts the source points on the target points (Kabsch)' : 'Pick source + target scans and fill ≥ 3 tie points'} />
+            {solution && (
+              <>
+                <Ok>
+                  Fits with an RMSE of <span className="mono" style={{ color: rmseTone(solution.rmse) }}>{solution.rmse.toFixed(3)} m</span> over {parsedTies.length} tie points.
+                  {' '}A tie with a large residual is more likely a mistyped point than a real error: remove it and solve again.
+                </Ok>
+                <Disclosure title="The new pose" open={poseOpen} setOpen={setPoseOpen} summary="a 4 × 4 matrix, row by row">
+                  <table className="mono text-[11.5px]" style={{ borderCollapse: 'collapse' }}>
+                    <tbody>
+                      {[0, 1, 2, 3].map(r => (
+                        <tr key={r}>
+                          {[0, 1, 2, 3].map(c => (
+                            <td key={c} style={{ padding: '2px 8px', color: 'var(--text-dim)', textAlign: 'right' }}>
+                              {solution.pose[r * 4 + c]?.toFixed(4) ?? '0.0000'}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </Disclosure>
+                <Warn>
+                  Applying writes the new pose into this project's record of {source?.scanName ?? 'the scan'}; there is no undo
+                  but importing the file again.{poorFit ? ' This fit is poor (over 20 cm), so you will be asked to confirm.' : ''}
+                </Warn>
+                <RunButton busy={applyBusy} disabled={!canApply} onClick={() => void doApply()} secondary
+                  label="Apply the new pose" busyLabel="Applying…"
+                  title={canApply ? `Write the new pose to ${source?.scanName}'s record` : 'Solve first'} />
+              </>
+            )}
+            {said('pair')}
+          </Section>
+
+          <Section title="3 · Refine with ICP" sub="optional">
+            <Note>
+              Fits the moving scan's real points onto the reference's, starting from where they now stand (iterative
+              closest point, ICP) — after a solve, or when the scans already nearly fit.
+            </Note>
+            <Segmented value={icpMethod} onChange={setIcpMethod} label="ICP method" options={[
+              { v: 'pointToPoint', label: 'Point-to-point', title: 'Besl & McKay 1992 — minimises the distance between point pairs. Robust on dense overlaps.' },
+              { v: 'pointToPlane', label: 'Point-to-plane', title: 'Chen & Medioni 1991 — minimises the distance along the surface normal. About 3× faster on stems, walls, floors and ground.' },
+            ]} />
+            <Note>
+              {icpMethod === 'pointToPlane'
+                ? 'Point-to-plane: measures each miss along the surface, so flat and round surfaces (stems, walls, ground) pull the scans together faster and tighter. Normals from the 12 nearest points.'
+                : 'Point-to-point: the classic ICP, measuring each miss point to point. Robust where the overlap is dense.'}
+            </Note>
+            {source && !icpReadable(source) && <Err>{unreadableHint(source)}</Err>}
+            <Disclosure title="More options" open={moreIcp} setOpen={setMoreIcp} summary={icpSummary}>
+              <TextNum label="Max iters" value={icpMaxIters} onChange={setIcpMaxIters} hint="A cap: the fit stops sooner when it settles." />
+              <TextNum label="Max corr. dist (m)" value={icpMaxDist} onChange={setIcpMaxDist} hint="Points farther apart than this are not paired." />
+            </Disclosure>
+            <RunButton busy={icpBusy} disabled={!canIcp} onClick={() => void doIcp()} secondary
+              label="Refine the pose" busyLabel="Refining…" pct={icpPct}
+              title={canIcp ? 'Iteratively refine the source pose against the target point cloud' : 'Pick two readable (E57 / PTX) scans first'} />
+            {icpResult && (
+              <>
+                <Ok>
+                  RMSE <span className="mono" style={{ color: rmseTone(icpResult.rmse) }}>{icpResult.rmse.toFixed(4)} m</span>
+                  {' · '}{icpResult.converged ? 'converged' : 'stopped at the iteration cap'}
+                  {' · '}<span className="mono">{icpResult.correspondences.toLocaleString()}</span> pairs from <span className="mono">{icpResult.sourcePoints.toLocaleString()} ↔ {icpResult.targetPoints.toLocaleString()}</span> points
+                </Ok>
+                <RmseSparkline history={icpResult.rmseHistory} />
+                <RunButton busy={icpApplyBusy} disabled={icpApplyBusy} onClick={() => void doIcpApply()} secondary
+                  label="Apply the refined pose" busyLabel="Applying…"
+                  title={`Write the ICP-refined pose to ${source?.scanName}'s record`} />
+              </>
+            )}
+            {said('icp')}
+          </Section>
+
+          {/* Multi-Station Adjustment — refines ALL scan poses jointly. */}
+          <Section title="4 · Adjust every scan at once" sub="optional · MSA">
+            <Note>
+              Finds sphere targets and flat patches in every scan, matches them across all pairs and adjusts every pose
+              together (multi-station adjustment, MSA), on top of the poses the scans have now. Needs three or more
+              matched targets in all.
+            </Note>
+            <Check checked={cp.msaPreserveRollPitch} onChange={(on) => setCp({ ...cp, msaPreserveRollPitch: on })}
+              title="The scanner's inclination sensors measure roll and pitch to ~0.01°, better than a plane or sphere fit recovers them — so the adjustment solves heading and position only and leaves the levelling alone. Turn it off for a full 6-DoF fit (e.g. a scan whose levelling is not trustworthy).">
+              Preserve roll + pitch (solve heading and position only)
+            </Check>
+            <RunButton busy={msaBusy} disabled={msaBusy || scans.length < 2} onClick={() => void doMsa()} secondary
+              label={`Adjust ${msaScanCount} scans`} busyLabel="Adjusting…" />
+            {msaResult && (
+              <>
+                <Ok>
+                  {msaResult.converged ? 'Converged' : 'Stopped at the iteration cap'}: RMSE{' '}
+                  <span className="mono">{(msaResult.rmseInitial * 1000).toFixed(1)} → {(msaResult.rmseFinal * 1000).toFixed(2)} mm</span>
+                  {' '}after {msaResult.iterations} iterations, over {msaResult.totalPairs} scan pairs.
+                </Ok>
+                <RmseSparkline history={msaResult.rmseHistory} />
+                <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 gap-y-0.5 text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
+                  <div style={{ color: 'var(--text-mute)' }}>Scan</div>
+                  <div style={{ textAlign: 'right', color: 'var(--text-mute)' }}>spheres</div>
+                  <div style={{ textAlign: 'right', color: 'var(--text-mute)' }}>Δ trans (mm)</div>
+                  <div style={{ textAlign: 'right', color: 'var(--text-mute)' }}>Δ rot (mrad)</div>
+                  {msaResult.perScan.map(ps => (
+                    <Fragment_ key={ps.key}>
+                      <div className="truncate" style={{ color: 'var(--text)' }} title={ps.label}>{ps.label}</div>
+                      <div className="mono" style={{ textAlign: 'right' }}>{ps.nSpheres}</div>
+                      <div className="mono" style={{ textAlign: 'right', color: ps.deltaT < 0.005 ? 'var(--text-mute)' : 'var(--text)' }}>{(ps.deltaT * 1000).toFixed(2)}</div>
+                      <div className="mono" style={{ textAlign: 'right', color: ps.deltaR < 0.0005 ? 'var(--text-mute)' : 'var(--text)' }}>{(ps.deltaR * 1000).toFixed(2)}</div>
+                    </Fragment_>
+                  ))}
+                </div>
+                <RunButton busy={msaApplyBusy} disabled={msaApplyBusy} onClick={() => void doMsaApply()} secondary
+                  label={`Apply to ${msaResult.perScan.length} scans`} busyLabel="Applying…"
+                  title="Write the adjusted poses into this project's records of the scans" />
+              </>
+            )}
+            {said('msa')}
+          </Section>
+
+          {/* Every threshold the stages above use. Folded — the
+              defaults are meant to be usable untouched — but reachable,
+              which they were not when they lived as literals here. */}
+          <CoregisterParams p={cp} setP={setCp} />
+
+          <NextStep>After applying a pose, merge the scans again (the Merge button on their file's card) to get the registered cloud.</NextStep>
         </div>
       )}
-
-      {/* Multi-Station Adjustment — refines ALL scan poses jointly. */}
-      <div className="mt-3" style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>
-        <div className="flex items-baseline gap-2">
-          <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>3 · Multi-Station Adjustment</span>
-          <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-            sphere targets + RANSAC + LM bundle · global pose-graph fit · the vendor suites' MSA equivalent
-          </span>
-        </div>
-        <div className="mono text-[10px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          Detects retroreflective sphere targets in every scan, RANSAC-matches them across all pairs, builds correspondences, runs Levenberg-Marquardt over the 6(N−1)-DoF state. The output is a globally consistent pose refinement applied on top of each scan's current manifest pose. Requires 3+ matched spheres total.
-        </div>
-        <label className="flex items-center gap-2 mt-2 mono text-[10px] cursor-pointer"
-               style={{ color: 'var(--text-dim)' }}
-               title="The vendor's preserveRollAndPitch. The scanner's inclination sensors measure roll and pitch to ~0.01°, better than a plane or sphere fit recovers them — so the adjustment solves yaw and translation only and leaves the levelling alone. Turn it off for a full 6-DoF fit (e.g. a scan whose levelling is not trustworthy).">
-          <input
-            type="checkbox"
-            checked={cp.msaPreserveRollPitch}
-            onChange={(e) => setCp({ ...cp, msaPreserveRollPitch: e.target.checked })}
-            style={{ accentColor: 'var(--accent)' }}
-          />
-          Preserve roll + pitch (solve yaw + translation only)
-        </label>
-        <div className="flex gap-2 mt-2">
-          <button
-            className="btn flex-1 !h-9 mono text-[12px] justify-center"
-            onClick={() => void doMsa()}
-            disabled={msaBusy || scans.length < 2}
-          >
-            {msaBusy ? 'Running MSA…' : `Run MSA over ${msaScanCount} scans`}
-          </button>
-          {msaResult && (
-            <button
-              className="btn flex-1 !h-9 mono text-[12px] justify-center"
-              onClick={() => void doMsaApply()}
-              disabled={msaApplyBusy}
-              style={{
-                background: 'color-mix(in oklch, var(--accent) 18%, transparent)',
-                borderColor: 'var(--accent)',
-                color: 'var(--accent)',
-              }}
-            >
-              {msaApplyBusy ? 'Applying…' : `Apply to ${msaResult.perScan.length} scans`}
-            </button>
-          )}
-        </div>
-        {msaResult && (
-          <div className="mt-2 rounded-md p-2" style={{ background: 'var(--wash-1)', border: '1px solid var(--line)' }}>
-            <div className="flex items-baseline gap-2 mono text-[10.5px]">
-              <span style={{ color: 'var(--text-dim)' }}>{msaResult.converged ? 'converged' : 'stopped at max iters'}</span>
-              <span style={{ color: 'var(--text-mute)' }}>·</span>
-              <span style={{ color: 'var(--text)' }}>RMSE {(msaResult.rmseInitial * 1000).toFixed(1)} → <b>{(msaResult.rmseFinal * 1000).toFixed(2)}</b> mm</span>
-              <span style={{ color: 'var(--text-mute)' }}>·</span>
-              <span style={{ color: 'var(--text-mute)' }}>{msaResult.iterations} iters · {msaResult.totalPairs} pairs</span>
-            </div>
-            <RmseSparkline history={msaResult.rmseHistory} />
-            <div className="mt-1.5 mono text-[10px]" style={{ color: 'var(--text-dim)' }}>
-              <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 gap-y-0.5">
-                <div>Scan</div><div style={{ textAlign: 'right' }}>spheres</div><div style={{ textAlign: 'right' }}>Δ trans (mm)</div><div style={{ textAlign: 'right' }}>Δ rot (mrad)</div>
-                {msaResult.perScan.map(ps => (
-                  <Fragment_ key={ps.key}>
-                    <div className="truncate" style={{ color: 'var(--text)' }}>{ps.label}</div>
-                    <div style={{ textAlign: 'right' }}>{ps.nSpheres}</div>
-                    <div style={{ textAlign: 'right', color: ps.deltaT < 0.005 ? 'var(--text-mute)' : 'var(--text)' }}>{(ps.deltaT * 1000).toFixed(2)}</div>
-                    <div style={{ textAlign: 'right', color: ps.deltaR < 0.0005 ? 'var(--text-mute)' : 'var(--text)' }}>{(ps.deltaR * 1000).toFixed(2)}</div>
-                  </Fragment_>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Every threshold the three stages above use. Collapsed by
-          default — the defaults are meant to be usable untouched — but
-          reachable, which they were not when they lived as literals in
-          this file. */}
-      <CoregisterParams p={cp} setP={setCp} />
     </div>
   );
 }
 
 function RmseSparkline({ history }: { history: number[] }) {
   if (history.length < 2) {
-    return <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>{history.length} iteration</div>;
+    return <Note>{history.length} iteration</Note>;
   }
   const w = 280; const h = 40; const pad = 2;
   const max = Math.max(...history); const min = Math.min(...history);
@@ -1035,11 +954,11 @@ function RmseSparkline({ history }: { history: number[] }) {
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   }).join(' ');
   return (
-    <div>
-      <svg width={w} height={h} style={{ display: 'block', maxWidth: '100%' }}>
+    <div style={{ maxWidth: w }}>
+      <svg width={w} height={h} style={{ display: 'block', maxWidth: '100%' }} aria-label="RMSE by iteration">
         <polyline points={pts} fill="none" stroke="var(--accent)" strokeWidth="1.5" />
       </svg>
-      <div className="flex justify-between mono text-[9px]" style={{ color: 'var(--text-mute)' }}>
+      <div className="flex justify-between mono text-[11px]" style={{ color: 'var(--text-mute)' }}>
         <span>iter 1: {history[0].toFixed(3)} m</span>
         <span>iter {history.length}: {history[history.length - 1].toFixed(4)} m</span>
       </div>
@@ -1056,15 +975,15 @@ function ScanPicker({ label, scans, value, onChange, keyFor }: {
 }) {
   const selected = scans.find(s => keyFor(s) === value);
   return (
-    <div>
-      <span className="chip mb-1.5">{label}</span>
+    <label className="flex flex-col gap-1 min-w-0">
+      <span className="text-[12px]" style={{ color: 'var(--text-dim)' }}>{label}</span>
       <select
-        className="w-full mono text-[11.5px] py-1.5 px-2 rounded-md outline-none"
-        style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
+        className="w-full text-[12px] py-1.5 px-2 rounded-md outline-none"
+        style={{ background: 'var(--wash-2)', border: '1px solid var(--line)', color: 'var(--text)' }}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
-        <option value="">— pick scan —</option>
+        <option value="">— pick a scan —</option>
         {scans.map(s => (
           <option key={keyFor(s)} value={keyFor(s)}>
             [{s.importer}] {s.projectName} · {s.scanName}
@@ -1072,10 +991,27 @@ function ScanPicker({ label, scans, value, onChange, keyFor }: {
         ))}
       </select>
       {selected && (
-        <div className="mono text-[9.5px] mt-1" style={{ color: 'var(--text-mute)' }}>
-          Pose translation: ({selected.worldTranslation.map(v => v.toFixed(2)).join(', ')})
-        </div>
+        <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>
+          Stands at <span className="mono">({selected.worldTranslation.map(v => v.toFixed(2)).join(', ')})</span>
+        </span>
       )}
+    </label>
+  );
+}
+
+/** A number kept as text (see NumberField), with its name on the left. */
+function TextNum({ label, value, onChange, hint }: { label: string; value: string; onChange: (v: string) => void; hint?: string }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12px]" style={{ color: 'var(--text)' }}>{label}</span>
+        <input
+          className="w-[4.5rem] mono text-[12px] py-1 px-1.5 rounded-md text-right outline-none"
+          style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
+          value={value} onChange={(e) => onChange(e.target.value)} inputMode="decimal" spellCheck={false} aria-label={label}
+        />
+      </div>
+      {hint && <div className="text-[11px] mt-1" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>{hint}</div>}
     </div>
   );
 }
@@ -1084,7 +1020,7 @@ function TieInput({ value, onChange }: { value: string; onChange: (v: string) =>
   return (
     <input
       type="text"
-      className="mono text-[10.5px] py-0.5 px-1.5 outline-none"
+      className="mono text-[11.5px] py-0.5 px-1.5 outline-none"
       style={{ background: 'transparent', border: 'none', color: 'var(--text)', width: 90 }}
       value={value}
       onChange={(e) => onChange(e.target.value)}
@@ -1100,6 +1036,7 @@ const thStyle: React.CSSProperties = {
   borderBottom: '1px solid var(--line)',
   textAlign: 'left',
   fontWeight: 'normal',
+  fontFamily: "'Inter', system-ui, sans-serif",
 };
 const tdStyle: React.CSSProperties = {
   borderBottom: '1px solid var(--line)',
@@ -1115,5 +1052,5 @@ function residualColor(r: number | undefined): string {
   if (r == null) return 'var(--text-mute)';
   if (r < 0.05) return 'var(--accent)';
   if (r < 0.2) return 'var(--text)';
-  return '#ffb4be';
+  return 'var(--danger, #e0506b)';
 }

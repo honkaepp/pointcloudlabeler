@@ -15,6 +15,8 @@ import { useOctreeShell } from './OctreeShellContext';
 import { panelScope, usePanelState } from './panelSession';
 import { csvNum, csvBlob } from '../../io/csv';
 import { saveCsvFile } from '../../io/saveDownload';
+import { Disclosure, Err, Lead, LinkBtn, NextStep, Note, Ok, Warn } from './panelUi';
+import { Slider } from './measureUi';
 
 interface CenterlineNode { x: number; y: number; z: number; radius: number }
 interface TreeCenterline {
@@ -39,7 +41,7 @@ interface Desktop {
 }
 
 export default function StemCenterlinePanel() {
-  const { octree, addAnalysisLayer, removeAnalysisLayer } = useOctreeShell();
+  const { octree, addAnalysisLayer, removeAnalysisLayer, togglePanel, visiblePanels } = useOctreeShell();
   // The plot's centrelines are a layer in the Layers panel — hidden,
   // shown, saved with the dataset or removed there as well as here.
   const PLOT_LAYER = 'centerlines-plot';
@@ -103,7 +105,7 @@ export default function StemCenterlinePanel() {
         void removeAnalysisLayer(PLOT_LAYER);
       }
       if (r.stopped) setNote(`Stopped — ${r.trees.length} tree${r.trees.length === 1 ? '' : 's'} fitted before that are kept.`);
-      else if (r.trees.length === 0) setNote('No tree yielded a centreline — none had enough points above ground, or the cloud carries no tree ids.');
+      else if (r.trees.length === 0) setNote('No tree gave a centreline: none had enough points above the ground (see Fewest points under More options), or the cloud has no tree ids.');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -131,98 +133,84 @@ export default function StemCenterlinePanel() {
     void saveCsvFile(rows, 'stem-centerlines.csv');
   }, [result]);
 
-  return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 360 }}>
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
-      )}
-      {note && !error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', border: '1px solid var(--line)' }}>{note}</div>
-      )}
+  const canRun = !!desktop?.octreeStemCenterlines && !!octree?.dir;
+  const open = (id: 'segment' | 'ground' | 'layers') => { if (!visiblePanels.has(id)) togglePanel(id); };
+  const [more, setMore] = useState(false);
+  const moreSummary = [
+    rCoverCm !== 8 ? `patch ${rCoverCm} cm` : '',
+    minPts !== 0 ? `at least ${minPts} points` : '',
+  ].filter(Boolean).join(' · ') || 'as recommended';
+  const fill = Math.round(Math.max(0, Math.min(1, pct)) * 100);
 
-      <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}>PatchDiam1</label>
-          <input type="range" min={2} max={20} step={1}
-            value={rCoverCm} onChange={(e) => setRCoverCm(parseInt(e.target.value, 10))}
-            className="flex-1" disabled={busy} />
-          <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{rCoverCm} cm</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}>Min tree points</label>
-          <input type="range" min={0} max={2000} step={10}
-            value={minPts} onChange={(e) => setMinPts(parseInt(e.target.value, 10))}
-            className="flex-1" disabled={busy} />
-          <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{minPts}</span>
-        </div>
-        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-          8 cm is create_input.m&rsquo;s own PatchDiam1, which the
-          eight-model sweep is scaled from; smaller resolves finer stem
-          detail at the cost of more covers. The reference applies no
-          minimum tree size, so zero is what matches it — raising it
-          skips small trees instead of attempting them.
-        </div>
-      </div>
+  return (
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Traces the stem of every segmented tree as a line up its centre, with its length and lean: for leaning or
+        curved stems, where one diameter slice says little. Only the trunk is fitted, so it is much quicker than a
+        full stem model (QSM).
+      </Lead>
+      <Note>
+        Needs the trees segmented (<LinkBtn onClick={() => open('segment')}>Auto-segment</LinkBtn>) and the ground
+        classified (<LinkBtn onClick={() => open('ground')}>Terrain</LinkBtn>).
+      </Note>
+      {!canRun && !busy && <Err>{octree?.dir ? 'This needs the desktop build.' : 'Open a dataset first.'}</Err>}
+
+      <Disclosure title="More options" open={more} setOpen={setMore} summary={moreSummary}>
+        <Slider label="Patch size" value={rCoverCm} min={2} max={20} step={1} unit="cm" disabled={busy}
+          onChange={(v) => setRCoverCm(Math.round(v))}
+          hint="The patches the stem is built from (TreeQSM's PatchDiam1; 8 cm is its own default). Smaller follows finer detail, more slowly." />
+        <Slider label="Fewest points" value={minPts} min={0} max={2000} step={10} unit="" disabled={busy}
+          valueText={minPts === 0 ? 'any' : String(minPts)} onChange={(v) => setMinPts(Math.round(v))}
+          hint="Trees with fewer points are skipped. 0 tries every tree, as TreeQSM does; raising it skips small and partly hidden trees." />
+      </Disclosure>
 
       <div className="flex gap-1.5">
         <button
-          className="btn !h-8 mono text-[11.5px] justify-center flex-1"
-          disabled={!desktop?.octreeStemCenterlines || !octree?.dir || busy}
+          className="btn btn-primary !h-9 flex-1 justify-center text-[12.5px] font-semibold relative overflow-hidden"
+          disabled={!canRun || busy}
           onClick={run}
+          title="Fit the trunk of every tree that has a tree id, and draw the lines in the view"
         >
-          {busy ? `Extracting centrelines (${(pct * 100).toFixed(0)} %)…` : 'Run centreline extraction'}
+          {busy && <span aria-hidden className="absolute left-0 top-0 bottom-0" style={{ width: `${fill}%`, background: 'rgba(255,255,255,0.18)', transition: 'width 0.2s' }} />}
+          <span className="relative">{busy ? `Tracing the stems (${(pct * 100).toFixed(0)} %)…` : 'Trace the stems'}</span>
         </button>
         {busy && (
-          <button className="btn !h-8 mono text-[11.5px] !px-3" onClick={() => void cancel()}
+          <button className="btn !h-9 text-[12px] !px-3" onClick={() => void cancel()}
             disabled={!desktop?.octreeCancel || stopping}
             title="Stop between trees — the ones already fitted are kept">
             {stopping ? 'Stopping…' : 'Cancel'}
           </button>
         )}
-        {result && !busy && (
-          <button className="btn !h-8 mono text-[11.5px] !px-3" onClick={clearOverlay}>
-            Clear
-          </button>
-        )}
       </div>
-      {busy && (
-        <div className="rounded-sm overflow-hidden" style={{ height: 4, background: 'var(--wash-2)' }} title={`${(pct * 100).toFixed(0)} %`}>
-          <div style={{ width: `${(pct * 100).toFixed(1)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.15s' }} />
-        </div>
-      )}
 
-      {result && (
-        <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-          <div className="px-2 py-1 mono text-[10px] flex items-center justify-between"
-            style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
-            <span>Trees ({result.trees.length})</span>
-            <button className="btn !h-5 !px-1.5 mono text-[10px]" onClick={exportCsv} disabled={result.trees.length === 0}>CSV</button>
-          </div>
-          {result.trees.length === 0 ? (
-            <div className="mono text-[10.5px] px-2 py-2" style={{ color: 'var(--text-mute)' }}>
-              No tree met the minimum point count — try lowering it, or
-              segment trees first.
+      {error && <Err>{error}</Err>}
+      {note && !error && (result?.stopped ? <Note>{note}</Note> : <Warn>{note}</Warn>)}
+
+      {result && result.trees.length > 0 && (
+        <>
+          {!result.stopped && <Ok>{result.trees.length} stem{result.trees.length === 1 ? '' : 's'} traced</Ok>}
+          <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
+            <div className="px-2.5 py-1.5 flex items-center justify-between gap-2"
+              style={{ background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
+              <span className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>Trees ({result.trees.length})</span>
+              <div className="flex items-center gap-3">
+                <LinkBtn onClick={exportCsv} title="stem-centerlines.csv, one row per tree">Save as CSV</LinkBtn>
+                {!busy && <LinkBtn onClick={clearOverlay} title="Drop the result and its lines in the view">Clear</LinkBtn>}
+              </div>
             </div>
-          ) : (
             <div className="max-h-[320px] overflow-y-auto scroll-thin">
               {result.trees.map(t => (
                 <CenterlineRow key={t.treeId} t={t} />
               ))}
             </div>
-          )}
-        </div>
+          </div>
+          <NextStep>
+            The lines are a layer in{' '}
+            <LinkBtn onClick={() => open('layers')}>Layers</LinkBtn>, where they can be hidden or saved with the dataset.
+          </NextStep>
+        </>
       )}
-
-      {!result && (
-        <div className="mono text-[10.5px] px-1.5 py-2" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
-          Runs TreeQSM v2's trunk segmentation (Raumonen 2013) on each
-          segmented tree and draws the resulting polyline in the 3D
-          viewport. Useful for leaning or curved stems where a single
-          DBH reading wouldn't capture the geometry. Requires trees to
-          be segmented (Auto-segment panel) and the Terrain panel to
-          have run (needs the DTM for the ground filter).
-        </div>
-      )}
+      {result && result.trees.length === 0 && !busy && <LinkBtn onClick={clearOverlay}>Clear</LinkBtn>}
     </div>
   );
 }
@@ -230,19 +218,12 @@ export default function StemCenterlinePanel() {
 function CenterlineRow({ t }: { t: TreeCenterline }) {
   const leanColor = t.leanDeg >= 10 ? '#e0817b' : t.leanDeg >= 5 ? '#e6c068' : 'var(--text-dim)';
   return (
-    <div className="flex flex-col gap-0.5 px-2 py-1.5"
-      style={{ borderBottom: '1px solid var(--line)' }}>
-      <div className="flex items-center gap-2 mono text-[11px]">
-        <span style={{ color: 'var(--text)', minWidth: 64 }}>Tree {t.treeId}</span>
-        <span style={{ color: 'var(--accent)' }}>{t.length.toFixed(1)} m</span>
-        <span className="flex-1" />
-        <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-          {t.nodes.length} nodes
-        </span>
-      </div>
-      <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-        lean <span style={{ color: leanColor }}>{t.leanDeg.toFixed(1)}°</span>
-      </div>
+    <div className="flex items-baseline gap-2 px-2.5 py-1.5 text-[11.5px]" style={{ borderBottom: '1px solid var(--line)' }}>
+      <span style={{ color: 'var(--text)', minWidth: 64 }}>Tree <span className="mono">{t.treeId}</span></span>
+      <span className="mono text-[12.5px] font-semibold" style={{ color: 'var(--accent)', minWidth: 56 }}>{t.length.toFixed(1)} m</span>
+      <span style={{ color: 'var(--text-mute)' }}>lean <span className="mono" style={{ color: leanColor }}>{t.leanDeg.toFixed(1)}°</span></span>
+      <span className="flex-1" />
+      <span style={{ color: 'var(--text-mute)' }}><span className="mono">{t.nodes.length}</span> nodes</span>
     </div>
   );
 }

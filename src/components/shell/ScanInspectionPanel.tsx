@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
 import { saveBytesFile } from '../../io/saveDownload';
+import { Err, Lead, Note, Row, Section, Segmented } from './panelUi';
 
 interface Desktop {
   octreeScanInspection?: (
@@ -162,56 +163,51 @@ export default function ScanInspectionPanel() {
     }, 'image/png');
   }, [result, colorMode]);
 
+  const colourLabel = COLOURS.find(c => c.v === colorMode)?.label.toLowerCase() ?? colorMode;
   return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 480 }}>
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
-      )}
+    <div className="flex flex-col gap-3">
+      <Lead>
+        What can be seen from one spot: a 360° panorama of the cloud from a viewpoint you pick — usually where a
+        scanner stood — and the view reduced to what that spot can see.
+      </Lead>
 
-      {/* Viewpoint picker */}
-      <div className="flex items-center gap-1.5">
+      <Section title="1 · Viewpoint">
         <button
-          className="btn !h-8 mono text-[11.5px] flex-1 justify-center"
+          className={`btn ${picking ? '' : 'btn-primary'} !h-9 w-full justify-center text-[12.5px] font-semibold`}
           onClick={picking ? cancelPick : armPicker}
           disabled={!octree?.dir || busy}
-          style={{
-            background: picking ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : undefined,
-            color: picking ? 'var(--accent)' : undefined,
-            borderColor: picking ? 'var(--accent)' : undefined,
-          }}
+          data-active={picking}
+          title={picking ? 'Stop picking' : 'Then click a point in the view'}
         >
-          {picking ? 'Click anywhere in the cloud · (click here to cancel)' : 'Pick viewpoint'}
+          {picking ? 'Click a point in the view · click here to cancel' : viewpoint ? 'Pick another viewpoint' : 'Pick viewpoint'}
         </button>
-      </div>
-      {viewpoint && (
-        <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>
-          Viewpoint: ({viewpoint[0].toFixed(2)}, {viewpoint[1].toFixed(2)}, {viewpoint[2].toFixed(2)})
-        </div>
-      )}
+        {viewpoint ? (
+          <div className="text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
+            Viewpoint <span className="mono">({viewpoint[0].toFixed(2)}, {viewpoint[1].toFixed(2)}, {viewpoint[2].toFixed(2)})</span>
+          </div>
+        ) : (
+          <Note>
+            Press the button, then click a point in the view: the point nearest where the scanner stood, or any other.
+            Scan positions opened as a layer in Layers make it easy to find.
+          </Note>
+        )}
+        {!octree?.dir && <Err>Open a dataset first.</Err>}
+      </Section>
 
       {viewpoint && (
-        <>
-          {/* Mode + resolution chips */}
-          <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-            <div className="flex items-center gap-1 flex-wrap">
-              <span className="mono text-[10px]" style={{ color: 'var(--text-dim)', minWidth: 64 }}>Colour</span>
-              <ChipBtn label="Range"        active={colorMode === 'range'}          onClick={() => setColorMode('range')} />
-              <ChipBtn label="Intensity"    active={colorMode === 'intensity'}      onClick={() => setColorMode('intensity')} />
-              <ChipBtn label="Class"        active={colorMode === 'classification'} onClick={() => setColorMode('classification')} />
-              <ChipBtn label="Tree id"      active={colorMode === 'tree_id'}        onClick={() => setColorMode('tree_id')} />
-              <ChipBtn label="Semantic"     active={colorMode === 'semantic'}       onClick={() => setColorMode('semantic')} />
-            </div>
-            <div className="flex items-center gap-1">
-              <span className="mono text-[10px]" style={{ color: 'var(--text-dim)', minWidth: 64 }}>Res</span>
-              <ChipBtn label="1024 × 512"   active={resolution === 'medium'} onClick={() => setResolution('medium')} />
-              <ChipBtn label="2048 × 1024"  active={resolution === 'high'}   onClick={() => setResolution('high')} />
-              {busy && <span className="mono text-[9.5px]" style={{ color: 'var(--accent)' }}>computing…</span>}
-              <button className="btn !h-5 !px-1.5 mono text-[10px] ml-auto" onClick={savePng} disabled={!result} title="Save the panorama exactly as shown, as PNG">Save PNG</button>
-            </div>
-          </div>
+        <Section title="2 · Panorama" sub={busy ? 'computing…' : 'sky at the top, all the way round'}>
+          <Row label="Colour">
+            <Segmented value={colorMode} onChange={setColorMode} label="Colour" options={COLOURS} />
+          </Row>
+          <Row label="Size">
+            <Segmented value={resolution} onChange={setResolution} label="Size" options={[
+              { v: 'medium', label: '1024 × 512', title: 'Quicker' },
+              { v: 'high', label: '2048 × 1024', title: 'Finer, four times the pixels' },
+            ]} />
+          </Row>
 
           {/* Panorama canvas */}
-          <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)', background: '#0a0c10' }}>
+          <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)', background: '#0a0c10', opacity: busy ? 0.6 : 1 }}>
             <canvas
               ref={canvasRef}
               style={{ display: 'block', width: '100%', maxHeight: 280, objectFit: 'contain' }}
@@ -220,70 +216,63 @@ export default function ScanInspectionPanel() {
 
           {/* Stats */}
           {result && (
-            <div className="mono text-[10px] flex items-center flex-wrap gap-x-3 gap-y-1" style={{ color: 'var(--text-dim)' }}>
-              <span>{result.pointCount.toLocaleString()} pts contributed</span>
+            <div className="text-[11.5px] flex items-center flex-wrap gap-x-2 gap-y-0.5" style={{ color: 'var(--text-dim)' }}>
+              <span><span className="mono">{result.pointCount.toLocaleString()}</span> points seen</span>
               <span style={{ color: 'var(--text-mute)' }}>·</span>
-              <span>range {result.rangeMin.toFixed(2)} – {result.rangeMax.toFixed(2)} m</span>
+              <span>range <span className="mono">{result.rangeMin.toFixed(2)} – {result.rangeMax.toFixed(2)}</span> m</span>
               {colorMode !== 'range' && (
                 <>
                   <span style={{ color: 'var(--text-mute)' }}>·</span>
-                  <span>{colorMode} {result.colorMin.toFixed(2)} – {result.colorMax.toFixed(2)}</span>
+                  <span>{colourLabel} <span className="mono">{result.colorMin.toFixed(2)} – {result.colorMax.toFixed(2)}</span></span>
                 </>
               )}
             </div>
           )}
-
-          {/* HPR toggle */}
-          <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-            <div className="flex items-center gap-1.5">
-              <button
-                className="btn !h-7 mono text-[11px] flex-1 justify-center"
-                onClick={() => setHprActive(a => !a)}
-                disabled={!result}
-                style={{
-                  background: hprActive ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : undefined,
-                  color: hprActive ? 'var(--accent)' : undefined,
-                  borderColor: hprActive ? 'var(--accent)' : undefined,
-                }}
-              >
-                {hprActive ? 'HPR on — viewport shows only visible-from-viewpoint' : 'Enable Hidden Point Removal'}
-              </button>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>Tolerance</label>
-              <input type="range" min={0.01} max={0.50} step={0.01}
-                value={hprTolerance}
-                onChange={(e) => setHprTolerance(parseFloat(e.target.value))}
-                disabled={!hprActive}
-                className="flex-1" />
-              <span className="mono text-[10px] w-[52px] text-right" style={{ color: 'var(--text)' }}>{(hprTolerance * 100).toFixed(0)} cm</span>
-            </div>
-            <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-              Z-buffer occlusion: per-point range vs. closest range per angular bin. Tolerance keeps several points-per-bin visible (anti-aliasing), tighten for stricter occlusion.
-            </div>
+          {error && <Err>{error}</Err>}
+          <div className="flex items-center gap-2">
+            <button className="btn !h-8 text-[12px]" onClick={savePng} disabled={!result} title="Save the panorama exactly as shown, as a PNG">Save PNG</button>
+            <span className="text-[11px] min-w-0 truncate" style={{ color: 'var(--text-mute)' }}>as shown, {resolution === 'high' ? '2048 × 1024' : '1024 × 512'}</span>
           </div>
-        </>
+        </Section>
       )}
 
-      {!viewpoint && (
-        <div className="mono text-[10.5px] px-1.5 py-2" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
-          Click "Pick viewpoint" then click anywhere in the 3D viewport — usually a scanner position, but any point works. The panel renders a spherical-panorama image from that viewpoint, and optionally hides points the viewpoint can't physically see (Hidden Point Removal). Use it as TLS scan QC ("what did this scan actually capture?") or as a 3D-to-2D reference view.
-        </div>
+      {viewpoint && (
+        <Section title="3 · Hide what it cannot see" sub="hidden point removal">
+          <button
+            className="btn !h-8 w-full justify-center text-[12px]"
+            onClick={() => setHprActive(a => !a)}
+            disabled={!result}
+            data-active={hprActive}
+            aria-pressed={hprActive}
+            title="Hide, in the 3D view, every point something nearer to the viewpoint stands in front of"
+          >
+            {hprActive ? 'On — the view shows only what the viewpoint sees' : 'Enable Hidden Point Removal'}
+          </button>
+          <div className="flex flex-col gap-1">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[12px]" style={{ color: hprActive ? 'var(--text)' : 'var(--text-mute)' }}>Tolerance</span>
+              <span className="mono text-[11.5px]" style={{ color: 'var(--text-dim)' }}>{(hprTolerance * 100).toFixed(0)} cm</span>
+            </div>
+            <input type="range" min={0.01} max={0.50} step={0.01} aria-label="Tolerance"
+              value={hprTolerance}
+              onChange={(e) => setHprTolerance(parseFloat(e.target.value))}
+              disabled={!hprActive}
+              className="w-full" />
+            <Note>
+              How far behind the nearest point in a direction a point may lie and still show. Tighten it to hide more
+              strictly. Closing the panel shows everything again.
+            </Note>
+          </div>
+        </Section>
       )}
     </div>
   );
 }
 
-function ChipBtn({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
-  return (
-    <button onClick={onClick} className="mono text-[10px] px-2 py-0.5 rounded-sm whitespace-nowrap"
-      style={{
-        color: active ? 'var(--accent)' : 'var(--text-dim)',
-        background: active ? 'color-mix(in oklch, var(--accent) 14%, transparent)' : 'transparent',
-        border: `1px solid ${active ? 'var(--accent)' : 'var(--line)'}`,
-        cursor: 'pointer',
-      }}>
-      {label}
-    </button>
-  );
-}
+const COLOURS: Array<{ v: ColorMode; label: string; title: string }> = [
+  { v: 'range', label: 'Range', title: 'The distance from the viewpoint' },
+  { v: 'intensity', label: 'Intensity', title: 'The return strength' },
+  { v: 'classification', label: 'Class', title: 'The classification' },
+  { v: 'tree_id', label: 'Tree id', title: 'A colour per tree' },
+  { v: 'semantic', label: 'Semantic', title: 'Stem, branch and leaf' },
+];

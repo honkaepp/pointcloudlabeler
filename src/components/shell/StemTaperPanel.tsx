@@ -41,6 +41,8 @@ import AssortmentEditor from './AssortmentEditor';
 import { panelScope, usePanelState } from './panelSession';
 import { csvNum, csvBlob } from '../../io/csv';
 import { saveCsvFile } from '../../io/saveDownload';
+import { Disclosure, Err, Lead, LinkBtn, Note, NextStep } from './panelUi';
+import { PickButton, Slider } from './measureUi';
 
 /** Where a measurement was taken, kept beside it: the label it goes to
  *  the Report under, and the stump height the cutting starts at (the
@@ -74,7 +76,7 @@ function sameEntry(a: TaperMeasurement, b: TaperMeasurement): boolean {
 }
 
 export default function StemTaperPanel() {
-  const { octree, api, setWorldPicker, analysisLayers, addAnalysisLayer, setAnalysisLayerVisible, removeAnalysisLayer, taperMeasurements, setTaperMeasurements } = useOctreeShell();
+  const { octree, api, setWorldPicker, analysisLayers, addAnalysisLayer, setAnalysisLayerVisible, removeAnalysisLayer, taperMeasurements, setTaperMeasurements, togglePanel, visiblePanels } = useOctreeShell();
   const { assortments } = useBuckingSettings();
   // The fitted profile is a layer in the Layers panel — hidden, shown,
   // saved with the dataset or removed there as well as here.
@@ -217,83 +219,107 @@ export default function StemTaperPanel() {
     void saveCsvFile(lines, 'stem-taper.csv');
   }, [result]);
 
+  const [more, setMore] = useState(false);
+  const [assortOpen, setAssortOpen] = useState(false);
+  const moreSummary = [
+    sectionCm !== 30 ? `sections every ${sectionCm} cm` : '',
+    stumpCm !== 10 ? `stump ${stumpCm} cm` : '',
+  ].filter(Boolean).join(' · ') || 'as recommended';
+  const currency = getCurrency();
+
   return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 380 }}>
-      {!canRun && (
-        <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          Stem taper needs the desktop build and an open dataset.
-        </div>
-      )}
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Click a stem: its diameter every few decimetres from the stump up, its DBH, height and volume, and the logs it
+        bucks into. Needs the ground classified; it never changes the cloud.
+      </Lead>
+      {!canRun && !busy && <Err>Open a dataset first.</Err>}
 
+      <Slider label="Search radius" value={cylinderRadiusCm} min={40} max={500} step={10} unit="cm" disabled={busy}
+        onChange={(v) => setCylinderRadiusCm(Math.round(v))}
+        hint="The cylinder around the click that is read. Narrower in a dense stand, where a neighbour would raise the height." />
+      <Disclosure title="More options" open={more} setOpen={setMore} summary={moreSummary}>
+        <Slider label="Section spacing" value={sectionCm} min={10} max={100} step={5} unit="cm" disabled={busy}
+          onChange={(v) => setSectionCm(Math.round(v))} hint="The height between two fitted sections." />
+        <Slider label="Stump height" value={stumpCm} min={0} max={100} step={5} unit="cm" disabled={busy}
+          onChange={(v) => setStumpCm(Math.round(v))} hint="The lowest section above the ground, and where the bucking makes its first cut." />
+      </Disclosure>
+
+      <PickButton picking={picking} busy={busy} disabled={!canRun} onPick={armPicker} onCancel={cancelPick}
+        label="Pick a stem" pickingLabel="Click a point on the stem…" busyLabel="Measuring the stem…"
+        title="Then click a point on a stem in the view; a new stem replaces the one measured before" />
       {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
-      )}
-
-      <Section title="Section params" sub="search radius · spacing · stump">
-        <SliderRow label="Search radius"   unit="cm" value={cylinderRadiusCm} min={40}  max={500} step={10} setValue={setCylinderRadiusCm} disabled={busy} />
-        <SliderRow label="Section spacing" unit="cm" value={sectionCm}        min={10}  max={100} step={5}  setValue={setSectionCm}        disabled={busy} />
-        <SliderRow label="Stump height"    unit="cm" value={stumpCm}          min={0}   max={100} step={5}  setValue={setStumpCm}          disabled={busy} />
-      </Section>
-
-      <button
-        className="btn !h-8 mono text-[11.5px] justify-center"
-        disabled={!canRun || busy}
-        onClick={picking ? cancelPick : armPicker}
-        style={{
-          background: picking ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : undefined,
-          color: picking ? 'var(--accent)' : undefined,
-          borderColor: picking ? 'var(--accent)' : undefined,
-        }}
-      >
-        {busy ? 'Measuring…' : picking ? 'Click a stem · (click here to cancel)' : 'Pick a stem'}
-      </button>
-
-      {result && (
-        <div className="flex items-center gap-1.5">
-          <button className="btn !h-6 mono text-[10px] justify-center flex-1" onClick={hideOverlay} disabled={!taperLayer}
-            title={taperLayer?.visible ? 'Take the fitted profile off the viewport; the numbers stay' : 'Show the fitted profile again'}>
-            {taperLayer?.visible ? 'Hide overlay' : 'Show overlay'}</button>
-          <button className="btn !h-6 mono text-[10px] justify-center flex-1" onClick={clearAll} title="Drop the measurement, its overlay and its entry in the Report">Clear</button>
-          <button className="btn !h-6 !px-2 mono text-[10px]" onClick={exportCsv} disabled={result.sections.length === 0}>Export CSV</button>
-        </div>
+        <>
+          <Err>{error}</Err>
+          {/ground|dtm/i.test(error) && (
+            <Note>
+              Classify the ground first, in{' '}
+              <LinkBtn onClick={() => { if (!visiblePanels.has('ground')) togglePanel('ground'); }}>Terrain</LinkBtn>.
+            </Note>
+          )}
+        </>
       )}
 
       {result && !busy && (
-        <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
-            <span>DBH</span><span style={{ color: 'var(--accent)', textAlign: 'right' }}>{result.dbh > 0 ? `${(result.dbh * 100).toFixed(1)} cm` : '—'}</span>
-            <span>Height</span><span style={{ color: 'var(--text)', textAlign: 'right' }}>{result.height.toFixed(1)} m</span>
-            <span>Stem volume</span><span style={{ color: 'var(--text)', textAlign: 'right' }}>{result.stemVolume.toFixed(3)} m³ ({(result.stemVolume * 1000).toFixed(0)} L)</span>
-            <span>Sections</span><span style={{ color: 'var(--text)', textAlign: 'right' }}>{result.sections.length}</span>
-            <span>Points</span><span style={{ color: 'var(--text)', textAlign: 'right' }}>n = {result.pointCount.toLocaleString()}</span>
+        <>
+          <div className="rounded-md p-2.5 flex flex-col gap-2" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
+            <div className="flex gap-3 items-start">
+              <div className="flex-1 min-w-0 flex flex-col gap-0.5 text-[12px]">
+                <Figure label="DBH" value={result.dbh > 0 ? `${(result.dbh * 100).toFixed(1)} cm` : '—'} strong />
+                <Figure label="Height" value={`${result.height.toFixed(1)} m`} />
+                <Figure label="Stem volume" value={`${result.stemVolume.toFixed(3)} m³ (${(result.stemVolume * 1000).toFixed(0)} L)`} />
+                <Figure label="Sections" value={`${result.sections.length}`} />
+                <Figure label="Points" value={result.pointCount.toLocaleString()} />
+              </div>
+              <TaperChart sections={result.sections} height={result.height} />
+            </div>
+            <div className="flex gap-3 items-baseline flex-wrap">
+              {taperLayer && (
+                <LinkBtn onClick={hideOverlay}
+                  title={taperLayer.visible ? 'Take the fitted profile off the view; the numbers stay' : 'Show the fitted profile again'}>
+                  {taperLayer.visible ? 'Hide the profile in the view' : 'Show the profile in the view'}</LinkBtn>
+              )}
+              {result.sections.length > 0 && <LinkBtn onClick={exportCsv} title="stem-taper.csv, one row per section">Save as CSV</LinkBtn>}
+              <LinkBtn onClick={clearAll} title="Drop the measurement, its profile in the view and its entry in the Report">Clear</LinkBtn>
+            </div>
           </div>
 
-          <TaperChart sections={result.sections} height={result.height} />
-
-          <BuckingTable bucking={bucking} assortments={assortments} currency={getCurrency()} />
-        </div>
+          <BuckingTable bucking={bucking} assortments={assortments} currency={currency} />
+          <NextStep>
+            The stem is in the{' '}
+            <LinkBtn onClick={() => { if (!visiblePanels.has('report')) togglePanel('report'); }}>Report</LinkBtn>{' '}
+            too, with its volume per log class.
+          </NextStep>
+        </>
       )}
 
-      <details className="rounded-md" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <summary className="mono text-[11px] px-2 py-1.5 cursor-pointer" style={{ color: 'var(--text)' }}>
-          Assortments <span className="text-[9.5px]" style={{ color: 'var(--text-mute)' }}>lengths · top diameter · price</span>
-        </summary>
-        <div className="flex flex-col gap-1.5 px-2 pb-2">
+      <Disclosure title="Assortments" open={assortOpen} setOpen={setAssortOpen}
+        summary={assortments.length ? assortments.map(a => a.name).join(' · ') : 'none'}>
+        <div className="flex flex-col gap-1.5">
           <AssortmentEditor currency={getCurrency()} />
-          <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-            The same table as Stem bucking, saved for every project: a change here shows there, and the other way round. The first class that fits is cut at every height, longest length first. The bucking above follows at once, without measuring again.
-          </div>
         </div>
-      </details>
+        <Note>
+          The same table as Stem bucking, saved for every project: a change here shows there, and the other way round.
+          The first class that fits is cut at every height, longest length first. The bucking above follows at once,
+          without measuring again.
+        </Note>
+      </Disclosure>
 
-      {!result && !picking && (
-        <div className="mono text-[10.5px] px-1.5 py-2" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
-          Click "Pick a stem", then click a point on a rendered stem.
-          Reports the diameter profile, stem volume, and a log-bucking
-          table. Requires the Terrain panel to have been run first
-          (needs the DTM).
-        </div>
+      {!result && !picking && !busy && (
+        <Note>
+          The ground is found under the click, and a circle fitted to a thin slice every section spacing from the stump
+          up; the stem is followed as it leans. One stem at a time: the next replaces it.
+        </Note>
       )}
+    </div>
+  );
+}
+
+function Figure({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className="flex justify-between gap-2">
+      <span style={{ color: 'var(--text-dim)' }}>{label}</span>
+      <span className="mono" style={{ color: strong ? 'var(--accent)' : 'var(--text)', fontWeight: strong ? 600 : 400 }}>{value}</span>
     </div>
   );
 }
@@ -303,11 +329,11 @@ export default function StemTaperPanel() {
 function TaperChart({ sections, height }: { sections: TaperSection[]; height: number }) {
   if (sections.length < 2) {
     return (
-      <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>Not enough sections.</div>
+      <div className="text-[11px]" style={{ color: 'var(--text-mute)', width: 120 }}>Not enough sections to draw the stem.</div>
     );
   }
 
-  const W = 200, H = 220;
+  const W = 120, H = 170;
   const maxHag = Math.max(height, sections[sections.length - 1].hag, 0.01);
   const maxDia = Math.max(...sections.map(s => s.diameter), 0.001);
   const cx = W / 2;
@@ -323,13 +349,13 @@ function TaperChart({ sections, height }: { sections: TaperSection[]; height: nu
   const silhouette = `${leftPts.join(' ')} ${[...rightPts].reverse().join(' ')}`;
 
   return (
-    <svg width="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" style={{ display: 'block' }}>
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ display: 'block', flexShrink: 0 }} aria-label="the stem's outline from the profile">
       <polygon points={silhouette} fill="color-mix(in oklch, var(--accent) 16%, transparent)" stroke="none" />
       <polyline points={leftPts.join(' ')} fill="none" stroke="var(--accent)" strokeWidth={1} />
       <polyline points={rightPts.join(' ')} fill="none" stroke="var(--accent)" strokeWidth={1} />
       <line x1={cx} y1={0} x2={cx} y2={H} stroke="var(--line)" strokeWidth={0.6} strokeDasharray="2 2" />
-      <text x={3} y={10} fill="var(--text-mute)" fontSize={8} fontFamily="monospace">{maxHag.toFixed(1)} m</text>
-      <text x={3} y={H - 4} fill="var(--text-mute)" fontSize={8} fontFamily="monospace">Ø {(maxDia * 100).toFixed(0)} cm</text>
+      <text x={2} y={11} fill="var(--text-mute)" fontSize={10.5} fontFamily="monospace">{maxHag.toFixed(1)} m</text>
+      <text x={2} y={H - 4} fill="var(--text-mute)" fontSize={10.5} fontFamily="monospace">Ø {(maxDia * 100).toFixed(0)} cm</text>
     </svg>
   );
 }
@@ -345,75 +371,46 @@ function BuckingTable({ bucking, assortments, currency }: {
     volume: bucking.perClass[a.id] ?? 0,
     revenue: bucking.revenuePerClass[a.id] ?? 0,
   }));
+  const ROW = 'flex items-baseline justify-between gap-2 px-2.5 py-1 text-[11.5px]';
   return (
     <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-      <div className="px-2 py-1 mono text-[10px]" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
+      <div className="px-2.5 py-1.5 text-[12px] font-semibold" style={{ color: 'var(--text)', background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
         Bucking (apteeraus)
       </div>
       {rows.length === 0 && (
-        <div className="px-2 py-1 mono text-[10px]" style={{ borderBottom: '1px solid var(--line)', color: 'var(--text-mute)' }}>
+        <div className={ROW} style={{ borderBottom: '1px solid var(--line)', color: 'var(--text-mute)' }}>
           No assortments — add one under Assortments.
         </div>
       )}
       {rows.map(({ a, count, volume, revenue }) => (
-        <div key={a.id} className="flex items-center justify-between px-2 py-1 mono text-[10px]"
-          style={{ borderBottom: '1px solid var(--line)', color: 'var(--text)' }}>
+        <div key={a.id} className={ROW} style={{ borderBottom: '1px solid var(--line)', color: 'var(--text)' }}>
           <span style={{ color: a.colour }}>{a.name}</span>
-          <span style={{ color: 'var(--text-mute)' }}>
+          <span className="tabular-nums" style={{ color: 'var(--text-mute)' }}>
             {count} log{count === 1 ? '' : 's'}
             <span style={{ color: 'var(--text-dim)' }}> · </span>
-            <span style={{ color: 'var(--accent)' }}>{volume.toFixed(3)} m³</span>
+            <span className="mono" style={{ color: 'var(--accent)' }}>{volume.toFixed(3)} m³</span>
             <span style={{ color: 'var(--text-dim)' }}> · </span>
-            {revenue.toFixed(0)} {currency}
+            <span className="mono">{revenue.toFixed(0)}</span> {currency}
           </span>
         </div>
       ))}
-      <div className="flex items-center justify-between px-2 py-1 mono text-[10px]"
+      <div className={ROW}
         style={{ borderBottom: bucking.wasteVolume > 0 ? '1px solid var(--line)' : undefined, color: 'var(--text)' }}>
-        <span>Total merchantable</span>
+        <span className="font-semibold">Total merchantable</span>
         <span>
-          <span style={{ color: 'var(--accent)' }}>{bucking.loggedVolume.toFixed(3)} m³</span>
+          <span className="mono" style={{ color: 'var(--accent)' }}>{bucking.loggedVolume.toFixed(3)} m³</span>
           <span style={{ color: 'var(--text-dim)' }}> · </span>
-          {bucking.totalRevenue.toFixed(0)} {currency}
+          <span className="mono">{bucking.totalRevenue.toFixed(0)}</span> {currency}
         </span>
       </div>
       {bucking.wasteVolume > 0 && (
-        <div className="flex items-center justify-between px-2 py-1 mono text-[10px]" style={{ color: 'var(--text-mute)' }}
+        <div className={ROW} style={{ color: 'var(--text-mute)' }}
           title="The stump below the first cut and the measured stem above the last one">
           <span>Stump + top / waste</span>
-          <span>{bucking.wasteVolume.toFixed(3)} m³</span>
+          <span className="mono">{bucking.wasteVolume.toFixed(3)} m³</span>
         </div>
       )}
     </div>
   );
 }
 
-// ---------------- building blocks ----------------
-
-function Section({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-      <div className="flex items-baseline gap-2">
-        <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>{title}</span>
-        <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>{sub}</span>
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function SliderRow({
-  label, unit, value, min, max, step, setValue, disabled,
-}: {
-  label: string; unit: string; value: number; min: number; max: number; step: number;
-  setValue: (n: number) => void; disabled: boolean;
-}) {
-  return (
-    <div className="flex items-center gap-1.5">
-      <label className="mono text-[10px] w-[112px]" style={{ color: 'var(--text-dim)' }}>{label}</label>
-      <input type="range" min={min} max={max} step={step} value={value}
-        onChange={(e) => setValue(parseInt(e.target.value, 10))} className="flex-1" disabled={disabled} />
-      <span className="mono text-[10px] w-[52px] text-right" style={{ color: 'var(--text)' }}>{value} {unit}</span>
-    </div>
-  );
-}

@@ -10,7 +10,6 @@
 // Report panel through the shell (densityResult).
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { cancelStage, canCancel } from '../../ui/cancelStage';
 import { useOctreeShell } from './OctreeShellContext';
 import type { DensityMetricsResult, RasterLayer, RasterGrid, TreeMetric } from '../../persistence/octreeReader';
 import { parseAsciiGrid } from '../../io/asciiGrid';
@@ -19,8 +18,9 @@ import { loadTreeMetrics } from '../../metrics/loadMetrics';
 import { treeStats, estimatedPlotAreaHa, topHeightNote } from '../../metrics/plotStats';
 import { plotAreaHa } from '../../utils/plotBoundary';
 import type { PlotBoundary } from './OctreeShellContext';
-import { csvBlob } from '../../io/csv';
 import { saveCsvFile } from '../../io/saveDownload';
+import { Btn, Err, Lead, LinkBtn, NextStep, Note, Num, Ok, RunButton, Section, Warn } from './panelUi';
+import { Stat, useStageProgress } from './analyseParts';
 
 interface Desktop {
   octreeDensityMetrics?: (
@@ -76,7 +76,7 @@ function summarisePerTree(trees: TreeMetric[], boundary: PlotBoundary | null): P
 }
 
 export default function DensityMetricsPanel() {
-  const { octree, setRasterLayers, plotBoundary, densityResult, setDensityResult } = useOctreeShell();
+  const { octree, setRasterLayers, plotBoundary, densityResult, setDensityResult, visiblePanels, togglePanel } = useOctreeShell();
   const { project } = useProject();
   const desktop = (window as unknown as { desktop?: Desktop }).desktop;
 
@@ -91,7 +91,7 @@ export default function DensityMetricsPanel() {
   const result = densityResult;
   const setResult = setDensityResult;
   const [computing, setComputing] = useState(false);
-  const [pct, setPct] = useState(0);
+  const pct = useStageProgress(computing, 'density');
   const [error, setError] = useState<string | null>(null);
 
   // Per-tree metrics for Lorey + dominant height. Taken from the shared
@@ -130,14 +130,8 @@ export default function DensityMetricsPanel() {
 
   const run = useCallback(async () => {
     if (!desktop?.octreeDensityMetrics || !octree?.dir) return;
-    setComputing(true); setError(null); setPct(0);
-    let unlisten: (() => void) | undefined;
+    setComputing(true); setError(null);
     try {
-      if (desktop.onOctreeProgress) {
-        unlisten = await Promise.resolve(desktop.onOctreeProgress((e) => {
-          if (e.stage === 'density') setPct(e.pct);
-        })) as (() => void);
-      }
       const res = await desktop.octreeDensityMetrics(octree.dir, cellSize, {
         minHeight, canopyThreshold,
       });
@@ -177,7 +171,6 @@ export default function DensityMetricsPanel() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      unlisten?.();
       setComputing(false);
     }
   }, [desktop, octree?.dir, cellSize, minHeight, canopyThreshold, setRasterLayers]);
@@ -225,112 +218,64 @@ export default function DensityMetricsPanel() {
       { label: 'Median (P50)', value: `${result.plotP50.toFixed(2)} m`, hint: '' },
       { label: 'P25 → P95', value: `${result.plotP25.toFixed(2)} → ${result.plotP95.toFixed(2)} m`, hint: '' },
       { label: 'P75 / P90', value: `${result.plotP75.toFixed(2)} / ${result.plotP90.toFixed(2)} m`, hint: '' },
-      { label: 'Skew · Kurt', value: `${result.plotSkew.toFixed(2)} · ${result.plotKurt.toFixed(2)}`, hint: 'distribution shape' },
+      { label: 'Skew · kurtosis', value: `${result.plotSkew.toFixed(2)} · ${result.plotKurt.toFixed(2)}`, hint: 'distribution shape' },
       { label: 'Canopy cover', value: `${(result.plotCanopyCover * 100).toFixed(1)} %`, hint: `≥ ${result.canopyThreshold} m above ground · ${result.canopyCoverBasis}` },
     ];
   }, [result]);
 
+  const layersOpen = visiblePanels.has('layers');
   return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 440 }}>
-      {/* Parameters */}
-      <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}>Cell size (m)</label>
-          <input type="range" min={0.5} max={10} step={0.25}
-            value={cellSize} onChange={(e) => setCellSize(parseFloat(e.target.value))}
-            disabled={computing} className="flex-1" />
-          <span className="mono text-[10px] w-[48px] text-right" style={{ color: 'var(--text)' }}>{cellSize.toFixed(2)}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}>Min height (m)</label>
-          <input type="range" min={0} max={3} step={0.05}
-            value={minHeight} onChange={(e) => setMinHeight(parseFloat(e.target.value))}
-            disabled={computing} className="flex-1" />
-          <span className="mono text-[10px] w-[48px] text-right" style={{ color: 'var(--text)' }}>{minHeight.toFixed(2)}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}>Canopy threshold (m)</label>
-          <input type="range" min={0.5} max={10} step={0.25}
-            value={canopyThreshold} onChange={(e) => setCanopyThreshold(parseFloat(e.target.value))}
-            disabled={computing} className="flex-1" />
-          <span className="mono text-[10px] w-[48px] text-right" style={{ color: 'var(--text)' }}>{canopyThreshold.toFixed(2)}</span>
-        </div>
-      </div>
+    <div className="flex flex-col gap-3">
+      <Lead>
+        How the heights of the returns above the ground are spread — mean, percentiles, canopy cover, return
+        density — for the whole plot and as twelve maps. Needs the ground classified (Terrain).
+      </Lead>
 
-      <div className="flex gap-1.5">
-        <button
-          className="btn !h-7 mono text-[11px] justify-center flex-1"
-          onClick={() => void run()}
-          disabled={!desktop?.octreeDensityMetrics || !octree?.dir || computing}
-          title="Compute height-above-ground statistics over the whole cloud. Requires DTM (run Terrain first)."
-        >
-          {computing
-            ? `Computing… ${(pct * 100).toFixed(0)} %`
-            : (result ? 'Re-compute' : 'Compute density metrics')}
-        </button>
-        {computing && (
-          <button className="btn !h-7 mono text-[11px] !px-3" onClick={() => cancelStage('density')} disabled={!canCancel()}
-            title="Stop the run — the rasters are written only at the end">Cancel</button>
-        )}
-      </div>
+      <Num label="Cell size" unit="m" value={cellSize} min={0.5} max={10} step={0.25} onChange={setCellSize} disabled={computing}
+        hint="The maps' resolution. Small cells hold few returns, which makes the top percentiles and the shape figures noisy." />
+      <Num label="Lowest return" unit="m" value={minHeight} min={0} max={3} step={0.05} onChange={setMinHeight} disabled={computing}
+        hint="Returns lower than this above the ground are left out; ground points always are." />
+      <Num label="Canopy from" unit="m" value={canopyThreshold} min={0.5} max={10} step={0.25} onChange={setCanopyThreshold} disabled={computing}
+        hint="The height above the ground that counts as canopy, for canopy cover." />
 
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
-      )}
+      <Warn>Writes the twelve maps to the dataset's density folder, replacing those of the last run.</Warn>
+      <RunButton busy={computing} disabled={!desktop?.octreeDensityMetrics || !octree?.dir} onClick={() => void run()}
+        label={result ? 'Compute again' : 'Compute the metrics'} busyLabel="Computing…" pct={pct} cancelStages={['density']}
+        title="Height-above-ground statistics over the whole cloud. Needs the terrain model (Terrain first)." />
+      {error && <Err>{error}</Err>}
 
-      {!result && !computing && (
-        <div className="mono text-[10.5px] px-1.5 py-2" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
-          Streams the cloud, samples the cached DTM bilinearly to get height-above-ground per point, and produces twelve gridded rasters (mean / SD / CV / skew / kurt / P25 / P50 / P75 / P90 / P95 / return density / canopy cover) plus a plot-wide summary — the classical lidR / FORTLS inventory dashboard. Run the Terrain panel first so the DTM is in place.
-        </div>
+      {result && !computing && (
+        <NextStep>
+          <Ok>
+            Twelve maps in Layers, hidden — {result.cols} × {result.rows} cells of {result.cellSize.toFixed(2)} m.
+          </Ok>
+          {!layersOpen && <>Switch one on to colour the ground by it in{' '}
+            <LinkBtn onClick={() => togglePanel('layers')}>Layers</LinkBtn>.</>}
+        </NextStep>
       )}
 
       {/* Plot summary */}
       {summary && result && (
-        <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="flex items-center justify-between">
-            <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Plot summary</span>
-            <button className="btn !h-6 !px-2 mono text-[10px]" onClick={exportCsv}>Export CSV</button>
+        <Section title="Plot summary" sub={`returns ≥ ${result.minHeight} m above the ground`}>
+          <div className="flex flex-col">
+            {summary.map((s) => <Stat key={s.label} label={s.label} value={s.value} hint={s.hint || undefined} width={112} />)}
           </div>
-          {summary.map((s) => (
-            <div key={s.label} className="flex items-baseline gap-2 mono text-[10.5px]">
-              <span style={{ color: 'var(--text-dim)', width: 130 }}>{s.label}</span>
-              <span style={{ color: 'var(--text)' }}>{s.value}</span>
-              {s.hint && <span style={{ color: 'var(--text-mute)', fontSize: 9.5 }}>{s.hint}</span>}
-            </div>
-          ))}
           {perTreeLoading && (
-            <div className="pt-1.5 mt-0.5 mono text-[10px]" style={{ borderTop: '1px solid var(--line)', color: 'var(--text-dim)' }}>
-              Computing per-tree metrics — streaming the cloud…
-            </div>
+            <Note>Measuring the trees for the per-tree figures…</Note>
           )}
           {perTree && (
-            <div className="pt-1.5 mt-0.5 flex flex-col gap-1" style={{ borderTop: '1px solid var(--line)' }}>
-              <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>From per-tree metrics ({perTree.treeCount} trees)</span>
-              <Row label="Lorey's mean height"   value={`${perTree.loreyMeanHeight.toFixed(2)} m`}  hint="basal-area weighted" />
-              <Row label="Dominant height"       value={Number.isFinite(perTree.dominantHeight) ? `${perTree.dominantHeight.toFixed(2)} m` : '—'}
-                hint={`${topHeightNote({ value: perTree.dominantHeight, count: perTree.topNCount, target: perTree.topNTarget })} · ${perTree.areaBasis === 'boundary' ? 'plot boundary area' : 'tree-bbox area (no boundary)'}`} />
-              <Row label="Plot basal area"        value={`${perTree.basalArea.toFixed(2)} m²`}      hint="Σ from DBH" />
+            <div className="flex flex-col pt-2" style={{ borderTop: '1px solid var(--line)' }}>
+              <span className="text-[11.5px] mb-1" style={{ color: 'var(--text-dim)' }}>From the {perTree.treeCount} measured trees</span>
+              <Stat label="Lorey's height" value={`${perTree.loreyMeanHeight.toFixed(2)} m`} hint="mean height weighted by basal area" width={112} />
+              <Stat label="Dominant height" width={112}
+                value={Number.isFinite(perTree.dominantHeight) ? `${perTree.dominantHeight.toFixed(2)} m` : '—'}
+                hint={`${topHeightNote({ value: perTree.dominantHeight, count: perTree.topNCount, target: perTree.topNTarget })} · ${perTree.areaBasis === 'boundary' ? 'plot boundary area' : 'area around the trees (no boundary)'}`} />
+              <Stat label="Basal area" value={`${perTree.basalArea.toFixed(2)} m²`} hint="the whole plot, from DBH" width={112} />
             </div>
           )}
-        </div>
+          <Btn onClick={exportCsv} title="The settings, every plot figure and the per-tree figures, as metric, value, unit">Export CSV</Btn>
+        </Section>
       )}
-
-      {/* Raster layer hint */}
-      {result && (
-        <div className="mono text-[9.5px] px-1.5 py-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          12 rasters added to the Layers panel ({result.cols}×{result.rows} @ {result.cellSize.toFixed(2)} m). Toggle one on to colour the ground by it.
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Row({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="flex items-baseline gap-2 mono text-[10.5px]">
-      <span style={{ color: 'var(--text-dim)', width: 130 }}>{label}</span>
-      <span style={{ color: 'var(--text)' }}>{value}</span>
-      {hint && <span style={{ color: 'var(--text-mute)', fontSize: 9.5 }}>{hint}</span>}
     </div>
   );
 }

@@ -28,6 +28,7 @@ function sharedNote(ids: KeyActionId[]): string {
   return ids.map((id) => { const o = keyAction(id); return `${o.context ? 'in ' : ''}${placeLabel(o)}: ${o.label}`; }).join(' · ');
 }
 import { confirmDialog } from '../../ui/dialogs';
+import { Lead } from './panelUi';
 
 export default function KeybindingsPanel() {
   const bindings = useKeybindings();
@@ -66,17 +67,18 @@ export default function KeybindingsPanel() {
   }, [recordingId]);
 
   return (
-    <div className="flex flex-col gap-2.5" style={{ width: 290 }}>
-      <div className="mono text-[10px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-        Click a shortcut to rebind it, then press the keys. <span style={{ color: 'var(--text-dim)' }}>Esc</span> cancels recording. Shortcuts are ignored while typing in a field. A panel&rsquo;s keys work while it is open, and there instead of the editor&rsquo;s.
-      </div>
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Click a key to change it, then press the new keys; <b>Esc</b> cancels. Keys do nothing while you type in a field.
+        A panel&rsquo;s own keys work while it is open, and there they come before the editor&rsquo;s.
+      </Lead>
 
-      <div className="flex flex-col gap-2.5 max-h-[460px] overflow-y-auto scroll-thin pr-0.5">
+      <div className="flex flex-col gap-3 max-h-[460px] overflow-y-auto scroll-thin pr-0.5">
         {groups.map(g => (
           <div key={g.name}>
-            <div className="chip mb-1">{g.name}</div>
+            <div className="text-[12.5px] font-semibold mb-1" style={{ color: 'var(--text)' }}>{g.name}</div>
             {g.items[0]?.context && (
-              <div className="mono text-[8.5px] mb-1 px-0.5" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
+              <div className="text-[11px] mb-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
                 {g.items[0].context.map((c) => KEY_CONTEXTS[c].when).join(' or ')}, before the editor&rsquo;s keys
               </div>
             )}
@@ -91,19 +93,19 @@ export default function KeybindingsPanel() {
                 const shared = bindingOverlaps(a.id, bindings);
                 const isRec = recordingId === a.id;
                 return (
-                  <div key={a.id} className="flex items-center gap-2 px-1.5 py-1 rounded-md" style={{ background: 'rgba(0,0,0,0.16)' }}>
+                  <div key={a.id} className="flex items-center gap-2 px-2 py-1.5 rounded-md" style={{ background: 'rgba(0,0,0,0.16)' }}>
                     <div className="min-w-0 flex-1">
-                      <div className="mono text-[11px] truncate" style={{ color: 'var(--text)' }}>{a.label}</div>
-                      {a.hint && <div className="mono text-[8.5px] truncate" style={{ color: 'var(--text-mute)' }}>{a.hint}</div>}
+                      <div className="text-[12px]" style={{ color: 'var(--text)', lineHeight: 1.35 }}>{a.label}</div>
+                      {a.hint && <div className="text-[11px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>{a.hint}</div>}
                       {shared.length > 0 && (
-                        <div className="mono text-[8.5px] truncate" style={{ color: 'var(--text-dim)' }} title={`${formatChord(chord)} also: ${sharedNote(shared)}`}>
+                        <div className="text-[11px]" style={{ color: 'var(--text-dim)', lineHeight: 1.4 }} title={`${formatChord(chord)} also: ${sharedNote(shared)}`}>
                           also {sharedNote(shared)}
                         </div>
                       )}
                     </div>
                     <button
                       onClick={() => setRecordingId(isRec ? null : a.id)}
-                      className="mono text-[10.5px] px-2 py-1 rounded-md shrink-0 transition-all"
+                      className="mono text-[11.5px] px-2 py-1 rounded-md shrink-0 transition-all"
                       style={{
                         minWidth: 56, textAlign: 'center',
                         background: isRec ? 'color-mix(in oklch, var(--accent) 20%, transparent)' : 'var(--wash-2)',
@@ -112,21 +114,21 @@ export default function KeybindingsPanel() {
                       }}
                       title={isRec ? 'Press the new shortcut (Esc to cancel)'
                         : conflict ? `Conflicts with ${conflicts.map((id) => keyAction(id).label).join(', ')}: give one of them another key`
-                        : 'Click to rebind'}
+                        : 'Click, then press the new key'}
                     >
                       {isRec ? 'press…' : formatChord(chord)}
                     </button>
                     <button
                       onClick={() => setBinding(a.id, '')}
                       disabled={!chord}
-                      className="mono text-[11px] shrink-0"
-                      style={{ width: 16, color: chord ? 'var(--text-mute)' : 'transparent' }}
-                      title="Clear (unbind)"
+                      className="text-[12px] shrink-0"
+                      style={{ width: 18, color: chord ? 'var(--text-mute)' : 'transparent' }}
+                      title="Clear: no key for this action"
                     >✕</button>
                     <button
                       onClick={() => resetBinding(a.id)}
-                      className="mono text-[12px] shrink-0"
-                      style={{ width: 16, color: chord === a.defaultChord ? 'var(--text-mute)' : 'var(--accent)' }}
+                      className="text-[13px] shrink-0"
+                      style={{ width: 18, color: chord === a.defaultChord ? 'var(--text-mute)' : 'var(--accent)' }}
                       title={`Restore default (${formatChord(a.defaultChord)})`}
                     >↺</button>
                   </div>
@@ -138,7 +140,7 @@ export default function KeybindingsPanel() {
       </div>
 
       <button
-        className="btn !h-7 w-full justify-center mono text-[11px]"
+        className="btn !h-8 w-full justify-center text-[12px]"
         onClick={async () => { if (await confirmDialog('Restore every shortcut to its default?')) resetAllBindings(); }}
       >
         Reset all to defaults

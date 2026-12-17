@@ -10,6 +10,8 @@ import { useMemo, useState } from 'react';
 import { niceTicks, formatTick } from './chart/ticks';
 import { wktToPolygon, type PlotRow } from '../persistence/plotsStore';
 import { SPECIES_DENSITIES } from '../metrics/biomass';
+import { useContainerWidth } from './chart/useContainerWidth';
+import { Segmented } from './shell/panelUi';
 
 export interface TreeMapEntry {
   treeId: number;
@@ -95,8 +97,10 @@ export default function TreeMap({
   colorBy = 'dbh',
   onColorByChange,
 }: Props) {
-  const PAD = { l: 48, r: 16, t: 36, b: 36 };
-  const W = Math.max(180, width);
+  const PAD = { l: 64, r: 16, t: 36, b: 36 }; // l: room for a 7-digit northing at 10.5 px
+  // Drawn at the width the layout gives it; `width` is the first guess.
+  const [box, measured] = useContainerWidth<HTMLDivElement>(width, 180);
+  const W = Math.max(180, measured);
   const H = Math.max(180, height);
   const innerW = W - PAD.l - PAD.r;
   const innerH = H - PAD.t - PAD.b;
@@ -166,10 +170,20 @@ export default function TreeMap({
 
   const [hover, setHover] = useState<Hover | null>(null);
 
+  // Species swatches present in the data for the legend in species mode.
+  // Above the early return below: a hook after a conditional return
+  // changes the hook count when the map gains its first tree.
+  const speciesPresent = useMemo(() => {
+    if (colorBy !== 'species') return [];
+    const seen = new Set<string>();
+    for (const t of positioned) seen.add(t.species ?? '');
+    return Array.from(seen);
+  }, [positioned, colorBy]);
+
   if (!map || !bbox) {
     return (
-      <div className="text-[11.5px] py-6 text-center" style={{ color: 'var(--text-mute)' }}>
-        No tree positions yet. Run DBH, basal area, or Tree height → Save to project.
+      <div ref={box} className="text-[11.5px] py-6 text-center" style={{ color: 'var(--text-mute)' }}>
+        No tree has a stem position to map.
       </div>
     );
   }
@@ -192,31 +206,21 @@ export default function TreeMap({
     return dbhColor(t.dbh, dbhRange.lo, dbhRange.hi);
   };
 
-  // Species swatches present in the data for the legend in species mode.
-  const speciesPresent = useMemo(() => {
-    if (colorBy !== 'species') return [];
-    const seen = new Set<string>();
-    for (const t of positioned) seen.add(t.species ?? '');
-    return Array.from(seen);
-  }, [positioned, colorBy]);
-
   return (
-    <div className="flex flex-col">
-      <div className="flex items-center justify-between mb-1">
-        <div className="mono text-[11px]" style={{ color: 'var(--text-mute)' }}>{title}</div>
-        <div className="flex items-center gap-2">
-          <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>color</span>
-          <select
-            value={colorBy}
-            onChange={(e) => onColorByChange?.(e.target.value as 'dbh' | 'species')}
-            className="bg-transparent rounded-sm px-1.5 py-0.5 mono text-[10.5px]"
-            style={{ border: '1px solid var(--line)', color: 'var(--text)' }}
-            disabled={!onColorByChange}
-          >
-            <option value="dbh">DBH</option>
-            <option value="species">species</option>
-          </select>
-        </div>
+    <div ref={box} className="flex flex-col">
+      <div className="flex items-center justify-between gap-3 mb-1 flex-wrap">
+        <div className="text-[12.5px] font-semibold" style={{ color: 'var(--text)' }}>{title}</div>
+        {onColorByChange && (
+          <div className="flex items-center gap-2">
+            <span className="text-[11.5px]" style={{ color: 'var(--text-mute)' }}>Colour by</span>
+            <div style={{ width: 160 }}>
+              <Segmented value={colorBy} onChange={onColorByChange} label="Colour by" options={[
+                { v: 'dbh', label: 'DBH', title: 'From thin (dark green) to thick (yellow)' },
+                { v: 'species', label: 'Species', title: 'The species set in Tree review; grey for none' },
+              ]} />
+            </div>
+          </div>
+        )}
       </div>
       <svg width={W} height={H} style={{ display: 'block', background: 'transparent' }}>
         {/* Gridlines */}
@@ -240,7 +244,7 @@ export default function TreeMap({
             x={map.px(t)} y={H - PAD.b + 14}
             textAnchor="middle"
             className="mono"
-            style={{ fontSize: 10, fill: 'var(--text-mute)' }}
+            style={{ fontSize: 10.5, fill: 'var(--text-mute)' }}
           >{formatTick(t)}</text>
         ))}
         {yTicks.map((t, i) => (
@@ -248,15 +252,15 @@ export default function TreeMap({
             x={PAD.l - 6} y={map.py(t) + 3}
             textAnchor="end"
             className="mono"
-            style={{ fontSize: 10, fill: 'var(--text-mute)' }}
+            style={{ fontSize: 10.5, fill: 'var(--text-mute)' }}
           >{formatTick(t)}</text>
         ))}
         <text x={W - PAD.r} y={H - PAD.b + 26} textAnchor="end" className="mono"
-          style={{ fontSize: 9.5, fill: 'var(--text-mute)' }}>
+          style={{ fontSize: 10.5, fill: 'var(--text-mute)' }}>
           X (m, source)
         </text>
         <text x={PAD.l} y={PAD.t - 12} textAnchor="start" className="mono"
-          style={{ fontSize: 9.5, fill: 'var(--text-mute)' }}>
+          style={{ fontSize: 10.5, fill: 'var(--text-mute)' }}>
           Y (m, source) — north up
         </text>
         {/* Plot polygons (in front of grid, behind trees so a tree dot
@@ -304,7 +308,7 @@ export default function TreeMap({
               t.height != null ? `h ${t.height.toFixed(1)} m` : 'h —',
               t.species ? `sp ${speciesLegendLabel(t.species)}` : 'sp —',
             ];
-            const tipW = 130;
+            const tipW = 140;
             const tipH = 14 * lines.length + 8;
             // Keep tooltip on screen.
             let tx = hover.cx + 10;
@@ -314,12 +318,12 @@ export default function TreeMap({
             return (
               <g pointerEvents="none">
                 <rect x={tx} y={ty} width={tipW} height={tipH}
-                  fill="rgba(11,13,16,0.92)" stroke="var(--line)" strokeWidth={0.5} rx={4} />
+                  fill="var(--bg)" fillOpacity={0.95} stroke="var(--line)" strokeWidth={0.5} rx={4} />
                 {lines.map((l, j) => (
                   <text key={j}
                     x={tx + 6} y={ty + 14 + 14 * j}
                     className="mono"
-                    style={{ fontSize: 10.5, fill: 'var(--text)' }}
+                    style={{ fontSize: 11, fill: 'var(--text)' }}
                   >{l}</text>
                 ))}
               </g>
@@ -336,7 +340,7 @@ export default function TreeMap({
               width: 110, height: 8, borderRadius: 2,
               background: 'linear-gradient(90deg, rgb(46,106,85), rgb(126,224,168), rgb(255,209,102))',
             }} />
-            <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
+            <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>
               {dbhRange.lo.toFixed(0)} – {dbhRange.hi.toFixed(0)} cm DBH
             </span>
           </div>
@@ -347,13 +351,13 @@ export default function TreeMap({
               display: 'inline-block', width: 10, height: 10, borderRadius: 5,
               background: speciesColor(s || null),
             }} />
-            <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
+            <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>
               {speciesLegendLabel(s)}
             </span>
           </div>
         ))}
-        <span className="ml-auto mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
-          {positioned.length} positioned · dot size ~ √DBH
+        <span className="ml-auto text-[11px]" style={{ color: 'var(--text-mute)' }}>
+          {positioned.length} trees mapped · dot size ~ √DBH
         </span>
       </div>
     </div>

@@ -35,42 +35,26 @@ export default function TopBar({ projectName, onCloseOctree, busy }: Props) {
         zIndex: 30,
       }}
     >
-      {/* Wordmark */}
-      <div className="flex items-center gap-2 select-none">
-        <div
-          className="rounded-sm"
-          style={{ width: 14, height: 14, background: 'var(--accent)', boxShadow: '0 0 12px var(--accent-dim)' }}
-        />
-        <div className="text-[13px] font-semibold tracking-wide" style={{ color: 'var(--text)' }}>
-          PointCloudLabeler
-        </div>
-      </div>
-
-      <div className="mx-1 w-px h-4" style={{ background: 'var(--line)' }} />
-
-      {/* Project + dataset breadcrumb */}
-      <div className="flex items-center gap-2 mono text-[11.5px] flex-1 min-w-0">
-        {projectName && (
-          <span style={{ color: 'var(--text-dim)' }} className="truncate">
-            {projectName}
-          </span>
-        )}
-        {dsName && projectName && (
-          <span style={{ color: 'var(--text-mute)' }}>·</span>
-        )}
-        {dsName && (
-          <span style={{ color: 'var(--text)' }} className="truncate">
-            {dsName}
-            {dirty && <span style={{ color: 'var(--warn)', marginLeft: 4 }}>•</span>}
-          </span>
-        )}
-        {pts != null && (
-          <span style={{ color: 'var(--text-mute)' }} className="ml-1">
-            ({pts.toLocaleString()} pts)
-          </span>
+      {/* The open dataset. The product and the project are named in the
+          module bar above; saying them again here was noise. */}
+      <div className="flex items-baseline gap-2 flex-1 min-w-0">
+        {dsName ? (
+          <>
+            <span className="text-[13px] font-semibold truncate" style={{ color: 'var(--text)' }} title={projectName ? `${dsName} in ${projectName}` : dsName}>
+              {dsName}
+            </span>
+            {dirty && <span className="text-[11.5px]" style={{ color: 'var(--warn)' }} title="Edits not saved yet">● unsaved</span>}
+            {pts != null && (
+              <span className="mono text-[11.5px]" style={{ color: 'var(--text-mute)' }}>
+                {pts.toLocaleString()} points
+              </span>
+            )}
+          </>
+        ) : (
+          <span className="text-[12px]" style={{ color: 'var(--text-mute)' }}>No dataset open</span>
         )}
         {busy && (
-          <span className="blink" style={{ color: 'var(--accent)', marginLeft: 6 }}>working…</span>
+          <span className="blink text-[11.5px]" style={{ color: 'var(--accent)', marginLeft: 6 }}>working…</span>
         )}
       </div>
 
@@ -78,14 +62,12 @@ export default function TopBar({ projectName, onCloseOctree, busy }: Props) {
       {octree && (
         <button
           onClick={() => setEditMode(!editMode)}
-          className="flex items-center gap-1.5 rounded-md px-2 py-0.5 mono text-[10.5px]"
-          title={`${editMode ? 'Edit' : 'Camera'} mode${keySuffix(keys['mode.toggle'])}`}
+          className="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px]"
+          title={`${editMode ? 'Edit mode: a drag selects points' : 'Camera mode: a drag turns the view'}. Click or press the key to switch${keySuffix(keys['mode.toggle'])}`}
           style={{
             border: '1px solid color-mix(in oklch, var(--accent) 45%, transparent)',
             background: editMode ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : 'var(--wash-1)',
             color: editMode ? 'var(--accent)' : 'var(--text-dim)',
-            letterSpacing: '0.06em',
-            textTransform: 'uppercase',
           }}
         >
           <span style={{ width: 6, height: 6, borderRadius: 3, background: editMode ? 'var(--accent)' : 'var(--text-mute)' }} />
@@ -98,7 +80,7 @@ export default function TopBar({ projectName, onCloseOctree, busy }: Props) {
       <button
         onClick={() => setPaletteOpen(true)}
         data-tour="palette"
-        className="flex items-center gap-2 rounded-md px-2.5 py-1 hover:bg-white/5 transition-colors mono text-[11px]"
+        className="flex items-center gap-2 rounded-md px-2.5 py-1 hover:bg-white/5 transition-colors text-[12px]"
         style={{ border: '1px solid var(--line-strong)', color: 'var(--text-dim)' }}
         title={`Command palette${keySuffix(keys['view.palette'])}`}
       >
@@ -111,7 +93,7 @@ export default function TopBar({ projectName, onCloseOctree, busy }: Props) {
       <button
         onClick={() => openHelp()}
         data-tour="help"
-        className="flex items-center gap-1.5 rounded-md px-2.5 py-1 hover:bg-white/5 transition-colors mono text-[11px]"
+        className="flex items-center gap-1.5 rounded-md px-2.5 py-1 hover:bg-white/5 transition-colors text-[12px]"
         style={{ border: '1px solid var(--line-strong)', color: 'var(--text-dim)' }}
         title={`User guide${keySuffix(keys['help.open'])}`}
       >
@@ -122,7 +104,7 @@ export default function TopBar({ projectName, onCloseOctree, busy }: Props) {
       {onCloseOctree && octree && (
         <button
           onClick={onCloseOctree}
-          className="btn btn-ghost !h-6 !px-2 mono text-[11px]"
+          className="btn btn-ghost !h-7 !px-2.5 text-[12px]"
           title="Close this dataset and return to the start view"
         >
           ✕ Close

@@ -12,11 +12,15 @@ import { useMemo, useState } from 'react';
 import { useProject } from '../../context/ProjectContext';
 import type { XyzMapping, XyzProjectSummary } from './XyzProjectPanel';
 import { confirmDialog } from '../../ui/dialogs';
+import { Disclosure, Note, NextStep, RunButton, Section } from '../shell/panelUi';
+import { CropFields, EMPTY_CROP, FileHeader, StatusLine, cropSummary, type CropText, type Status } from './dataParts';
 
 interface Props {
   project: XyzProjectSummary;
   onChange: () => void | Promise<void>;
-  onStatus: (s: { kind: 'ok' | 'err' | 'info'; msg: string } | null) => void;
+  onStatus: (s: Status) => void;
+  /** What the last action on this card came to, shown under the button. */
+  status: Status;
 }
 
 type OptionRole = 'intensity' | 'r' | 'g' | 'b' | 'classification' | 'gpsTime';
@@ -29,15 +33,15 @@ const OPTION_LABELS: Record<OptionRole, string> = {
   gpsTime: 'Time (GPS time)',
 };
 
-export default function XyzColumnMapping({ project, onChange, onStatus }: Props) {
+export default function XyzColumnMapping({ project, onChange, onStatus, status }: Props) {
   const { project: pointcloudlabeler } = useProject();
   const [mapping, setMapping] = useState<XyzMapping>(project.mapping);
   const [savingMap, setSavingMap] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportPct, setExportPct] = useState(0);
-  const [bbox, setBbox] = useState({
-    xMin: '', xMax: '', yMin: '', yMax: '', zMin: '', zMax: '',
-  });
+  const [bbox, setBbox] = useState<CropText>(EMPTY_CROP);
+  const [cropOpen, setCropOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(true);
 
   const cols = useMemo(() => Array.from({ length: project.columnCount }, (_, i) => i), [project.columnCount]);
 
@@ -107,7 +111,7 @@ export default function XyzColumnMapping({ project, onChange, onStatus }: Props)
     if (!out) return;
     setExportBusy(true); setExportPct(0);
     const unsubscribe = subscribeProgress();
-    onStatus({ kind: 'info', msg: 'Converting ASCII to LAS / LAZ…' });
+    onStatus(null);
     try {
       const parseN = (s: string): number | null => {
         const v = parseFloat(s);
@@ -123,7 +127,7 @@ export default function XyzColumnMapping({ project, onChange, onStatus }: Props)
         },
         outPath: out,
       });
-      onStatus({ kind: 'ok', msg: `Exported ${res.pointCount.toLocaleString()} points → ${res.outPath}. Open it in the Editor with Open data… (the Layers panel's button, or File → Open Data…).` });
+      onStatus({ kind: 'ok', msg: `Wrote ${res.pointCount.toLocaleString()} points to ${res.outPath}.` });
     } catch (e) {
       onStatus({ kind: 'err', msg: `XYZ export failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
@@ -152,26 +156,15 @@ export default function XyzColumnMapping({ project, onChange, onStatus }: Props)
   };
 
   return (
-    <div className="flex flex-col">
-      <div className="px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
-        <div className="flex items-start gap-3">
-          <div className="flex-1 min-w-0">
-            <div className="text-[13px]" style={{ color: 'var(--text)' }}>{project.name}</div>
-            <div className="mono text-[10px] truncate" title={project.sourcePath} style={{ color: 'var(--text-mute)' }}>{project.sourcePath}</div>
-            <div className="mono text-[10px] mt-1" style={{ color: 'var(--text-mute)' }}>
-              {project.columnCount} column{project.columnCount === 1 ? '' : 's'} · {project.delimiter} delimiter · {project.hasHeader ? 'header on line 1' : 'no header'} · ~{(project.approxPointCount / 1e6).toFixed(1)}M points
-            </div>
-          </div>
-          <button className="btn !h-7 !px-2 mono text-[10.5px]" onClick={remove} title="Forget this file (leaves the original alone)">Remove</button>
-        </div>
-      </div>
+    <div className="flex flex-col gap-3 p-4">
+      <FileHeader name={project.name} path={project.sourcePath} onRemove={() => void remove()} removeTitle="Forget this file (leaves the original alone)">
+        <Note>
+          {project.columnCount} column{project.columnCount === 1 ? '' : 's'}, {project.delimiter}-separated · {project.hasHeader ? 'a header on line 1' : 'no header'} · ~{(project.approxPointCount / 1e6).toFixed(1)}M points
+        </Note>
+      </FileHeader>
 
-      <div className="px-4 py-3">
-        <div className="flex items-center gap-2 mb-1.5">
-          <span className="chip" style={{ margin: 0 }}>Column mapping</span>
-          {savingMap && <span className="mono text-[9px]" style={{ color: 'var(--text-mute)' }}>saving…</span>}
-        </div>
-        <div className="grid gap-1.5" style={{ gridTemplateColumns: '90px 1fr' }}>
+      <Section title="1 · Which column is which" sub={savingMap ? 'saving…' : 'kept as you change it'}>
+        <div className="grid gap-x-3 gap-y-1.5 items-center" style={{ gridTemplateColumns: 'minmax(90px, auto) minmax(0, 1fr)' }}>
           <RequiredRow label="X" col={mapping.x} cols={cols} colLabel={colLabel} onSet={(c) => setRequired('x', c)} />
           <RequiredRow label="Y" col={mapping.y} cols={cols} colLabel={colLabel} onSet={(c) => setRequired('y', c)} />
           <RequiredRow label="Z" col={mapping.z} cols={cols} colLabel={colLabel} onSet={(c) => setRequired('z', c)} />
@@ -186,79 +179,46 @@ export default function XyzColumnMapping({ project, onChange, onStatus }: Props)
             />
           ))}
         </div>
-        <div className="mono text-[9.5px] mt-1.5" style={{ color: 'var(--text-mute)' }}>
-          Intensity auto-detects three conventions ([-1,1] / [0,1] / 0..2047). Colour expects 0..255 per channel (or 0..1 floats).
-        </div>
-      </div>
-
-      <div className="px-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
-        <span className="chip mb-1.5">Preview <span className="mono text-[9px]" style={{ color: 'var(--text-mute)', marginLeft: 4 }}>first {project.preview.length} lines</span></span>
-        <div className="rounded-md overflow-auto scroll-thin mono text-[10.5px]" style={{ border: '1px solid var(--line)', maxHeight: 220, background: 'rgba(0,0,0,0.25)' }}>
-          <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%' }}>
-            <thead style={{ background: 'var(--wash-1)', position: 'sticky', top: 0 }}>
-              <tr>
-                {cols.map(i => (
-                  <th key={i} className="px-2 py-1 text-left" style={{ color: 'var(--text-mute)', borderBottom: '1px solid var(--line)' }}>
-                    {colLabel(i)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {project.preview.map((row, ri) => (
-                <tr key={ri}>
+        <Note>X, Y and Z are needed; the rest only where the file has them. Intensity is read in any of three ranges (−1…1, 0…1, 0…2047); colour as 0…255 per channel, or 0…1.</Note>
+        <Disclosure title="Preview" open={previewOpen} setOpen={setPreviewOpen} summary={`the first ${project.preview.length} lines`}>
+          <div className="rounded-md overflow-auto scroll-thin mono text-[11px]" style={{ border: '1px solid var(--line)', maxHeight: 220, background: 'rgba(0,0,0,0.25)' }}>
+            <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%' }}>
+              <thead style={{ background: 'var(--wash-1)', position: 'sticky', top: 0 }}>
+                <tr>
                   {cols.map(i => (
-                    <td key={i} className="px-2 py-1" style={{ color: 'var(--text-dim)', borderBottom: '1px solid var(--line)' }}>
-                      {row[i] ?? ''}
-                    </td>
+                    <th key={i} className="px-2 py-1 text-left font-normal" style={{ color: 'var(--text-mute)', borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap' }}>
+                      {colLabel(i)}
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+              </thead>
+              <tbody>
+                {project.preview.map((row, ri) => (
+                  <tr key={ri}>
+                    {cols.map(i => (
+                      <td key={i} className="px-2 py-1" style={{ color: 'var(--text-dim)', borderBottom: '1px solid var(--line)' }}>
+                        {row[i] ?? ''}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Disclosure>
+      </Section>
 
-      <div className="px-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
-        <span className="chip mb-1.5">Crop bbox <span className="mono text-[9px]" style={{ color: 'var(--text-mute)', marginLeft: 4 }}>(world coords, optional)</span></span>
-        <div className="grid grid-cols-3 gap-1.5">
-          {(['x', 'y', 'z'] as const).map(ax => (
-            <div key={ax} className="flex flex-col">
-              <span className="mono text-[9px] mb-0.5" style={{ color: 'var(--text-mute)' }}>{ax.toUpperCase()}</span>
-              <input
-                className="mono text-[11px] py-1 px-1.5 rounded-md outline-none mb-1"
-                style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
-                placeholder="min"
-                value={bbox[`${ax}Min` as keyof typeof bbox]}
-                onChange={(e) => setBbox(b => ({ ...b, [`${ax}Min`]: e.target.value }))}
-              />
-              <input
-                className="mono text-[11px] py-1 px-1.5 rounded-md outline-none"
-                style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
-                placeholder="max"
-                value={bbox[`${ax}Max` as keyof typeof bbox]}
-                onChange={(e) => setBbox(b => ({ ...b, [`${ax}Max`]: e.target.value }))}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="px-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
-        <button
-          className="btn btn-primary !h-9 w-full mono text-[12px] justify-center"
-          disabled={exportBusy}
-          onClick={() => void doExport()}
-          title="Convert the ASCII file to LAS / LAZ with the mapping applied"
-        >
-          {exportBusy
-            ? `Exporting… ${exportPct > 0 ? `${Math.round(exportPct * 100)}%` : ''}`
-            : 'Convert to LAS / LAZ'}
-        </button>
-        <div className="mono text-[9.5px] mt-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          Two passes: first scans for the bbox (LAS offset), second writes the points. Open the LAS / LAZ from the Editor's Layers / Import to convert to an octree.
-        </div>
-      </div>
+      <Section title="2 · Convert">
+        <Disclosure title="Crop to a box" open={cropOpen} setOpen={setCropOpen} summary={cropSummary(bbox)}>
+          <CropFields bbox={bbox} setBbox={setBbox} />
+          <Note>In the file's own coordinates. Leave a field empty to keep that axis whole.</Note>
+        </Disclosure>
+        <RunButton busy={exportBusy} disabled={exportBusy} onClick={() => void doExport()}
+          label="Convert to LAS / LAZ…" busyLabel="Converting…" pct={exportPct}
+          title="Write the points as LAS / LAZ with the columns above: one pass finds the extent, a second writes the points" />
+        <StatusLine status={status} />
+        <NextStep>Then open the file with Open data… to bring it into the Editor.</NextStep>
+      </Section>
     </div>
   );
 }
@@ -272,10 +232,11 @@ function RequiredRow({ label, col, cols, colLabel, onSet }: {
 }) {
   return (
     <>
-      <div className="mono text-[11px] flex items-center" style={{ color: 'var(--text-dim)' }}>{label}</div>
+      <div className="text-[12px]" style={{ color: 'var(--text)' }}>{label}</div>
       <select
-        className="mono text-[11.5px] py-1 px-1.5 rounded-md outline-none"
-        style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
+        aria-label={label}
+        className="text-[12px] py-1 px-2 rounded-md outline-none min-w-0"
+        style={{ background: 'var(--wash-2)', border: '1px solid var(--line)', color: 'var(--text)' }}
         value={col}
         onChange={(e) => onSet(parseInt(e.target.value, 10))}
       >
@@ -295,10 +256,11 @@ function OptionalRow({ label, col, cols, colLabel, onSet }: {
   const val = col == null ? -1 : col;
   return (
     <>
-      <div className="mono text-[11px] flex items-center" style={{ color: 'var(--text-mute)' }}>{label}</div>
+      <div className="text-[12px]" style={{ color: 'var(--text-dim)' }}>{label}</div>
       <select
-        className="mono text-[11.5px] py-1 px-1.5 rounded-md outline-none"
-        style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text-dim)' }}
+        aria-label={label}
+        className="text-[12px] py-1 px-2 rounded-md outline-none min-w-0"
+        style={{ background: 'var(--wash-2)', border: '1px solid var(--line)', color: col == null ? 'var(--text-mute)' : 'var(--text)' }}
         value={val}
         onChange={(e) => {
           const n = parseInt(e.target.value, 10);

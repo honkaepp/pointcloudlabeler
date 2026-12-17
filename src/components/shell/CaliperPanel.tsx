@@ -1,6 +1,6 @@
 // Virtual caliper — click a stem at any height, get its diameter.
 //
-// The forester clicks "Pick stem point", then clicks the rendered
+// The forester clicks "Pick a point on a stem", then clicks the rendered
 // stem in the viewport. The viewport's world-picker hook captures
 // the click's world XYZ; the panel calls the backend's
 // `octree_virtual_caliper`, which streams the cloud, collects every
@@ -18,6 +18,8 @@ import { useOctreeShell } from './OctreeShellContext';
 import { panelScope, usePanelState } from './panelSession';
 import { csvNum, csvBlob } from '../../io/csv';
 import { saveCsvFile } from '../../io/saveDownload';
+import { Disclosure, Err, Lead, LinkBtn, Note } from './panelUi';
+import { PickButton, Slider } from './measureUi';
 
 interface Desktop {
   octreeVirtualCaliper?: (
@@ -142,54 +144,38 @@ export default function CaliperPanel() {
     void saveCsvFile(rows, 'caliper-measurements.csv');
   }, [measurements]);
 
+  const canPick = !!desktop?.octreeVirtualCaliper && !!octree?.dir;
+  const [more, setMore] = useState(false);
+
   return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 360 }}>
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
-      )}
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Click a stem at any height and read its diameter there, from a circle fitted to a thin slice of points. Needs
+        no segmentation and no ground.
+      </Lead>
+      {!canPick && !busy && <Err>{octree?.dir ? 'This needs the desktop build.' : 'Open a dataset first.'}</Err>}
 
-      {/* Tuning sliders */}
-      <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}>Slab half-height</label>
-          <input type="range" min={1} max={50} step={1}
-            value={slabHalfCm} onChange={(e) => setSlabHalfCm(parseInt(e.target.value, 10))}
-            className="flex-1" disabled={busy} />
-          <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{slabHalfCm} cm</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}>Search radius</label>
-          <input type="range" min={5} max={250} step={5}
-            value={searchCm} onChange={(e) => setSearchCm(parseInt(e.target.value, 10))}
-            className="flex-1" disabled={busy} />
-          <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{searchCm} cm</span>
-        </div>
-        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-          Slab samples a {slabHalfCm * 2} cm thick band at the clicked Z. Radius covers stems up to ~{(searchCm * 2 - 5).toFixed(0)} cm diameter with margin.
-        </div>
-      </div>
+      <Slider label="Search radius" value={searchCm} min={5} max={250} step={5} unit="cm" disabled={busy}
+        onChange={(v) => setSearchCm(Math.round(v))}
+        hint={`How far from the click points are taken: stems up to about ${(searchCm * 2 - 5).toFixed(0)} cm across. Narrow it when a neighbour or a branch is caught.`} />
+      <Disclosure title="More options" open={more} setOpen={setMore}
+        summary={slabHalfCm !== 5 ? `slice ${slabHalfCm * 2} cm` : 'as recommended'}>
+        <Slider label="Slice thickness" value={slabHalfCm} min={1} max={50} step={1} unit="cm" disabled={busy}
+          valueText={`${slabHalfCm * 2} cm`} onChange={(v) => setSlabHalfCm(Math.round(v))}
+          hint="The slice at the clicked height the circle is fitted to: half of it above the click, half below." />
+      </Disclosure>
 
-      {/* Pick button */}
-      <button
-        className="btn !h-8 mono text-[11.5px] justify-center"
-        disabled={!desktop?.octreeVirtualCaliper || !octree?.dir || busy}
-        onClick={picking ? cancelPick : armPicker}
-        style={{
-          background: picking ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : undefined,
-          color: picking ? 'var(--accent)' : undefined,
-          borderColor: picking ? 'var(--accent)' : undefined,
-        }}
-      >
-        {busy ? 'Fitting…' : picking ? 'Click a stem in the viewport · (click here to cancel)' : 'Pick stem point'}
-      </button>
+      <PickButton picking={picking} busy={busy} disabled={!canPick} onPick={armPicker} onCancel={cancelPick}
+        label="Pick a point on a stem" pickingLabel="Click the stem at the height to read…" busyLabel="Fitting…"
+        title="Then click a stem in the view, at the height you want its diameter" />
+      {error && <Err>{error}</Err>}
 
-      {/* Measurements list */}
-      {measurements.length > 0 && (
+      {measurements.length > 0 ? (
         <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-          <div className="px-2 py-1 mono text-[10px] flex items-center justify-between"
-            style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
-            <span>Measurements ({measurements.length})</span>
-            <button className="btn !h-5 !px-1.5 mono text-[10px]" onClick={exportCsv}>CSV</button>
+          <div className="px-2.5 py-1.5 flex items-center justify-between gap-2"
+            style={{ background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
+            <span className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>Readings ({measurements.length})</span>
+            <LinkBtn onClick={exportCsv} title="caliper-measurements.csv, every reading">Save as CSV</LinkBtn>
           </div>
           <div className="max-h-[320px] overflow-y-auto scroll-thin">
             {measurements.map((m) => (
@@ -197,12 +183,12 @@ export default function CaliperPanel() {
             ))}
           </div>
         </div>
-      )}
-
-      {measurements.length === 0 && !picking && (
-        <div className="mono text-[10.5px] px-1.5 py-2" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
-          Click "Pick stem point", then click anywhere on a rendered stem. The caliper collects points in a horizontal slab at the click's Z, fits a Kåsa circle to the XY projection, and reports the diameter with a 12-sector angular-coverage confidence (1.0 = stem seen all around, 0.5 = one side only).
-        </div>
+      ) : !picking && (
+        <Note>
+          Each reading comes with its coverage: the share of twelve directions around the stem that have points — 100 %
+          when the stem was seen all round, about 50 % from one side only. The row&rsquo;s edge is green from 83 %,
+          yellow from 50 %, red below.
+        </Note>
       )}
     </div>
   );
@@ -215,25 +201,25 @@ function MeasurementRow({ m, onRemove, onReFit }: { m: Measurement; onRemove: ()
     m.coverage >= 0.83 ? '#67d391' :
     m.coverage >= 0.5  ? '#e6c068' : '#e0817b';
   return (
-    <div className="flex flex-col gap-0.5 px-2 py-1.5"
+    <div className="flex flex-col gap-0.5 px-2.5 py-1.5"
       style={{ borderBottom: '1px solid var(--line)', borderLeft: `3px solid ${coverageColor}` }}>
-      <div className="flex items-center gap-2 mono text-[11px]">
-        <span style={{ color: 'var(--text)', minWidth: 64 }}>
-          z = {m.z.toFixed(2)} m
-        </span>
-        <span style={{ color: 'var(--accent)' }}>
+      <div className="flex items-baseline gap-2">
+        <span className="mono text-[13px] font-semibold" style={{ color: 'var(--accent)' }}>
           Ø {diaCm.toFixed(1)} cm
         </span>
+        <span className="text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
+          at z <span className="mono">{m.z.toFixed(2)} m</span>
+        </span>
         <span className="flex-1" />
-        <button className="btn !h-5 !px-1.5 mono text-[9.5px]" onClick={onReFit} title="Re-fit with the current slider values">↻</button>
-        <button className="btn !h-5 !px-1.5 mono text-[9.5px]" onClick={onRemove} title="Remove">✕</button>
+        <button className="btn !h-6 !px-2 text-[11px]" onClick={onReFit} title="Fit this reading again with the settings above, without clicking again">↻</button>
+        <button className="btn !h-6 !px-2 text-[11px]" onClick={onRemove} title="Remove this reading">✕</button>
       </div>
-      <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-        RMSE {rmseMm.toFixed(1)} mm
+      <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-mute)' }}>
+        fit error {rmseMm.toFixed(1)} mm
         <span style={{ color: 'var(--text-dim)' }}> · </span>
         coverage <span style={{ color: coverageColor }}>{(m.coverage * 100).toFixed(0)} %</span>
         <span style={{ color: 'var(--text-dim)' }}> · </span>
-        n = {m.pointCount.toLocaleString()}
+        {m.pointCount.toLocaleString()} points
         <span style={{ color: 'var(--text-dim)' }}> · </span>
         {/* The strays dropped before the fit — the CSV's n_rejected. A
             count near or above n means the click caught more than the

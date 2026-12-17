@@ -12,7 +12,7 @@
 // The METRICS are not: `octree_tree_metrics` is a full pass over the
 // cloud with no sidecar, so it runs only when asked, and its result
 // lives in this panel's own state for as long as the panel is mounted.
-// That is why the panel opens empty, why the button says "Compute", and
+// That is why the panel opens empty, why the button says "Measure", and
 // why the staleness check below exists at all.
 //
 // The panel is read-only — it doesn't write patches itself. It
@@ -26,14 +26,16 @@ import { type TreeMetric, type QsmResult, type TreeQsm, type TreeSummaryEntry } 
 import { useProject } from '../../context/ProjectContext';
 import {
   computeQcFlags, SEV_COLOR, SEV_RANK, FLAG_LABEL,
-  type Severity, type Flag, type FlagCode,
+  type Flag, type FlagCode,
 } from '../../metrics/qcFlags';
 import { loadTreeMetrics } from '../../metrics/loadMetrics';
 import { useCachedTreeMetrics } from '../../metrics/useCachedTreeMetrics';
 import { isolateGeomFor } from './treeNeighbourhood';
-import { csvField, csvBlob } from '../../io/csv';
+import { csvField } from '../../io/csv';
 import { DEFAULT_METRIC_PARAMS } from '../../metrics/params';
 import { saveCsvFile } from '../../io/saveDownload';
+import { Btn, Err, Lead, LinkBtn, Note, Ok, Row, RunButton, Segmented, Warn } from './panelUi';
+import { Chip, measureError, useStageProgress } from './analyseParts';
 
 interface Desktop {
   octreeTreeMetrics?: (dir: string, params: { crownCell: number; bhLow: number; bhHigh: number; dtmCell: number }) => Promise<TreeMetric[]>;
@@ -131,18 +133,19 @@ export default function QcPanel() {
     setRunning(true); setError(null);
     try {
       await api?.save(); // flush any in-flight edits so the tally is current
-      // force: the button says "Re-run metrics", and the cache would
+      // force: the button says "Measure again", and the cache would
       // otherwise hand back the rows it already has whenever nothing on
       // disk had moved — a button that does nothing.
       const res = await loadTreeMetrics(desktop, octree.dir, DEFAULT_METRIC_PARAMS, { force: true });
       setMetrics(res);
       setMetricsAt(Date.now());
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(measureError(e));
     } finally {
       setRunning(false);
     }
   }, [desktop, octree?.dir, api]);
+  const pct = useStageProgress(running, 'metrics');
 
   // The flagging engine lives in the shared metrics/qcFlags module so
   // Tree Review's list badges use the exact same logic.
@@ -195,10 +198,10 @@ export default function QcPanel() {
   // one.
   //
   // Comparing the two id sets catches it, with one honest limit: the
-  // summary is only re-read on ↻ or a dataset change, so straight after
+  // summary is only re-read on "Reload the tree list" or a dataset change, so straight after
   // an edit BOTH are stale together and agree. What this does catch is
   // the case that misleads hardest — a refreshed summary beside metrics
-  // from before the edit — and ↻ is the one click that turns the first
+  // from before the edit — and the reload is the one click that turns the first
   // case into the second.
   const stale = useMemo(() => {
     if (!metrics || !summary) return null;
@@ -257,124 +260,101 @@ export default function QcPanel() {
   }, [flags]);
 
   return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5">
-      {/* Refresh + recompute */}
-      <div className="flex items-center gap-1.5">
-        <button
-          className="btn !h-7 !px-2 mono text-[11px] flex-1"
-          disabled={!desktop?.octreeTreeMetrics || running}
-          onClick={() => void runMetrics()}
-          title="Recompute per-tree metrics (height, DBH, basal area, crown). Needed before QC can flag anything."
-        >
-          {running ? 'Computing metrics…' : metrics ? 'Re-run metrics' : 'Compute metrics'}
-        </button>
-        <button
-          className="btn !h-7 !px-2 mono text-[11px]"
-          disabled={loading}
-          onClick={() => void refresh()}
-          title="Re-read the tree summary and the QSM from disk. Does NOT recompute the metrics — but it is what makes the staleness check above able to notice that they are out of date."
-        >
-          {loading ? '…' : '↻'}
-        </button>
-      </div>
-
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: 'var(--danger, #e0506b)', background: 'rgba(224,80,107,0.10)', border: '1px solid color-mix(in oklch, var(--danger, #e0506b) 45%, transparent)', lineHeight: 1.5 }}>
-          {error}
-        </div>
-      )}
-
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Checks each tree's measurements against the rest of the plot and lists the trees that look wrong, worst
+        first. Click a row to go to the tree; this panel never changes the cloud.
+      </Lead>
       {!metrics && !running && (
-        <div className="mono text-[10.5px] px-1.5 py-2" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          Run "Compute metrics" to scan for anomalies — a full measuring pass over the cloud, so it is not started automatically. It reads per-tree height, DBH, crown size and the cached QSM (if any), then flags the trees that look suspect: missing DBH fits, under- and over-segmented crowns, implausible slenderness, height outliers, sparse trees, and low QSM coverage.
-        </div>
+        <Note>
+          The trees are measured first — height, DBH, crown — in one pass over the cloud, after your edits are saved.
+          It needs segmented trees and the ground classified; the stem-model checks appear once a QSM has been
+          computed in the Metrics tab.
+        </Note>
+      )}
+      <RunButton busy={running} disabled={!desktop?.octreeTreeMetrics || !octree?.dir} onClick={() => void runMetrics()}
+        label={metrics ? 'Measure again' : 'Measure and check the trees'} busyLabel="Measuring the trees…" pct={pct}
+        cancelStages={['metrics']} secondary={!!metrics}
+        title="Measure every tree (height, DBH, basal area, crown) and check it against the plot. Your edits are saved first." />
+      {error && <Err>{error}</Err>}
+
+      {stale && (
+        <Warn>
+          These measurements no longer match the cloud
+          {stale.missing > 0 && <>: {stale.missing} measured tree{stale.missing === 1 ? ' is' : 's are'} gone</>}
+          {stale.missing > 0 && stale.added > 0 && ','}
+          {stale.added > 0 && <>{stale.missing > 0 ? ' and' : ':'} {stale.added} tree{stale.added === 1 ? ' has' : 's have'} never been measured</>}
+          . A merge, a split or a new segmentation renumbers the trees, so measure again before trusting the ids below.
+        </Warn>
       )}
 
       {metrics && (
-        <>
-          {/* Summary + severity chips */}
-          <div className="flex items-center gap-1 flex-wrap">
-            <span className="mono text-[10.5px]" style={{ color: 'var(--text-dim)' }} title={metricsAt ? `Metrics measured ${new Date(metricsAt).toLocaleTimeString()}` : undefined}>
-              {flags.length === 0
-                ? `${metrics.length} trees, no flags`
-                : `${filtered.length}/${flags.length} flag${flags.length === 1 ? '' : 's'} on ${flaggedTrees} of ${metrics.length} trees`}
-            </span>
-            <span className="flex-1" />
-            <SeverityChip label={`${counts.critical} critical`} sev="critical" active={showCritical} onClick={() => setShowCritical(s => !s)} disabled={counts.critical === 0} />
-            <SeverityChip label={`${counts.warning} warn`} sev="warning" active={showWarning} onClick={() => setShowWarning(s => !s)} disabled={counts.warning === 0} />
-            <SeverityChip label={`${counts.info} info`} sev="info" active={showInfo} onClick={() => setShowInfo(s => !s)} disabled={counts.info === 0} />
-            {/* Every tree in the viewport in its worst flag's colour */}
-            <button type="button" className="btn !h-6 !px-1.5 mono text-[10px]"
-              onClick={() => setDisplay({ colorMode: 'tree_metric', treeMetric: 'qc' })}
-              title="Colour every tree in the viewport by its worst flag: red critical, amber warning, blue info, green none">
-              Show on trees
-            </button>
+        <div className="flex flex-col gap-2.5">
+          <div title={metricsAt ? `Measured at ${new Date(metricsAt).toLocaleTimeString()}` : undefined}>
+            {flags.length === 0
+              ? <Ok>All {metrics.length} trees pass every check.</Ok>
+              : <Ok>{flaggedTrees} of {metrics.length} trees flagged · {flags.length} flag{flags.length === 1 ? '' : 's'}</Ok>}
           </div>
-
-          {stale && (
-            <div
-              className="mono text-[9.5px] px-2 py-1.5 rounded-md"
-              style={{ color: '#e6c068', background: 'rgba(230,192,104,0.10)', border: '1px solid rgba(230,192,104,0.35)', lineHeight: 1.45 }}
-            >
-              These metrics no longer match the cloud
-              {stale.missing > 0 && <> — {stale.missing} measured tree{stale.missing === 1 ? '' : 's'} no longer exist{stale.missing === 1 ? 's' : ''}</>}
-              {stale.missing > 0 && stale.added > 0 && ','}
-              {stale.added > 0 && <> {stale.missing > 0 ? 'and' : '—'} {stale.added} tree{stale.added === 1 ? '' : 's'} ha{stale.added === 1 ? 's' : 've'} never been measured</>}
-              . A merge, split or re-segmentation renumbers trees; re-run the metrics before trusting the ids below.
+          {flags.length > 0 && (
+            <div className="grid grid-cols-2 gap-1.5">
+              {/* Every tree in the viewport in its worst flag's colour */}
+              <Btn onClick={() => setDisplay({ colorMode: 'tree_metric', treeMetric: 'qc' })}
+                title="Colour every tree in the view by its worst flag: red critical, amber warning, blue info, green none">
+                Colour the trees by flag
+              </Btn>
+              <Btn onClick={exportCsv} title="Every flag — every severity and every check, whatever the filters below hide">
+                Export CSV
+              </Btn>
             </div>
           )}
 
-          {/* Per-CHECK chips. Severity says how bad; this says what is
-              wrong, which is what a fixing session is organised around. */}
-          {byCode.length > 1 && (
-            <div className="flex items-center gap-1 flex-wrap">
-              {byCode.map(([code, n]) => {
-                const on = !hiddenCodes.has(code);
-                return (
-                  <button
-                    key={code}
-                    onClick={() => setHiddenCodes(prev => {
-                      const next = new Set(prev);
-                      if (next.has(code)) next.delete(code); else next.add(code);
-                      return next;
+          {flags.length > 0 && (
+            <>
+              <Row label="Show">
+                <div className="flex flex-wrap gap-1.5">
+                  <Chip on={showCritical} colour={SEV_COLOR.critical} onClick={() => setShowCritical(s => !s)} disabled={counts.critical === 0}
+                    title={showCritical ? 'Hide the critical flags' : 'Show the critical flags'}>{counts.critical} critical</Chip>
+                  <Chip on={showWarning} colour={SEV_COLOR.warning} onClick={() => setShowWarning(s => !s)} disabled={counts.warning === 0}
+                    title={showWarning ? 'Hide the warnings' : 'Show the warnings'}>{counts.warning} warning</Chip>
+                  <Chip on={showInfo} colour={SEV_COLOR.info} onClick={() => setShowInfo(s => !s)} disabled={counts.info === 0}
+                    title={showInfo ? 'Hide the info flags' : 'Show the info flags'}>{counts.info} info</Chip>
+                </div>
+              </Row>
+              {/* Per-CHECK chips. Severity says how bad; this says what is
+                  wrong, which is what a fixing session is organised around. */}
+              {byCode.length > 1 && (
+                <Row label="Checks">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {byCode.map(([code, n]) => {
+                      const on = !hiddenCodes.has(code);
+                      return (
+                        <Chip key={code} on={on}
+                          onClick={() => setHiddenCodes(prev => {
+                            const next = new Set(prev);
+                            if (next.has(code)) next.delete(code); else next.add(code);
+                            return next;
+                          })}
+                          title={on ? `Hide the "${FLAG_LABEL[code]}" check` : `Show the "${FLAG_LABEL[code]}" check`}>
+                          {FLAG_LABEL[code]} <span className="mono">{n}</span>
+                        </Chip>
+                      );
                     })}
-                    className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm"
-                    style={{
-                      color: on ? 'var(--text-dim)' : 'var(--text-mute)',
-                      background: on ? 'var(--wash-2)' : 'transparent',
-                      border: `1px solid ${on ? 'var(--line-strong)' : 'var(--line)'}`,
-                    }}
-                    title={on ? `Hide the "${FLAG_LABEL[code]}" check` : `Show the "${FLAG_LABEL[code]}" check`}
-                  >
-                    {FLAG_LABEL[code]} <span className="tnum" style={{ color: 'var(--text-mute)' }}>{n}</span>
-                  </button>
-                );
-              })}
-              {hiddenCodes.size > 0 && (
-                <button
-                  className="mono text-[9.5px] px-1"
-                  style={{ color: 'var(--accent)' }}
-                  onClick={() => setHiddenCodes(new Set())}
-                >all checks</button>
+                    {hiddenCodes.size > 0 && <LinkBtn onClick={() => setHiddenCodes(new Set())}>all checks</LinkBtn>}
+                  </div>
+                </Row>
               )}
-            </div>
+              <Row label="Order">
+                <Segmented value={byTree} onChange={setByTree} label="Order of the list" options={[
+                  { v: false, label: 'Worst first', title: 'The worst flags at the top — to triage the plot' },
+                  { v: true, label: 'By tree', title: "A tree's own flags together — to fix one tree at a time" },
+                ]} />
+              </Row>
+            </>
           )}
-
-          <div className="flex items-center gap-1">
-            <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>sort</span>
-            <SortToggle label="severity" active={!byTree} onClick={() => setByTree(false)} title="Worst first — triage the plot" />
-            <SortToggle label="tree" active={byTree} onClick={() => setByTree(true)} title="A tree's own flags together — fix one tree at a time" />
-            <span className="flex-1" />
-            <button className="btn !h-5 !px-1.5 mono text-[10px]" onClick={exportCsv} disabled={flags.length === 0} title="Export ALL flags — every severity and every check, regardless of the chips above">CSV</button>
-          </div>
 
           {/* Flag list */}
           {filtered.length === 0 ? (
-            <div className="mono text-[10.5px] px-1.5 py-2" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-              {flags.length === 0
-                ? 'No anomalies detected. Every tree passed the checks.'
-                : `All ${flags.length} flags are hidden by the chips above. Click one to bring its flags back.`}
-            </div>
+            flags.length > 0 && <Note>All {flags.length} flags are hidden by the filters above. Click one to bring its flags back.</Note>
           ) : (
             <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
               <div className="overflow-y-auto scroll-thin" style={{ maxHeight: LIST_MAX_H }}>
@@ -393,48 +373,17 @@ export default function QcPanel() {
               </div>
             </div>
           )}
-        </>
+          <Note>
+            {filtered.length > 0 && filtered.length < flags.length ? `${filtered.length} of ${flags.length} flags shown. ` : ''}
+            {filtered.length > 0 ? 'A dimmed row has no known position: step to that id in Tree review. ' : ''}
+            <LinkBtn onClick={() => void refresh()}
+              title="Re-read the tree list and the stem models from disk, without measuring again — so the panel can tell when its measurements are out of date">
+              {loading ? 'Reloading…' : 'Reload the tree list'}
+            </LinkBtn>
+          </Note>
+        </div>
       )}
     </div>
-  );
-}
-
-function SeverityChip({ label, sev, active, onClick, disabled }: {
-  label: string; sev: Severity; active: boolean; onClick: () => void; disabled?: boolean;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm"
-      style={{
-        color: active && !disabled ? SEV_COLOR[sev] : 'var(--text-mute)',
-        background: active && !disabled ? `color-mix(in oklch, ${SEV_COLOR[sev]} 12%, transparent)` : 'transparent',
-        border: `1px solid ${active && !disabled ? SEV_COLOR[sev] : 'var(--line)'}`,
-        cursor: disabled ? 'default' : 'pointer',
-        opacity: disabled ? 0.45 : 1,
-      }}
-      title={active ? `Hide ${sev} flags` : `Show ${sev} flags`}
-    >
-      {label}
-    </button>
-  );
-}
-
-function SortToggle({ label, active, onClick, title }: {
-  label: string; active: boolean; onClick: () => void; title: string;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      title={title}
-      className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm"
-      style={{
-        color: active ? 'var(--text)' : 'var(--text-mute)',
-        background: active ? 'var(--wash-2)' : 'transparent',
-        border: `1px solid ${active ? 'var(--line-strong)' : 'var(--line)'}`,
-      }}
-    >{label}</button>
   );
 }
 
@@ -451,39 +400,39 @@ function FlagRow({ flag, onFlyTo, canFly, sameTreeAsPrev }: {
       // to explain. Disabled and dimmed, it reads as inert before it is
       // clicked.
       disabled={!canFly}
-      className="w-full text-left px-2.5 py-1.5 flex items-start gap-2 transition-all enabled:hover:bg-white/[0.025] disabled:cursor-default"
+      className="w-full text-left px-2.5 py-2 flex items-start gap-2 transition-all enabled:hover:bg-white/[0.025] disabled:cursor-default"
       style={{
         borderBottom: '1px solid var(--line)',
         borderLeft: `3px solid ${SEV_COLOR[flag.severity]}`,
         opacity: canFly ? 1 : 0.55,
       }}
-      title={canFly ? 'Click to isolate this tree in the viewport' : 'No position available — open Tree Review and step to this id manually'}
+      title={canFly ? 'Click to isolate this tree in the view' : 'No position known — step to this id in Tree review'}
     >
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5 mb-0.5">
+      <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+        <div className="flex items-center gap-2 flex-wrap">
           {sameTreeAsPrev ? (
-            <span className="mono text-[11px]" style={{ color: 'var(--text-mute)' }}>↳</span>
+            <span className="text-[12px]" style={{ color: 'var(--text-mute)' }}>↳</span>
           ) : (
-            <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>tree {flag.treeId}</span>
+            <span className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>Tree <span className="mono">{flag.treeId}</span></span>
           )}
           <span
-            className="mono text-[9px] px-1 rounded-sm"
+            className="text-[11px] px-1.5 rounded-sm"
             style={{
               color: SEV_COLOR[flag.severity],
               border: `1px solid color-mix(in oklch, ${SEV_COLOR[flag.severity]} 45%, transparent)`,
             }}
           >{FLAG_LABEL[flag.code]}</span>
-          <span className="mono text-[9px] uppercase" style={{ color: SEV_COLOR[flag.severity], letterSpacing: '0.04em' }}>{flag.severity}</span>
+          <span className="text-[11px]" style={{ color: SEV_COLOR[flag.severity] }}>{flag.severity}</span>
         </div>
-        <div className="mono text-[10px]" style={{ color: 'var(--text-dim)', lineHeight: 1.45 }}>
+        <div className="text-[11.5px]" style={{ color: 'var(--text-dim)', lineHeight: 1.45 }}>
           {flag.reason}
         </div>
-        <div className="mono text-[9.5px] mt-0.5" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
+        <div className="text-[11px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
           → {flag.hint}
         </div>
       </div>
       {canFly && (
-        <span className="mono text-[10px] shrink-0 mt-0.5" style={{ color: 'var(--text-mute)' }}>↗</span>
+        <span aria-hidden className="text-[11px] shrink-0 mt-0.5" style={{ color: 'var(--text-mute)' }}>↗</span>
       )}
     </button>
   );

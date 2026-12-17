@@ -24,8 +24,10 @@ import {
 } from '../../metrics/biomassSettings';
 import { plotAreaHa as boundaryPlotAreaHa } from '../../utils/plotBoundary';
 import { loadTreeMetrics } from '../../metrics/loadMetrics';
-import { getCurrency, setCurrency, MAX_CURRENCY_LEN } from '../../metrics/currency';
+import { getCurrency } from '../../metrics/currency';
 import { saveTextFile } from '../../io/saveDownload';
+import { Btn, Choice, Disclosure, Err, Labeled, Lead, LinkBtn, Note, Num, RunButton, Section } from './panelUi';
+import { CurrencyField, PlotAreaField, TextField, useStageProgress } from './analyseParts';
 
 interface Desktop {
   octreeTreeMetrics?: (
@@ -193,25 +195,23 @@ export default function ReportPanel() {
   ), [boundaryInput, metrics]);
 
   // ---- Trigger a density compute on demand ----
+  // Its outcome shows under its own button, not under the report's.
+  const [densityError, setDensityError] = useState<string | null>(null);
   const runDensity = useCallback(async () => {
     if (!desktop?.octreeDensityMetrics || !octree?.dir) return;
-    setBusy(true); setError(null);
-    let unlisten: (() => void) | undefined;
+    setBusy(true); setDensityError(null);
     try {
-      if (desktop.onOctreeProgress) {
-        unlisten = await Promise.resolve(desktop.onOctreeProgress(() => {})) as (() => void);
-      }
       const d = await desktop.octreeDensityMetrics(octree.dir, 2.0, {
         minHeight: 0.2, canopyThreshold: 2.0,
       });
       setOwnDensity(d);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setDensityError(e instanceof Error ? e.message : String(e));
     } finally {
-      unlisten?.();
       setBusy(false);
     }
   }, [desktop, octree?.dir]);
+  const densityPct = useStageProgress(busy, 'density');
 
   // Species-aware biomass, computed exactly like the Metrics module:
   // each QSM tree uses its own species.json assignment, falling back to
@@ -320,7 +320,7 @@ export default function ReportPanel() {
   const generate = useCallback(() => {
     const html = buildHtml();
     if (html === null) {
-      setError('No per-tree metrics yet. Compute them in the Metrics module first.');
+      setError('The trees have not been measured: measure them in the Metrics tab first.');
       return;
     }
     const safe = (projectName || 'pointcloudlabeler-plot').replace(/[\\/:*?"<>|]+/g, '_');
@@ -336,173 +336,108 @@ export default function ReportPanel() {
     if (html !== null) setPreviewHtml(html);
   }, [buildHtml]);
 
-  return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 440 }}>
-      {loading && (
-        <div className="mono text-[10px] px-1 py-0.5 rounded-sm" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)' }}>
-          Gathering analytics — streaming the cloud…
-        </div>
-      )}
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
-      )}
+  const [more, setMore] = useState(false);
+  const fallback = fallbackDensityLabel(biomassSettings);
+  const moreSummary = [
+    plotAreaBasis === 'boundary' ? 'area from the plot boundary' : plotAreaBasis === 'manual' ? `plot area ${plotAreaHa ?? '—'} ha` : 'area around the trees',
+    fallback.label,
+    `${unitPrice} ${currency}/m³`,
+  ].join(' · ');
 
-      {/* Project header inputs */}
-      <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>Project name</label>
-          <input
-            type="text"
-            value={projectName}
-            onChange={(e) => setProjectName(e.target.value)}
-            className="bg-transparent mono text-[10.5px] px-1.5 py-0.5 flex-1"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-          />
-        </div>
-        <div className="flex items-start gap-1.5">
-          <label className="mono text-[10px] w-[110px] pt-1" style={{ color: 'var(--text-dim)' }}>Description</label>
+  return (
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Writes what has been measured for this dataset into one HTML file — figures, charts, a map of the plot, a tree
+        table and the methods — that opens in any browser and prints to PDF.
+      </Lead>
+      {loading && <Note>Gathering the results — the trees are measured if no other panel has…</Note>}
+
+      <Section title="1 · Cover">
+        <TextField label="Project name" value={projectName} onChange={setProjectName} hint="The title, and the file's name." />
+        <label className="flex flex-col gap-1">
+          <span className="text-[12px]" style={{ color: 'var(--text)' }}>Description</span>
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={2}
-            placeholder="Optional — one or two short lines (e.g. plot location, sampling date)"
-            className="bg-transparent mono text-[10.5px] px-1.5 py-0.5 flex-1 resize-none"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
+            placeholder="One or two short lines: the plot's location, the date"
+            className="text-[12px] px-1.5 py-1 rounded-md resize-none"
+            style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' }}
           />
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>Plot area (ha)</label>
-          <input
-            type="number" step={0.001} min={0.001}
-            disabled={autoPlotArea}
-            value={plotAreaHa?.toFixed(3) ?? ''}
-            onChange={(e) => setPlotAreaHa(parseFloat(e.target.value) || 0.01)}
-            className="bg-transparent mono text-[10.5px] px-1 py-0.5 w-[80px]"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-          />
-          <label className="mono text-[10px] flex items-center gap-1" style={{ color: 'var(--text-dim)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={autoPlotArea} onChange={() => setAutoPlotArea(a => !a)} /> auto
-          </label>
-          <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-            {plotAreaBasis === 'boundary' ? '(defined plot boundary)' : plotAreaBasis === 'manual' ? '(manual override)' : '(estimated — tree bbox)'}
-          </span>
-        </div>
-        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', paddingLeft: 118, lineHeight: 1.45 }}>
-          {plotAreaBasis === 'boundary'
-            ? `Per-hectare figures count the trees inside the plot boundary, with the ${edgeCorrectionLabel(edgeSetting)} edge correction set in the Plot boundary panel.`
-            : 'Per-hectare figures divide every segmented tree by this area, with no edge correction. Use a plot boundary if the cloud reaches beyond the plot.'}
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>Fallback species</label>
-          <select
-            className="bg-transparent mono text-[10.5px] flex-1 px-1 py-0.5"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-            value={fallbackSpeciesKey}
-            onChange={(e) => setFallbackSpeciesKey(e.target.value)}
-          >
-            {SPECIES_DENSITIES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-            {/* Present so a custom density set in the Metrics module has
-                somewhere to show. Without it the select falls back to
-                its first option and the panel silently claims Scots pine
-                over a stand of eucalyptus. */}
-            <option value={CUSTOM_SPECIES_KEY}>Custom density (set in Metrics)</option>
-          </select>
-        </div>
-        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', paddingLeft: 118 }}>
-          {fallbackDensityLabel(biomassSettings).density} kg/m³ basic density, carbon fraction{' '}
-          {biomassSettings.params.carbonFraction}. Used only for trees with no species assignment —
-          set per-tree species in Tree Review, and the density itself in the Metrics module.
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[110px]" style={{ color: 'var(--text-dim)' }}>Unit price ({currency}/m³)</label>
-          <input
-            type="number" step={1} min={0}
-            value={unitPrice}
-            onChange={(e) => setUnitPrice(parseFloat(e.target.value) || 0)}
-            className="bg-transparent mono text-[10.5px] px-1 py-0.5 w-[80px]"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-          />
-          <input
-            type="text"
-            maxLength={MAX_CURRENCY_LEN}
-            value={currency}
-            onChange={(e) => setCurrencyState(e.target.value)}
-            onBlur={(e) => setCurrencyState(setCurrency(e.target.value))}
-            className="bg-transparent mono text-[10.5px] px-1 py-0.5 w-[52px] text-center"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-            title="Symbol or code the report's revenue figures are in. Shared with the Bucking and Thinning panels."
-          />
-          <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>(mixed-grade headline only — Bucking panel has the breakdown)</span>
-        </div>
-      </div>
+        </label>
+      </Section>
 
       {/* Section availability */}
-      <div className="rounded-md p-2 flex flex-col gap-1" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Report sections</div>
-        <SectionStatus label="Per-tree metrics" available={have.metrics} hint={have.metrics ? `${metrics!.length} trees` : 'Compute in Metrics module first'} />
-        <SectionStatus label="QSM volume + uncertainty" available={have.qsm} hint={have.qsm ? `${qsm!.trees.length} fitted` : 'Run QSM in Metrics module'} />
-        <SectionStatus
-          label="Biomass + carbon"
-          available={have.qsm && have.biomass}
-          hint={!have.qsm
-            ? '(requires QSM)'
-            : speciesBiomass
-              ? `${speciesMix.length} species · ${speciesBiomass.fallbackCount} fallback`
-              : undefined}
-        />
-        <SectionStatus
-          label="Density metrics"
-          available={have.density}
-          hint={have.density
-            ? `${density!.cols}×${density!.rows} grid · ${densitySource === 'here' ? 'run here' : 'from the Density metrics panel'}`
-            : 'Run the Density metrics panel, or Run density now below'}
-        />
+      <Section title="2 · What goes in" sub="● in the report · ○ not yet">
+        <div className="flex flex-col gap-0.5">
+          <SectionStatus label="Tree measurements" available={have.metrics} hint={have.metrics ? `${metrics!.length} trees` : 'measure them in the Metrics tab'} />
+          <SectionStatus label="Stem volume (QSM)" available={have.qsm} hint={have.qsm ? `${qsm!.trees.length} stems modelled` : 'model the stems in the Metrics tab'} />
+          <SectionStatus
+            label="Biomass and carbon"
+            available={have.qsm && have.biomass}
+            hint={!have.qsm
+              ? 'needs the stem models'
+              : speciesBiomass
+                ? `${speciesMix.length} species · ${speciesBiomass.fallbackCount} on the fallback`
+                : undefined}
+          />
+          <SectionStatus
+            label="Density metrics"
+            available={have.density}
+            hint={have.density
+              ? `${density!.cols} × ${density!.rows} cells · ${densitySource === 'here' ? 'computed here' : 'from Density metrics'}`
+              : 'run Density metrics, or compute them below'}
+          />
+          <SectionStatus label="Field validation" available={have.validation} hint={have.validation ? `${validationSummary!.nMatched} pairs` : 'run Field validation'} />
+          <SectionStatus label="Tree growth" available={have.growth} hint={have.growth ? `${growthSummary!.nMatched} stems paired` : 'run Tree growth'} />
+          <SectionStatus label="Surface change (M3C2)" available={have.m3c2} hint={have.m3c2 ? `against ${m3c2Summary!.referenceName}` : 'run M3C2'} />
+          <SectionStatus label="Stem taper" available={have.taper} hint={have.taper ? `${taperMeasurements!.length} stem${taperMeasurements!.length === 1 ? '' : 's'} measured` : 'run Stem taper'} />
+        </div>
         {!have.density && (
-          <button
-            className="btn !h-6 !px-2 mono text-[10px] self-start mt-1"
-            disabled={busy || !octree?.dir}
-            onClick={() => void runDensity()}
-          >
-            {busy ? 'Computing density…' : 'Run density now (DTM required)'}
-          </button>
+          <RunButton busy={busy} disabled={!octree?.dir || !desktop?.octreeDensityMetrics} onClick={() => void runDensity()}
+            label="Compute the density metrics" busyLabel="Computing…" pct={densityPct} cancelStages={['density']} secondary
+            title="With 2 m cells, returns from 0.2 m and canopy from 2 m. Needs the terrain model (Terrain)." />
         )}
-        <SectionStatus label="Field-data validation" available={have.validation} hint={have.validation ? `n=${validationSummary!.nMatched} matched` : 'Run the Field validation panel'} />
-        <SectionStatus label="Tree growth (epoch change)" available={have.growth} hint={have.growth ? `${growthSummary!.nMatched} matched stems` : 'Run the Tree growth panel'} />
-        <SectionStatus label="M3C2 surface change" available={have.m3c2} hint={have.m3c2 ? `vs. ${m3c2Summary!.referenceName}` : 'Run the M3C2 panel'} />
-        <SectionStatus label="Stem taper" available={have.taper} hint={have.taper ? `${taperMeasurements!.length} stem${taperMeasurements!.length === 1 ? '' : 's'} measured` : 'Run the Stem taper panel'} />
-      </div>
+        {densityError && <Err>{densityError}</Err>}
+        <Note>
+          Only the tree measurements are needed; each other part appears once its analysis has been run.{' '}
+          <LinkBtn onClick={() => void refresh()} title="Read the results again, after a new QSM run for example">Read the results again</LinkBtn>
+        </Note>
+      </Section>
 
-      {/* Generate */}
-      <div className="flex items-center gap-1.5 pt-1">
-        <button
-          className="btn !h-7 mono text-[11px] flex-1 justify-center"
-          disabled={!have.metrics || loading}
-          onClick={generate}
-          title="Download a single self-contained .html file — print → PDF from the browser if you need PDF"
-        >
-          Download report
-        </button>
-        <button
-          className="btn !h-7 mono text-[11px] flex-1 justify-center"
-          disabled={!have.metrics || loading}
-          onClick={openPreview}
-          title="Show the report here, as it will look in the saved file"
-        >
-          Open preview
-        </button>
-        <button
-          className="btn !h-7 !px-2 mono text-[11px]"
-          disabled={loading}
-          onClick={() => void refresh()}
-          title="Reload the analytics caches"
-        >
-          ↻
-        </button>
+      <Disclosure title="More options" open={more} setOpen={setMore} summary={moreSummary}>
+        <PlotAreaField value={plotAreaHa} auto={autoPlotArea} onAuto={setAutoPlotArea} onChange={(v) => setPlotAreaHa(v)}
+          basis={plotAreaBasis === 'boundary'
+            ? `The plot boundary's area. The per-hectare figures count the trees inside it, with the ${edgeCorrectionLabel(edgeSetting)} edge correction set in Plot boundary.`
+            : `${plotAreaBasis === 'manual' ? 'Typed by you' : 'The rectangle around the trees, as no plot boundary is set'}: the per-hectare figures divide every segmented tree by it, with no edge correction. Set a plot boundary if the cloud reaches beyond the plot.`} />
+        <Labeled label="Fallback species" title="The wood density for trees with no species set in Tree review. Shared with the Metrics tab.">
+          <Choice value={fallbackSpeciesKey} onChange={setFallbackSpeciesKey}
+            options={[
+              ...SPECIES_DENSITIES.map(sp => [sp.key, sp.label] as [string, string]),
+              // Present so a custom density set in the Metrics module has
+              // somewhere to show. Without it the select falls back to
+              // its first option and the panel silently claims Scots pine
+              // over a stand of eucalyptus.
+              [CUSTOM_SPECIES_KEY, 'Custom density (set in Metrics)'] as [string, string],
+            ]} />
+        </Labeled>
+        <Note>
+          {fallback.density} kg/m³ basic density, carbon fraction {biomassSettings.params.carbonFraction}: only for trees
+          with no species. Set the species per tree in Tree review, and the density itself in the Metrics tab.
+        </Note>
+        <Num label="Price per m³" unit={currency} value={unitPrice} min={0} step={1} onChange={setUnitPrice}
+          hint="One mixed-grade price for the revenue line. Stem bucking splits the value by assortment." />
+        <CurrencyField value={currency} onChange={setCurrencyState} />
+      </Disclosure>
+      {!have.metrics && !loading && <Err>The trees have not been measured: measure them in the Metrics tab first.</Err>}
+      <RunButton busy={false} disabled={!have.metrics || loading} onClick={generate}
+        label="Save the report…" busyLabel="Saving…"
+        title="One self-contained .html file: every chart is drawn inside it. Print it to PDF from a web browser." />
+      <div className="flex items-baseline gap-3">
+        <Btn onClick={openPreview} disabled={!have.metrics || loading} title="Show the report here, as it will look in the saved file">Preview</Btn>
+        <Note>Opens in any browser; print it from there for a PDF.</Note>
       </div>
-
-      <div className="mono text-[9.5px] px-1.5 py-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-        The report is a single self-contained .html file — every chart is an inline SVG, no external assets. Open it in any browser; print to PDF if a paper deliverable is needed. Missing sections (no QSM, no field validation, no density) just don't render; the file still works.
-      </div>
+      {error && <Err>{error}</Err>}
 
       {previewHtml !== null && (
         <ReportPreview html={previewHtml} onClose={() => setPreviewHtml(null)} onDownload={generate} />
@@ -538,14 +473,14 @@ function ReportPreview({ html, onClose, onDownload }: { html: string; onClose: (
         style={{ width: 'min(980px, 94vw)', height: 'min(860px, 90vh)', background: 'var(--panel-solid)', border: '1px solid var(--line)', boxShadow: '0 24px 80px rgba(0,0,0,0.55)' }}>
         <div className="flex items-center gap-2 px-3 py-2" style={{ borderBottom: '1px solid var(--line)' }}>
           <span className="text-[12.5px] font-semibold" style={{ color: 'var(--text)' }}>Report preview</span>
-          <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>the file Download report saves</span>
+          <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>the file Save the report writes</span>
           <span className="flex-1" />
-          <button className="btn !h-7 !px-2.5 mono text-[11px]" onClick={onDownload}>Download report</button>
-          <button className="btn !h-7 !px-2.5 mono text-[11px]" onClick={onClose}>Close</button>
+          <button className="btn btn-primary !h-7 !px-2.5 text-[12px]" onClick={onDownload}>Save the report…</button>
+          <button className="btn !h-7 !px-2.5 text-[12px]" onClick={onClose}>Close</button>
         </div>
         {failed && (
-          <div className="mono text-[10.5px] px-3 py-2" style={{ color: '#e6c068', background: 'rgba(230,192,104,0.10)' }}>
-            The preview could not be shown here. Download the report and open the file in a web browser.
+          <div className="text-[12px] px-3 py-2" style={{ color: 'var(--text-dim)', background: 'rgba(230,192,104,0.10)' }}>
+            The preview could not be shown here. Save the report and open the file in a web browser.
           </div>
         )}
         <iframe ref={frameRef} title="Report preview" srcDoc={html} sandbox="allow-same-origin" onLoad={onLoad}
@@ -558,10 +493,10 @@ function ReportPreview({ html, onClose, onDownload }: { html: string; onClose: (
 
 function SectionStatus({ label, available, hint }: { label: string; available: boolean; hint?: string }) {
   return (
-    <div className="flex items-center gap-2 mono text-[10.5px]">
-      <span style={{ color: available ? '#67d391' : 'var(--text-mute)', width: 12 }}>{available ? '●' : '○'}</span>
-      <span style={{ color: 'var(--text)', minWidth: 180 }}>{label}</span>
-      {hint && <span style={{ color: 'var(--text-mute)', fontSize: 9.5 }}>{hint}</span>}
+    <div className="flex items-baseline gap-2 text-[12px]" style={{ lineHeight: 1.5 }}>
+      <span aria-hidden style={{ color: available ? '#67d391' : 'var(--text-mute)', width: 12 }}>{available ? '●' : '○'}</span>
+      <span className="shrink-0" style={{ color: available ? 'var(--text)' : 'var(--text-dim)', width: 150 }}>{label}</span>
+      {hint && <span className="text-[11px] min-w-0" style={{ color: 'var(--text-mute)' }}>{hint}</span>}
     </div>
   );
 }

@@ -57,6 +57,7 @@ import {
   slabToScene, isolateBoxToScene, inSlab, inBox, viewDepthSpan,
 } from './filterGeometry';
 import { forcedRecordSet } from './forcedRecords';
+import { StrayReachBuilder, isApart, type RingBox, type StrayReach } from './strayReach';
 import {
   drawnPosition, getTreeShift, shiftForView, shiftSlots, subscribeTreeShift, type ShiftView,
 } from './treeShift';
@@ -412,6 +413,10 @@ interface SharedShaderUniforms {
    *  and filtered with (Branches panel). Every node it loads keeps a
    *  reference to this holder; null = none. */
   branch: { current: BranchMarksView | null };
+  /** Not a uniform: which of the isolated tree's far points are apart
+   *  from it (strayReach.ts), read by every node as it loads, and the
+   *  call that has it built again once a burst of loads settles. */
+  stray: { reach: StrayReach | null; stale: (ln: LoadedNode) => void };
   /** Tree Review's pull-apart (treeShift.ts): the view offset of each
    *  moved tree, one RGBA float texel per slot (slot 0 = none), read by
    *  the vertex shader through the per-point slot (aShift). uShiftTexSize
@@ -485,6 +490,7 @@ function createSharedUniforms(): SharedShaderUniforms {
     uDtmSize: { value: new THREE.Vector2(1, 1) },
     relief: 0,
     branch: { current: null },
+    stray: { reach: null, stale: () => {} },
     uShiftTex: { value: shiftTexture(new Float32Array(4), 1, 1) },
     uShiftTexSize: { value: new THREE.Vector2(1, 1) },
     shift: null,
@@ -3178,9 +3184,45 @@ export function NodeStreamer({
   // the latest box without rebuilding the planner closures.
   const subsetPreviewRef = useRef(subsetPreview ?? null);
   subsetPreviewRef.current = subsetPreview ?? null;
+  // Which of the isolated tree's points outside the margin ring are apart
+  // from it (strayReach.ts) — built from every loaded point of the tree,
+  // again when the filters change and, a moment after, when tiles load or
+  // edits land; between rebuilds a newly loaded point beside the reach
+  // counts as joined.
+  const [strayEpoch, setStrayEpoch] = useState(0);
+  const strayTimerRef = useRef<number | null>(null);
+  const buildStrayReachNow = useCallback((f: FilterConfig): StrayReach | null => {
+    const ring = strayRing(f, octree.meta.offset);
+    if (!ring || f.isolateTreeId === null) return null;
+    const isolate = f.isolateTreeId;
+    const b = new StrayReachBuilder(ring);
+    const addNode = (ln: LoadedNode) => {
+      const ids = ln.treeIds, pos = ln.positions, del = ln.deleted;
+      for (let i = 0; i < ids.length; i++) {
+        if (ids[i] !== isolate || (del && del[i])) continue;
+        b.add(pos[i * 3], pos[i * 3 + 2]);
+      }
+    };
+    for (const ln of loadedRef.current.values()) addNode(ln);
+    for (const ln of pendingGpuRef.current) addNode(ln);
+    return b.finish();
+  }, [octree.meta.offset]);
+  /** A node with points of the isolated tree came in or changed: the
+   *  reach is built again shortly, once the burst of loads settles. */
+  const strayReachStale = useCallback((ln: LoadedNode) => {
+    const f = filtersRef.current;
+    if (f.isolateTreeId === null || !f.isolateBox || f.isolateHighlightStrays === false) return;
+    if (!ln.treeIds.includes(f.isolateTreeId)) return;
+    if (strayTimerRef.current !== null) window.clearTimeout(strayTimerRef.current);
+    strayTimerRef.current = window.setTimeout(() => { strayTimerRef.current = null; setStrayEpoch((e) => e + 1); }, 400);
+  }, []);
+  useEffect(() => () => { if (strayTimerRef.current !== null) window.clearTimeout(strayTimerRef.current); }, []);
   /** Shared per-frame uniforms — every per-node material references
    *  these via object identity so one assignment updates all draws. */
   const sharedUniformsRef = useRef<SharedShaderUniforms>(createSharedUniforms());
+  // Freshly loaded nodes ask for the isolated tree's reach to be built
+  // again (strayReach.ts) through the shared holder.
+  sharedUniformsRef.current.stray.stale = strayReachStale;
   // Keep the shared render-state's active tree id + highlight colour in
   // sync so loaders + colourers (incl. freshly-streamed nodes) match.
   sharedUniformsRef.current.activeTreeId = activeTreeId;
@@ -3394,7 +3436,8 @@ export function NodeStreamer({
     // A tree_id edit / merge can flip the filter result (isolate / range
     // / hide-unassigned all key on tree_id), so re-mask after folding —
     // before the colours, which paint the isolated tree's strays.
-    ln.filterPass = applyFilters(ln, filtersRef.current, octree.meta.offset);
+    ln.filterPass = applyFilters(ln, filtersRef.current, octree.meta.offset, sharedUniformsRef.current.stray.reach);
+    strayReachStale(ln);
     applyPreviewClip(ln, subsetPreviewRef.current, octree.meta.offset);
     paintNode(ln, sharedUniformsRef.current, displayRef.current);
     // A point whose tree id changed is drawn where its new tree is.
@@ -3558,9 +3601,13 @@ export function NodeStreamer({
     // top (the Subset panel's drag preview), but that's a separate,
     // transient tool — the tally is about the FILTERS only, so preview
     // clipping is deliberately excluded from it.
+    // The isolated tree's points apart from it, for this ring and what
+    // is loaded now.
+    const reach = buildStrayReachNow(filters);
+    sharedUniformsRef.current.stray.reach = reach;
     const apply = (ln: LoadedNode): number => {
       const hadStrays = ln.strays > 0;
-      const pass = applyFilters(ln, filters, off);
+      const pass = applyFilters(ln, filters, off, reach);
       ln.filterPass = pass;
       applyPreviewClip(ln, subsetPreview ?? null, off);
       const va = ln.geom?.attributes.aVisible as THREE.BufferAttribute | undefined;
@@ -3601,7 +3648,7 @@ export function NodeStreamer({
       }
     }
     if (name && missing.length > 0) void hydrateExtraColumn(missing, name, apply);
-  }, [filters, subsetPreview, octree.meta.offset, hydrateExtraColumn]);
+  }, [filters, subsetPreview, octree.meta.offset, hydrateExtraColumn, buildStrayReachNow, strayEpoch]);
 
   // When the patch store mutates, reset the affected nodes back to
   // their pristine decoded state and reapply the current patches.
@@ -5429,7 +5476,8 @@ async function loadNode(
     // each tile's local slab (the banding bug), or the stretch the user
     // set; and, for the 'height' ramp over height above ground, the
     // terrain the streamer holds.
-    ln.filterPass = applyFilters(ln, filtersRef.current, octree.meta.offset);
+    ln.filterPass = applyFilters(ln, filtersRef.current, octree.meta.offset, shared.stray.reach);
+    shared.stray.stale(ln);
     applyPreviewClip(ln, previewRef.current, octree.meta.offset);
     paintNode(ln, shared, displayRef.current);
     // Tree Review's pull-apart, when something is moved: this node's
@@ -5971,7 +6019,25 @@ export function colorNode(
  *
  *  Returns how many of this node's points passed, so callers can tally a
  *  live match count (Filters panel) without a second per-point pass. */
-export function applyFilters(ln: LoadedNode, f: FilterConfig, offset: [number, number, number]): number {
+/** The margin ring the isolated tree's far points are judged against, in
+ *  the scene's horizontal plane; null when no tree is isolated with a
+ *  box, or the highlight is off. */
+export function strayRing(f: FilterConfig, offset: [number, number, number]): RingBox | null {
+  if (f.isolateTreeId === null || !f.isolateBox || f.isolateHighlightStrays === false) return null;
+  const b = isolateBoxToScene({
+    box: f.isolateBox,
+    anchor: f.isolateAnchor ?? null,
+    margin: f.isolateMargin ?? 0,
+    zRange: f.isolateZRange ?? null,
+  }, offset);
+  return { x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 };
+}
+
+/** `reach`: which of the isolated tree's points outside the ring are
+ *  apart from it (strayReach.ts); only those are marked strays. Null
+ *  marks none — the pseudo node of a deep selection, or before the
+ *  reach is built. */
+export function applyFilters(ln: LoadedNode, f: FilterConfig, offset: [number, number, number], reach: StrayReach | null = null): number {
   const v = ln.visibility;
   const ids = ln.treeIds;
   const cls = ln.classification;
@@ -6168,8 +6234,11 @@ export function applyFilters(ln: LoadedNode, f: FilterConfig, offset: [number, n
   // live match-count readout.
   let passCount = 0;
   // The isolated tree's strays: its points beyond the margin ring,
-  // horizontally (a height band never makes the crown a stray), drawn
-  // large and bright — visibility 2 (FilterConfig.isolateHighlightStrays).
+  // horizontally (a height band never makes the crown a stray), that are
+  // apart from the tree — not joined to it through its own points
+  // (`reach`) — drawn large and bright: visibility 2
+  // (FilterConfig.isolateHighlightStrays). A crown's edge past the ring
+  // keeps the tree's colour.
   const strayBox = ibox !== null && f.isolateHighlightStrays !== false ? ibox : null;
   let strayCount = 0;
   for (let i = 0; i < n; i++) {
@@ -6301,9 +6370,9 @@ export function applyFilters(ln: LoadedNode, f: FilterConfig, offset: [number, n
     }
     if (!pass) { v[i] = 0; continue; }
     passCount++;
-    if (strayBox !== null && id === isolate) {
+    if (strayBox !== null && reach !== null && id === isolate) {
       const sx = pos[i * 3], sz = pos[i * 3 + 2];
-      if (sx < strayBox.x0 || sx > strayBox.x1 || sz < strayBox.z0 || sz > strayBox.z1) {
+      if ((sx < strayBox.x0 || sx > strayBox.x1 || sz < strayBox.z0 || sz > strayBox.z1) && isApart(reach, sx, sz)) {
         v[i] = 2;
         strayCount++;
         continue;

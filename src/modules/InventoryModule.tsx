@@ -1,9 +1,10 @@
 // Inventory module — a stand-level overview of a dataset's segmented
 // trees, computed natively from the octree (the same per-tree metrics the
-// Metrics module uses) and presented in the modern shell look: summary
-// stat cards, DBH + height distributions, a DBH–height allometry scatter,
-// and a spatial tree map. No project.db round-trip — pick a dataset,
-// Analyze, and everything fills in.
+// Metrics module uses): summary stat cards, DBH + height distributions,
+// a DBH–height allometry scatter, and a spatial tree map. No project.db
+// round-trip — pick a dataset, press Analyse the stand, and everything
+// fills in. The left rail says what the tab does, holds the one button
+// and its outcome, and says which area the per-hectare figures use.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useProject } from '../context/ProjectContext';
@@ -18,6 +19,7 @@ import { loadTreeMetrics } from '../metrics/loadMetrics';
 import { DEFAULT_METRIC_PARAMS } from '../metrics/params';
 import { computePlotStats, topHeight, DOMINANT_HEIGHT_BASIS } from '../metrics/plotStats';
 import { useEdgeSetting, edgeCorrectionLabel } from '../metrics/edgeCorrection';
+import { Choice, Err, Lead, Note, Ok, RunButton, Section } from '../components/shell/panelUi';
 
 interface Desktop {
   octreeTreeMetrics?: (dir: string, params: { crownCell: number; bhLow: number; bhHigh: number; dtmCell: number }) => Promise<TreeMetric[]>;
@@ -206,11 +208,21 @@ export default function InventoryModule() {
     }));
   }, [rows, speciesByTree]);
 
+  // The area the per-hectare figures are over, known before a run: the
+  // plot boundary when one is drawn, otherwise the dataset's bounding
+  // box — the same choice `inv` makes below.
+  const standArea = (() => {
+    if (plotBoundary) return { ha: plotAreaHa(plotBoundary), basis: 'boundary' as const };
+    if (!entry) return null;
+    const m2 = Math.max(1e-6, (entry.bboxMax[0] - entry.bboxMin[0]) * (entry.bboxMax[1] - entry.bboxMin[1]));
+    return { ha: m2 / 10000, basis: 'bbox' as const };
+  })();
+
   if (!project) {
     return (
       <Page>
-        <div className="flex-1 flex items-center justify-center mono text-[12px]" style={{ color: 'var(--text-mute)' }}>
-          Open a project to view its inventory.
+        <div className="flex-1 flex items-center justify-center text-[12.5px]" style={{ color: 'var(--text-mute)' }}>
+          Open a project to see its inventory.
         </div>
       </Page>
     );
@@ -219,86 +231,65 @@ export default function InventoryModule() {
   return (
     <Page>
       <div className="flex flex-1 min-h-0">
-        {/* Left rail */}
-        <aside className="shrink-0 flex flex-col gap-4 p-4 overflow-y-auto scroll-thin hairline-r" style={{ width: 288, background: 'var(--wash-1)' }}>
+        {/* Left rail — what the tab does, the dataset, the one button. */}
+        <aside className="shrink-0 flex flex-col gap-3 p-4 overflow-y-auto scroll-thin hairline-r" style={{ width: 300, background: 'var(--wash-1)' }}>
           <div className="flex items-center gap-2">
-            <div className="rounded-md flex items-center justify-center" style={{ width: 28, height: 28, background: 'color-mix(in oklch, var(--accent) 18%, transparent)', border: '1px solid color-mix(in oklch, var(--accent) 45%, transparent)' }}>
+            <div className="rounded-md flex items-center justify-center shrink-0" style={{ width: 28, height: 28, background: 'color-mix(in oklch, var(--accent) 18%, transparent)', border: '1px solid color-mix(in oklch, var(--accent) 45%, transparent)' }}>
               <InvIcon />
             </div>
-            <div>
-              <div className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>Inventory</div>
-              <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>stand summary · distributions · map</div>
-            </div>
+            <div className="text-[15px] font-semibold" style={{ color: 'var(--text)' }}>Inventory</div>
           </div>
+          <Lead>
+            One plot's trees summed up the way a forester reports them — how many, how dense, how tall, how thick —
+            with the distributions and a map behind the figures. Pick a dataset and press <b>Analyse the stand</b>.
+          </Lead>
 
-          <Field label="Dataset">
+          <label className="flex flex-col gap-1">
+            <span className="text-[12px]" style={{ color: 'var(--text-dim)' }}>Dataset</span>
             {list.length === 0 ? (
               listError
-                ? <div className="mono text-[10.5px]" style={{ color: '#e0506b' }}>Could not read this project's datasets: {listError}</div>
-                : <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>No datasets in this project yet.</div>
+                ? <Err>Could not read this project's datasets: {listError}</Err>
+                : <Note>No datasets in this project yet. Open data in the Editor first.</Note>
             ) : (
-              <select
-                value={dir ?? ''}
-                onChange={(e) => setDir(e.target.value || null)}
-                className="w-full px-2.5 py-2 mono text-[12px] rounded-md outline-none"
-                style={inputStyle}
-              >
-                {list.map(l => <option key={l.dir} value={l.dir}>{l.name} · {formatPts(l.pointCount)} pts</option>)}
-              </select>
+              <Choice value={dir ?? ''} onChange={(v) => setDir(v || null)}
+                options={list.map(l => [l.dir, `${l.name} · ${formatPts(l.pointCount)} points`] as [string, string])} />
             )}
-          </Field>
+          </label>
+          {entry && <Note>{entry.scannerType} · {entry.tileCount} octree files</Note>}
 
-          {entry && (
-            <div className="mono text-[9.5px] flex flex-col gap-0.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-              <div>{entry.scannerType} · {entry.tileCount} tiles</div>
-              {inv && Number.isFinite(inv.ha) && (
-                <div>stand ≈ {inv.ha.toFixed(2)} ha ({inv.areaBasis === 'boundary' ? 'plot boundary' : 'bbox estimate'})</div>
-              )}
-            </div>
+          <Note>Needs the ground classified and the trees segmented in the Editor, with the edits saved. Every tree is measured afresh, which takes a minute or more on a large plot.</Note>
+          <RunButton busy={running} disabled={!canRun || running} onClick={() => void analyze()}
+            label="Analyse the stand" busyLabel="Measuring the trees…" pct={pct} cancelStages={['metrics']}
+            title="Measure every tree of this dataset and sum them into the stand figures" />
+          {!desktop?.octreeTreeMetrics && <Note>Needs the desktop build.</Note>}
+          {inv && !running && (
+            <Ok>{inv.n.toLocaleString()} trees · {inv.withDbh.toLocaleString()} with a diameter. Press again after editing the trees.</Ok>
           )}
+          {error && <Err>{error}</Err>}
 
-          <button
-            className="btn btn-primary !h-9 w-full justify-center mono text-[12px]"
-            disabled={!canRun || running}
-            onClick={analyze}
-            title="Compute the per-tree inventory for this dataset"
-          >
-            {running ? `Analyzing… ${Math.round(pct * 100)}%` : 'Analyze inventory'}
-          </button>
-          {running && (
-            <div className="w-full rounded-full overflow-hidden -mt-2" style={{ height: 4, background: 'var(--wash-3)' }}>
-              <div style={{ width: `${Math.round(pct * 100)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.2s' }} />
-            </div>
+          {standArea && Number.isFinite(standArea.ha) && (
+            <Section title="Stand area" sub={`${standArea.ha.toFixed(2)} ha`}>
+              <Note>
+                {standArea.basis === 'boundary'
+                  ? `From the plot boundary drawn in the Editor's Plot boundary panel. Per-hectare figures count the trees inside it, with the ${edgeCorrectionLabel(edgeSetting)} edge correction${inv && inv.nOutside > 0 ? ` — ${inv.nOutside} outside it are not counted` : ''}.`
+                  : "No plot boundary, so the dataset's bounding box is taken as the area and every tree is counted — a rough estimate that overstates a round or irregular plot. Draw the boundary in the Editor's Plot boundary panel for a measured figure."}
+              </Note>
+            </Section>
           )}
-          {!canRun && !running && (
-            <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-              Needs the desktop build and a dataset with ground classified + trees segmented (Editor).
-            </div>
-          )}
-          {error && (
-            <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: 'var(--danger, #e0506b)', background: 'rgba(224,80,107,0.10)', border: '1px solid color-mix(in oklch, var(--danger, #e0506b) 45%, transparent)', lineHeight: 1.5 }}>
-              {error}
-            </div>
-          )}
-          <div className="mono text-[8.5px] mt-auto pt-2" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-            {inv?.areaBasis === 'boundary'
-              ? `Per-hectare figures use the defined plot boundary (set in the Editor's Plot Boundary panel) as stand area, and count the trees inside it with the ${edgeCorrectionLabel(edgeSetting)} edge correction${inv.nOutside > 0 ? ` — ${inv.nOutside} outside it not counted` : ''}.`
-              : "Per-hectare figures use the dataset's horizontal bounding box as stand area and count every tree — a rough estimate for irregular plots. Define a plot boundary in the Editor for a measured figure."}
-          </div>
         </aside>
 
-        {/* Right — dashboard */}
+        {/* Right — the figures, laid out to be read. */}
         <main className="flex-1 min-w-0 overflow-auto scroll-thin p-4">
           {!inv ? (
-            <div className="h-full flex items-center justify-center mono text-[11.5px] px-6 text-center" style={{ color: 'var(--text-mute)', lineHeight: 1.6 }}>
-              {running ? 'Computing inventory…' : 'Pick a dataset and Analyze to see the stand summary, DBH + height distributions, the allometry, and a tree map. Segment trees in the Editor first.'}
+            <div className="h-full flex items-center justify-center text-[12.5px] px-6 text-center" style={{ color: 'var(--text-mute)', lineHeight: 1.6 }}>
+              {running ? 'Measuring the trees…' : 'Pick a dataset and press Analyse the stand: the stand figures, the diameter and height distributions, the height–diameter relation and a tree map appear here.'}
             </div>
           ) : (
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-3">
               {/* Summary cards */}
-              <div className="grid grid-cols-6 gap-2.5">
+              <div className="grid grid-cols-3 xl:grid-cols-6 gap-2.5">
                 <Stat label="Trees" value={inv.n.toLocaleString()} />
-                <Stat label="Stems/ha" value={fmt(inv.stemsPerHa, 0)} sub={inv.areaBasis === 'boundary' ? 'plot boundary' : 'bbox est.'} />
+                <Stat label="Stems/ha" value={fmt(inv.stemsPerHa, 0)} sub={inv.areaBasis === 'boundary' ? 'plot boundary' : 'bbox estimate'} />
                 <Stat label="Mean height" value={fmt(inv.meanHeight, 1)} unit="m" />
                 <Stat label="Dominant height" value={fmt(inv.domHeight, 1)} unit="m" sub={`${DOMINANT_HEIGHT_BASIS} · ${inv.domCount} trees`} />
                 <Stat label="Mean DBH" value={fmt(inv.meanDbh, 1)} unit="cm" sub={`${inv.withDbh}/${inv.n} fit`} />
@@ -306,21 +297,21 @@ export default function InventoryModule() {
               </div>
 
               {/* Distributions + allometry */}
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
                 <Card>
                   {inv.dbhsCm.length > 0
                     ? <MetricHistogram values={inv.dbhsCm} unit="cm" title="DBH distribution" xLabel="DBH" color="#7ee0a8" />
-                    : <ChartEmpty title="DBH distribution" note="No DBH fits — try RANSAC stem fit in Metrics or a denser cloud." />}
+                    : <ChartEmpty title="DBH distribution" note="No tree has a diameter. Check the ground classification, or try Refine the diameters in the Metrics tab." />}
                 </Card>
                 <Card>
                   {inv.heights.length > 0
                     ? <MetricHistogram values={inv.heights} unit="m" title="Height distribution" xLabel="Height" color="#5a9cf0" />
-                    : <ChartEmpty title="Height distribution" note="No height data." />}
+                    : <ChartEmpty title="Height distribution" note="No tree has a height." />}
                 </Card>
                 <Card>
                   {pairs.xs.length >= 2
                     ? <MetricScatter xs={pairs.xs} ys={pairs.ys} xUnit="cm" yUnit="m" title="DBH × height" xLabel="DBH" yLabel="Height" />
-                    : <ChartEmpty title="DBH × height" note="Need trees with both DBH and height." />}
+                    : <ChartEmpty title="DBH × height" note="Needs two or more trees with both a diameter and a height." />}
                 </Card>
               </div>
 
@@ -346,47 +337,31 @@ function Page({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="chip mb-1.5">{label}</div>
-      {children}
-    </div>
-  );
-}
-
 function Card({ children }: { children: React.ReactNode }) {
-  return <div className="panel rounded-xl p-3 overflow-hidden">{children}</div>;
+  return <div className="panel rounded-xl p-3 overflow-hidden min-w-0">{children}</div>;
 }
 
 function ChartEmpty({ title, note }: { title: string; note: string }) {
   return (
     <div className="flex flex-col" style={{ minHeight: 180 }}>
-      <div className="mono text-[11px] mb-1" style={{ color: 'var(--text-dim)' }}>{title}</div>
-      <div className="flex-1 flex items-center justify-center mono text-[10px] text-center px-4" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>{note}</div>
+      <div className="text-[12.5px] font-semibold mb-1" style={{ color: 'var(--text)' }}>{title}</div>
+      <div className="flex-1 flex items-center justify-center text-[11.5px] text-center px-4" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>{note}</div>
     </div>
   );
 }
 
 function Stat({ label, value, unit, sub }: { label: string; value: string; unit?: string; sub?: string }) {
   return (
-    <div className="panel rounded-lg px-3 py-2.5">
-      <div className="mono text-[9.5px] uppercase" style={{ color: 'var(--text-mute)', letterSpacing: '0.06em' }}>{label}</div>
+    <div className="panel rounded-lg px-3 py-2.5 min-w-0">
+      <div className="text-[11.5px] truncate" style={{ color: 'var(--text-mute)' }}>{label}</div>
       <div className="flex items-baseline gap-1 mt-0.5">
         <span className="text-[18px] font-semibold tnum" style={{ color: 'var(--text)' }}>{value}</span>
-        {unit && <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>{unit}</span>}
+        {unit && <span className="text-[11.5px]" style={{ color: 'var(--text-dim)' }}>{unit}</span>}
       </div>
-      {sub && <div className="mono text-[9px] mt-0.5" style={{ color: 'var(--text-mute)' }}>{sub}</div>}
+      {sub && <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--text-mute)' }} title={sub}>{sub}</div>}
     </div>
   );
 }
-
-const inputStyle: React.CSSProperties = {
-  background: 'rgba(0,0,0,0.3)',
-  border: '1px solid var(--line)',
-  color: 'var(--text)',
-  outline: 'none',
-};
 
 function fmt(n: number, dp: number): string {
   if (!Number.isFinite(n)) return '—';

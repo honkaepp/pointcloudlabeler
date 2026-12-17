@@ -1,5 +1,6 @@
 // History / persistence panel — undo, redo, save edits to patches.bin,
-// and export the dataset (with edits applied) to LAS. The save button
+// and export the dataset (with edits applied); baking the edits into the
+// dataset is a maintenance step under More options. The save button
 // surfaces the LIVE save state (saving / saved at HH:MM:SS / error),
 // because an earlier "fire and forget" save silently swallowed WebView2
 // hangs on big patch buffers and cost the user real editing work. Every
@@ -9,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
 import { confirmDialog } from '../../ui/dialogs';
 import { useKeybindings, keySuffix, nameWithKey, formatChord } from '../../state/keybindings'; // the user's own shortcuts
+import { Check, Disclosure, Err, Lead, Note, Ok, Warn } from './panelUi';
 
 export default function HistoryPanel() {
   const { octree, api, dirty, saveStatus, lastSavedAt, saveError, autosaveEnabled, setAutosaveEnabled, reloadActiveOctree } = useOctreeShell();
@@ -41,6 +43,7 @@ export default function HistoryPanel() {
   const [baking, setBaking] = useState(false);
   const [bakeResult, setBakeResult] = useState<{ baked: number; remaining: number; unmatched: number } | null>(null);
   const [bakeError, setBakeError] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
 
   // A "Baked …" line from a previously-open dataset would be misleading
   // once the user switches clouds — drop it along with any stale error.
@@ -94,94 +97,114 @@ export default function HistoryPanel() {
     accent === 'saving'  ? { background: 'var(--wash-2)', borderColor: 'var(--line-strong)' } :
     {};
 
+  const saveKey = keys['file.save'] ? formatChord(keys['file.save']) : '';
+
   return (
-    <div className="flex flex-col gap-2" style={{ width: 230 }}>
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Your edits — tree ids, labels, deleted points — are kept as changes beside the dataset. Undo them, save them,
+        and export the cloud with them. Your original file is never changed.
+      </Lead>
+
       <div className="grid grid-cols-2 gap-1.5">
-        <button className="btn !h-8 justify-center gap-1.5 mono text-[11px]" disabled={!ready} onClick={() => api?.undo()} title={`Undo${keySuffix(keys['edit.undo'])}`}>
+        <button className="btn !h-8 justify-center gap-1.5 text-[12px]" disabled={!ready} onClick={() => api?.undo()} title={`Undo the last edit${keySuffix(keys['edit.undo'])}`}>
           <UndoIcon /> Undo
         </button>
-        <button className="btn !h-8 justify-center gap-1.5 mono text-[11px]" disabled={!ready} onClick={() => api?.redo()} title={`Redo${keySuffix(keys['edit.redo'])}`}>
+        <button className="btn !h-8 justify-center gap-1.5 text-[12px]" disabled={!ready} onClick={() => api?.redo()} title={`Redo${keySuffix(keys['edit.redo'])}`}>
           <RedoIcon /> Redo
         </button>
       </div>
 
-      <button
-        className={`btn !h-8 justify-center gap-1.5 mono text-[11.5px] ${accent === 'primary' ? 'btn-primary' : ''}`}
-        style={style}
-        disabled={disabled}
-        onClick={onClickSave}
-        title={
-          saveStatus === 'error'  ? `Save failed: ${saveError ?? 'unknown error'}. Click to retry.` :
-          saveStatus === 'saving' ? 'Writing patches.bin…' :
-          dirty                   ? `Save edits to patches.bin${keySuffix(keys['file.save'])}` :
-          lastSavedAt             ? `Last saved at ${new Date(lastSavedAt).toLocaleTimeString()}` :
-                                    'No unsaved edits'
-        }
-      >
-        {saveStatus === 'saving' ? <Spinner /> : <SaveIcon />} {label}
-      </button>
-
-      {saveStatus === 'error' && saveError && (
-        <div
-          className="mono text-[10px] px-2 py-1.5 rounded"
-          style={{ color: '#ffb4be', background: 'rgba(224,80,107,0.10)', border: '1px solid color-mix(in oklch, var(--danger, #e0506b) 45%, transparent)', lineHeight: 1.45 }}
-          title={saveError}
+      <div className="flex flex-col gap-2">
+        <button
+          className={`btn !h-9 justify-center gap-1.5 text-[12.5px] font-semibold ${accent === 'primary' ? 'btn-primary' : ''}`}
+          style={style}
+          disabled={disabled}
+          onClick={onClickSave}
+          title={
+            saveStatus === 'error'  ? `Save failed: ${saveError ?? 'unknown error'}. Click to retry.` :
+            saveStatus === 'saving' ? 'Writing patches.bin…' :
+            dirty                   ? `Save edits to patches.bin${keySuffix(keys['file.save'])}` :
+            lastSavedAt             ? `Last saved at ${new Date(lastSavedAt).toLocaleTimeString()}` :
+                                      'No unsaved edits'
+          }
         >
-          {saveError.length > 200 ? `${saveError.slice(0, 200)}…` : saveError}
-        </div>
-      )}
-
-      <label
-        className="flex items-center gap-1.5 mono text-[10px] px-0.5"
-        style={{ color: 'var(--text-dim)', cursor: 'pointer', userSelect: 'none' }}
-        title={`When on, unsaved edits are flushed to disk in the background after sitting dirty for 2 minutes — protection against a crash or power cut. When off, only manual saves (the button${keys['file.save'] ? ` or ${formatChord(keys['file.save'])}` : ''}) write, and closing without saving discards the session's edits.`}
-      >
-        <input
-          type="checkbox"
+          {saveStatus === 'saving' ? <Spinner /> : <SaveIcon />} {label}
+          {dirty && saveStatus !== 'saving' && saveKey && <Kbd>{saveKey}</Kbd>}
+        </button>
+        {saveStatus === 'error' && saveError && (
+          <div title={saveError}>
+            <Err>{saveError.length > 200 ? `${saveError.slice(0, 200)}…` : saveError}</Err>
+          </div>
+        )}
+        <Check
           checked={autosaveEnabled}
-          onChange={(e) => setAutosaveEnabled(e.target.checked)}
-        />
-        Autosave edits (2 min)
-      </label>
-
-      <button
-        className="btn !h-8 justify-center gap-1.5 mono text-[11.5px]"
-        disabled={!canBake || baking}
-        onClick={onClickBake}
-        title="Fold accumulated tree_id + semantic edits into octree.bin and shrink patches.bin. Resets undo/redo history; deletions are unaffected."
-      >
-        {baking ? <Spinner /> : <BakeIcon />} {baking ? 'Baking…' : 'Bake edits to disk'}
-      </button>
-
-      {bakeResult && !baking && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded" style={{ color: bakeResult.unmatched > 0 ? '#ffb4be' : 'var(--text-mute)', background: bakeResult.unmatched > 0 ? 'rgba(224,80,107,0.10)' : undefined, border: bakeResult.unmatched > 0 ? '1px solid color-mix(in oklch, var(--danger, #e0506b) 45%, transparent)' : undefined, lineHeight: 1.45 }}>
-          Baked {bakeResult.baked.toLocaleString()} corrections into the dataset
-          {bakeResult.remaining > 0 && <> · {bakeResult.remaining.toLocaleString()} deletion/deadwood records left in the overlay</>}
-          {bakeResult.unmatched > 0 && (
-            <><br />⚠ {bakeResult.unmatched.toLocaleString()} edits matched no point — nothing was dropped (the overlay was kept intact). Please report this.</>
-          )}
-        </div>
-      )}
-      {bakeError && (
-        <div
-          className="mono text-[10px] px-2 py-1.5 rounded"
-          style={{ color: '#ffb4be', background: 'rgba(224,80,107,0.10)', border: '1px solid color-mix(in oklch, var(--danger, #e0506b) 45%, transparent)', lineHeight: 1.45 }}
-          title={bakeError}
+          onChange={setAutosaveEnabled}
+          title={`When on, unsaved edits are flushed to disk in the background after sitting dirty for 2 minutes — protection against a crash or power cut. When off, only manual saves (the button${saveKey ? ` or ${saveKey}` : ''}) write, and closing without saving discards the session's edits.`}
         >
-          {bakeError.length > 200 ? `${bakeError.slice(0, 200)}…` : bakeError}
-        </div>
-      )}
+          Autosave edits (2 min)
+        </Check>
+        <Note>
+          {autosaveEnabled
+            ? 'Unsaved edits are saved by themselves once they have waited two minutes.'
+            : <>Only a save writes your edits; closing without saving loses them.</>}
+        </Note>
+      </div>
 
-      <button
-        className="btn !h-8 justify-center gap-1.5 mono text-[11.5px]"
-        disabled={!ready}
-        onClick={() => api?.exportLas()}
-        title="Save, then export the cloud as LAS, LAZ, TXT, PLY or E57 — every edit and column along"
-      >
-        <ExportIcon /> Export cloud
-      </button>
+      <div className="h-px" style={{ background: 'var(--line)' }} />
+
+      <div className="flex flex-col gap-1.5">
+        <button
+          className="btn !h-8 justify-center gap-1.5 text-[12px]"
+          disabled={!ready}
+          onClick={() => api?.exportLas()}
+          title={`Save, then export the cloud as LAS, LAZ, TXT, PLY or E57 — every edit and column along${keySuffix(keys['file.export'])}`}
+        >
+          <ExportIcon /> Export cloud…
+        </button>
+        <Note>Saves first, then writes LAS, LAZ, TXT, PLY or E57 with every edit and column. Deleted points are left out.</Note>
+      </div>
+
+      <Disclosure title="More options" open={more} setOpen={setMore} summary="bake the edits into the dataset">
+        <Note>
+          A long correction session makes the edit file grow. Baking writes the tree-id and stem/branch/leaf corrections
+          into the dataset itself and takes them out of the edit file; deleted points and deadwood labels stay as they are.
+        </Note>
+        <Warn>Saves first. Clears the undo history and cannot be undone.</Warn>
+        <button
+          className="btn !h-8 justify-center gap-1.5 text-[12px]"
+          disabled={!canBake || baking}
+          onClick={onClickBake}
+          title="Fold accumulated tree_id + semantic edits into octree.bin and shrink patches.bin. Resets undo/redo history; deletions are unaffected."
+        >
+          {baking ? <Spinner /> : <BakeIcon />} {baking ? 'Baking…' : 'Bake edits to disk…'}
+        </button>
+        {bakeResult && !baking && (
+          <>
+            <Ok>
+              Baked {bakeResult.baked.toLocaleString()} corrections into the dataset
+              {bakeResult.remaining > 0 && <> · {bakeResult.remaining.toLocaleString()} deletion and deadwood records left in the edit file</>}
+            </Ok>
+            {bakeResult.unmatched > 0 && (
+              <Err>
+                {bakeResult.unmatched.toLocaleString()} edits matched no point. Nothing was dropped: the edit file was kept whole.
+                Please report this.
+              </Err>
+            )}
+          </>
+        )}
+        {bakeError && (
+          <div title={bakeError}>
+            <Err>{bakeError.length > 200 ? `${bakeError.slice(0, 200)}…` : bakeError}</Err>
+          </div>
+        )}
+      </Disclosure>
     </div>
   );
+}
+
+function Kbd({ children }: { children: React.ReactNode }) {
+  return <kbd className="kbd" style={{ fontSize: 10.5 }}>{children}</kbd>;
 }
 
 /** "12 s ago" / "3 min ago" / "1 h ago" — Tree Review uses the same form. */

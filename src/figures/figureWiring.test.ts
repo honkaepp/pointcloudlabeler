@@ -139,7 +139,7 @@ describe('the figure exporter', () => {
     // An id one of the two does not have is refused, not rendered as an
     // empty half.
     expect(module_).toMatch(/the comparison would have an empty column/);
-    expect(module_).toMatch(/isolate, in both columns/);
+    expect(module_).toMatch(/Only one tree, in both columns/);
     expect(read('src/figures/figureSession.ts')).toMatch(/cmpIsolate: false, cmpTreeId: 1, cmpIsolateMargin: 1,/);
   });
 

@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs';
 import { stripComments } from '../testing/sourceScan';
 import { ViewCamera, isOrtho, orthoHalfHeight, orthoSizingDistance, syncOrtho, unitsPerPixel } from './viewCamera';
 import { formatLength, niceLength, northAngle } from './ViewHud';
-import { applyFilters, colorNode, type LoadedNode } from './OctreeView';
+import { applyFilters, colorNode, strayRing, type LoadedNode } from './OctreeView';
+import { buildStrayReach } from './strayReach';
 import { admits, refines } from './lodPlanner';
 import { DEFAULT_FILTERS, type FilterConfig } from '../components/shell/OctreeShellContext';
 import { sectionPose } from '../components/shell/SlabPanel';
@@ -146,12 +147,13 @@ describe('the parallel projection', () => {
     // whatever the budget (the renderer draws forced nodes whole).
     expect(admits({ isRoot: false, forced: true, wasVisible: false, weight: 0, plannedPoints: 1e9, pointBudget: 1 })).toBe(true);
     expect(refines(1e9, 1, true)).toBe(true);
-    // Points of tree 7 inside the margin ring, one 10 m east of it, and
-    // one of another tree out there too.
-    const n = 4;
-    const positions = Float32Array.from([0, 1, 0, 1, 1, -1, 10, 1, 0, 10, 1, 0.5]);
+    // Points of tree 7 inside the margin ring, one 10 m east of it, one of
+    // another tree out there too, and tree 7's crown running on just past
+    // the ring (2.4 m inside it, 2.9 m outside, joined).
+    const n = 6;
+    const positions = Float32Array.from([0, 1, 0, 1, 1, -1, 10, 1, 0, 10, 1, 0.5, 2.4, 1, 0, 2.9, 1, 0]);
     const ln = {
-      positions, treeIds: Int32Array.from([7, 7, 7, 8]), classification: new Uint8Array(n), deleted: null,
+      positions, treeIds: Int32Array.from([7, 7, 7, 8, 7, 7]), classification: new Uint8Array(n), deleted: null,
       visibility: new Uint8Array(n), strays: 0, semantic: null, intensity: new Uint16Array(n), extras: {},
       standingDeadwood: null, layingDeadwood: null, tile: 0, record: 0,
     } as unknown as LoadedNode;
@@ -159,15 +161,23 @@ describe('the parallel projection', () => {
       ...DEFAULT_FILTERS, isolateTreeId: 7, isolateBox: [[-2, -2, 0], [2, 2, 20]], isolateMargin: 0.5,
       isolateShowOthers: true,
     };
-    // (the other tree's point out there is clipped by the ring as before)
-    expect(applyFilters(ln, f, [0, 0, 0])).toBe(3);
-    expect(Array.from(ln.visibility)).toEqual([1, 1, 2, 0]);
+    // Only the point apart from the tree is a stray: the crown past the
+    // ring is joined to it (strayReach.ts). The other tree's point out
+    // there is clipped by the ring as before.
+    const ring = strayRing(f, [0, 0, 0])!;
+    const reach = buildStrayReach([0, 0, 1, -1, 10, 0, 2.4, 0, 2.9, 0], ring);
+    expect(applyFilters(ln, f, [0, 0, 0], reach)).toBe(5);
+    expect(Array.from(ln.visibility)).toEqual([1, 1, 2, 0, 1, 1]);
     expect(ln.strays).toBe(1);
-    // off by the toggle: drawn as any other point
-    applyFilters(ln, { ...f, isolateHighlightStrays: false }, [0, 0, 0]);
-    expect(Array.from(ln.visibility)).toEqual([1, 1, 1, 0]);
-    // painted bright yellow, unless selected, and never depth-cued
+    // before the reach is built, none is marked
     applyFilters(ln, f, [0, 0, 0]);
+    expect(Array.from(ln.visibility)).toEqual([1, 1, 1, 0, 1, 1]);
+    // off by the toggle: drawn as any other point, and no ring to judge by
+    applyFilters(ln, { ...f, isolateHighlightStrays: false }, [0, 0, 0], reach);
+    expect(Array.from(ln.visibility)).toEqual([1, 1, 1, 0, 1, 1]);
+    expect(strayRing({ ...f, isolateHighlightStrays: false }, [0, 0, 0])).toBeNull();
+    // painted bright yellow, unless selected, and never depth-cued
+    applyFilters(ln, f, [0, 0, 0], reach);
     const geom = new THREE.BufferGeometry();
     geom.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(n * 3), 3, true));
     Object.assign(ln, { geom, dim: new Uint8Array(n), selection: null, returnNumber: new Uint8Array(n) });
@@ -175,7 +185,7 @@ describe('the parallel projection', () => {
     const c = geom.attributes.color.array as Uint8Array;
     expect(Array.from(c.slice(6, 9))).toEqual([255, 219, 38]);
     expect(Array.from(c.slice(0, 3))).toEqual([255, 0, 255]);
-    ln.selection = Uint8Array.from([0, 0, 1, 0]);
+    ln.selection = Uint8Array.from([0, 0, 1, 0, 0, 0]);
     colorNode(ln, 'tree_id', 'viridis', { tree: 7, standing: 0, laying: 0 }, [255, 0, 255], undefined, {}, [120, 120, 120]);
     expect(Array.from(c.slice(6, 9))).toEqual([230, 30, 50]);
     // the shader draws them at least six pixels across; every "is it

@@ -17,6 +17,8 @@ import { useOctreeShell } from './OctreeShellContext';
 import { panelScope, usePanelState } from './panelSession';
 import { csvNum, csvBlob } from '../../io/csv';
 import { saveCsvFile } from '../../io/saveDownload';
+import { Err, Lead, LinkBtn, Note } from './panelUi';
+import { PickButton, Slider } from './measureUi';
 
 interface CenterlineSample {
   hag: number; centerX: number; centerY: number; z: number;
@@ -46,7 +48,7 @@ interface SavedHandle extends TreeHandle {
 }
 
 export default function TreeHandlePanel() {
-  const { octree, setWorldPicker, analysisLayers, addAnalysisLayer, setAnalysisLayerVisible, removeAnalysisLayer } = useOctreeShell();
+  const { octree, setWorldPicker, analysisLayers, addAnalysisLayer, setAnalysisLayerVisible, removeAnalysisLayer, togglePanel, visiblePanels } = useOctreeShell();
   // Every handle's fitted centreline, as ONE layer in the Layers panel:
   // hidden, shown, saved with the dataset or removed there, and kept in
   // step with the handle list here.
@@ -169,50 +171,47 @@ export default function TreeHandlePanel() {
     void saveCsvFile(rows, 'tree-handles.csv');
   }, [handles, georeferenced]);
 
+  const canPick = !!desktop?.octreeClickToMeasureTree && !!octree?.dir;
+
   return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 360 }}>
+    <div className="flex flex-col gap-3">
+      <Lead>
+        One click on a stem measures the whole tree: DBH, height, crown, lean, and a centreline drawn up the stem.
+        Needs the ground classified, but no segmentation.
+      </Lead>
+      {!canPick && !busy && <Err>{octree?.dir ? 'This needs the desktop build.' : 'Open a dataset first.'}</Err>}
+
+      <Slider label="Search radius" value={cylRadiusCm} min={50} max={500} step={10} unit="cm" disabled={busy}
+        onChange={(v) => setCylRadiusCm(Math.round(v))}
+        hint="The cylinder around the click that is read. Wide enough for the crown; narrower in a dense stand, where a neighbour's crown would raise the height. The DBH itself is fitted within 50 cm of the click." />
+
+      <PickButton picking={picking} busy={busy} disabled={!canPick} onPick={armPicker} onCancel={cancelPick}
+        label="Pick a stem" pickingLabel="Click any point on a stem…" busyLabel="Measuring the tree…"
+        title="Then click any point on a stem in the view" />
       {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>{error}</div>
+        <>
+          <Err>{error}</Err>
+          {/ground|dtm/i.test(error) && (
+            <Note>
+              Classify the ground first, in{' '}
+              <LinkBtn onClick={() => { if (!visiblePanels.has('ground')) togglePanel('ground'); }}>Terrain</LinkBtn>.
+            </Note>
+          )}
+        </>
       )}
 
-      <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-        <div className="flex items-center gap-1.5">
-          <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}>Search radius</label>
-          <input type="range" min={50} max={500} step={10}
-            value={cylRadiusCm} onChange={(e) => setCylRadiusCm(parseInt(e.target.value, 10))}
-            className="flex-1" disabled={busy} />
-          <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{cylRadiusCm} cm</span>
-        </div>
-        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-          Cylinder around the click XY for the whole pass. The DBH fit
-          uses a narrower 50 cm sub-radius. Widen for very large stems
-          or to capture more crown.
-        </div>
-      </div>
-
-      <button
-        className="btn !h-8 mono text-[11.5px] justify-center"
-        disabled={!desktop?.octreeClickToMeasureTree || !octree?.dir || busy}
-        onClick={picking ? cancelPick : armPicker}
-        style={{
-          background: picking ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : undefined,
-          color: picking ? 'var(--accent)' : undefined,
-          borderColor: picking ? 'var(--accent)' : undefined,
-        }}
-      >
-        {busy ? 'Measuring…' : picking ? 'Click a stem · (click here to cancel)' : 'Pick a stem'}
-      </button>
-
-      {handles.length > 0 && (
+      {handles.length > 0 ? (
         <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-          <div className="px-2 py-1 mono text-[10px] flex items-center justify-between"
-            style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
-            <span>Tree handles ({handles.length})</span>
-            <div className="flex items-center gap-1">
-              <button className="btn !h-5 !px-1.5 mono text-[10px]" onClick={toggleOverlay} disabled={!clickLayer}
-                title={clickLayer?.visible ? 'Take the centrelines off the viewport; the handles stay' : 'Show the centrelines again'}>
-                {clickLayer?.visible ? 'Hide line' : 'Show line'}</button>
-              <button className="btn !h-5 !px-1.5 mono text-[10px]" onClick={exportCsv}>CSV</button>
+          <div className="px-2.5 py-1.5 flex items-center justify-between gap-2"
+            style={{ background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
+            <span className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>Trees ({handles.length})</span>
+            <div className="flex items-center gap-3">
+              {clickLayer && (
+                <LinkBtn onClick={toggleOverlay}
+                  title={clickLayer.visible ? 'Take the centrelines off the view; the trees stay' : 'Show the centrelines again'}>
+                  {clickLayer.visible ? 'Hide centrelines' : 'Show centrelines'}</LinkBtn>
+              )}
+              <LinkBtn onClick={exportCsv} title="tree-handles.csv, every tree">Save as CSV</LinkBtn>
             </div>
           </div>
           <div className="max-h-[420px] overflow-y-auto scroll-thin">
@@ -221,17 +220,11 @@ export default function TreeHandlePanel() {
             ))}
           </div>
         </div>
-      )}
-
-      {handles.length === 0 && !picking && (
-        <div className="mono text-[10.5px] px-1.5 py-2" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
-          Click "Pick a stem", then click any point on a rendered stem.
-          One streaming pass collects the points around the click and
-          reports DBH, height, base elevation, crown radius + base, lean
-          angle + bearing, plus a centreline polyline drawn in the
-          viewport. Requires the Terrain panel to have been run first
-          (needs the DTM).
-        </div>
+      ) : !picking && (
+        <Note>
+          Each tree is listed with its DBH and height, crown radius and crown base, and the angle and direction it leans.
+          The row&rsquo;s edge is green when the DBH slice was seen all round, yellow from one side, red when barely seen.
+        </Note>
       )}
     </div>
   );
@@ -244,38 +237,25 @@ function HandleRow({ h, onRemove, georeferenced }: { h: SavedHandle; onRemove: (
     h.dbhCoverage >= 0.5  ? '#e6c068' : '#e0817b';
   const leanColor = h.leanDeg >= 10 ? '#e0817b' : h.leanDeg >= 5 ? '#e6c068' : 'var(--text-dim)';
   const bearingLabel = compassLabel(h.leanBearingDeg, georeferenced);
+  const dot = <span style={{ color: 'var(--text-dim)' }}> · </span>;
   return (
-    <div className="flex flex-col gap-0.5 px-2 py-1.5"
+    <div className="flex flex-col gap-0.5 px-2.5 py-1.5"
       style={{ borderBottom: '1px solid var(--line)', borderLeft: `3px solid ${dbhCovColor}` }}>
-      <div className="flex items-center gap-2 mono text-[11px]">
-        <span style={{ color: 'var(--text)', minWidth: 64 }}>{h.label}</span>
-        <span style={{ color: 'var(--accent)' }}>Ø {dbhCm > 0 ? `${dbhCm.toFixed(1)} cm` : '—'}</span>
-        <span style={{ color: 'var(--text-dim)' }}>·</span>
-        <span style={{ color: 'var(--text)' }}>{h.height.toFixed(1)} m</span>
+      <div className="flex items-baseline gap-2">
+        <span className="text-[12px]" style={{ color: 'var(--text)', minWidth: 52 }}>{h.label}</span>
+        <span className="mono text-[13px] font-semibold" style={{ color: 'var(--accent)' }}>Ø {dbhCm > 0 ? `${dbhCm.toFixed(1)} cm` : '—'}</span>
+        <span className="mono text-[12.5px]" style={{ color: 'var(--text)' }}>{h.height.toFixed(1)} m</span>
         <span className="flex-1" />
-        <button className="btn !h-5 !px-1.5 mono text-[9.5px]" onClick={onRemove} title="Remove">✕</button>
+        <button className="btn !h-6 !px-2 text-[11px]" onClick={onRemove} title="Remove this tree">✕</button>
       </div>
-      <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-        crown r {h.crownRadius.toFixed(2)} m
-        <span style={{ color: 'var(--text-dim)' }}> · </span>
-        crown base {h.crownBase.toFixed(1)} m
-        <span style={{ color: 'var(--text-dim)' }}> · </span>
+      <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-mute)' }}>
+        crown radius {h.crownRadius.toFixed(2)} m{dot}crown base {h.crownBase.toFixed(1)} m{dot}
         lean <span style={{ color: leanColor }}>{h.leanDeg.toFixed(1)}°</span>
-        {h.leanDeg >= 0.1 && (
-          <>
-            <span style={{ color: 'var(--text-dim)' }}> → </span>
-            <span style={{ color: 'var(--text-dim)' }}>{bearingLabel}</span>
-          </>
-        )}
+        {h.leanDeg >= 0.1 && <span style={{ color: 'var(--text-dim)' }}> → {bearingLabel}</span>}
       </div>
-      <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-        base z {h.baseZ.toFixed(2)} m
-        <span style={{ color: 'var(--text-dim)' }}> · </span>
-        DBH coverage <span style={{ color: dbhCovColor }}>{(h.dbhCoverage * 100).toFixed(0)} %</span>
-        <span style={{ color: 'var(--text-dim)' }}> · </span>
-        n = {h.pointCount.toLocaleString()}
-        <span style={{ color: 'var(--text-dim)' }}> · </span>
-        chain {h.centerline.length}
+      <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-mute)' }}>
+        ground at z {h.baseZ.toFixed(2)} m{dot}DBH coverage <span style={{ color: dbhCovColor }}>{(h.dbhCoverage * 100).toFixed(0)} %</span>{dot}
+        {h.pointCount.toLocaleString()} points{dot}centreline {h.centerline.length} circles
       </div>
     </div>
   );

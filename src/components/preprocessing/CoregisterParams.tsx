@@ -14,7 +14,8 @@
 // NumberField for why a number in state cannot be typed into.
 
 import { useState } from 'react';
-import NumberField, { parseCount, parseNum } from '../NumberField';
+import { parseCount, parseNum } from '../NumberField';
+import { Disclosure, LinkBtn } from '../shell/panelUi';
 
 export const COREG_DEFAULTS = {
   // --- Sphere targets (detection) ---
@@ -112,106 +113,105 @@ export default function CoregisterParams({ p, setP }: Props) {
     .filter(k => p[k] !== COREG_DEFAULTS[k]).length;
 
   return (
-    <div className="mt-2" style={{ borderTop: '1px solid var(--line)', paddingTop: 8 }}>
-      <div className="flex items-center gap-2">
-        <button
-          className="mono text-[10.5px] px-1.5 py-0.5 rounded-sm"
-          style={{ color: 'var(--text-dim)', border: '1px solid var(--line)' }}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? '▾' : '▸'} Parameters
-        </button>
-        <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-          {changed === 0 ? 'defaults (the vendor\'s, where the quantity transfers)' : `${changed} changed from default`}
-        </span>
-        {changed > 0 && (
-          <button
-            className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm ml-auto"
-            style={{ color: 'var(--text-dim)', border: '1px solid var(--line)' }}
-            onClick={() => setP({ ...COREG_DEFAULTS })}
-          >
-            Reset
-          </button>
-        )}
+    <Disclosure title="More options — target detection, matching and adjustment" open={open} setOpen={setOpen}
+      summary={changed === 0 ? 'as recommended' : `${changed} changed`}>
+      <div className="text-[11px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
+        Every threshold the steps above use. The defaults are the scanner vendor's own where the quantity transfers, and
+        are meant to be used untouched; a plot with thick undergrowth, a scanner at another range, or a stand whose only
+        usable plane is the ground may need others.
+        {changed > 0 && <> <LinkBtn onClick={() => setP({ ...COREG_DEFAULTS })}>Reset to the defaults</LinkBtn></>}
       </div>
+      <Group label="Sphere targets — detection">
+        <Row>
+          <Field label="r min (m)" value={p.sphRMin} onChange={set('sphRMin')} title="Smallest sphere radius accepted. The common targets are 7.5 and 14.5 cm." />
+          <Field label="r max (m)" value={p.sphRMax} onChange={set('sphRMax')} />
+          <Field label="RMSE / r" value={p.sphRmseRelMax} onChange={set('sphRmseRelMax')} title="Max sphere-fit RMSE as a fraction of the radius." />
+        </Row>
+        <Row>
+          <Field label="min cluster pts" value={p.sphMinClusterPoints} onChange={set('sphMinClusterPoints')} />
+          <Field label="voxel (m)" value={p.sphVoxelSize} onChange={set('sphVoxelSize')} title="Candidate search cell — roughly the target diameter." />
+        </Row>
+      </Group>
 
-      {open && (
-        <div className="flex flex-col gap-2 mt-2">
-          <Group label="Sphere targets — detection">
-            <Row>
-              <NumberField label="r min (m)" value={p.sphRMin} onChange={set('sphRMin')} title="Smallest sphere radius accepted. The common targets are 7.5 and 14.5 cm." />
-              <NumberField label="r max (m)" value={p.sphRMax} onChange={set('sphRMax')} />
-              <NumberField label="RMSE / r" value={p.sphRmseRelMax} onChange={set('sphRmseRelMax')} title="Max sphere-fit RMSE as a fraction of the radius." />
-            </Row>
-            <Row>
-              <NumberField label="min cluster pts" value={p.sphMinClusterPoints} onChange={set('sphMinClusterPoints')} />
-              <NumberField label="voxel (m)" value={p.sphVoxelSize} onChange={set('sphVoxelSize')} title="Candidate search cell — roughly the target diameter." />
-            </Row>
-          </Group>
+      <Group label="Sphere targets — matching">
+        <Row>
+          <Field label="radius tol (m)" value={p.sphRadiusTol} onChange={set('sphRadiusTol')} title="Two spheres can only pair if their radii agree this closely. The default sits well inside the 7 cm gap between the two common sizes." />
+          <Field label="inlier tol (m)" value={p.sphInlierTol} onChange={set('sphInlierTol')} />
+          <Field label="RANSAC iters" value={p.sphIterations} onChange={set('sphIterations')} />
+        </Row>
+      </Group>
 
-          <Group label="Sphere targets — matching">
-            <Row>
-              <NumberField label="radius tol (m)" value={p.sphRadiusTol} onChange={set('sphRadiusTol')} title="Two spheres can only pair if their radii agree this closely. The default sits well inside the 7 cm gap between the two common sizes." />
-              <NumberField label="inlier tol (m)" value={p.sphInlierTol} onChange={set('sphInlierTol')} />
-              <NumberField label="RANSAC iters" value={p.sphIterations} onChange={set('sphIterations')} />
-            </Row>
-          </Group>
+      <Group label="Plane patches — extraction">
+        <Row>
+          <Field label="voxel (m)" value={p.plVoxelSize} onChange={set('plVoxelSize')} title="the vendor's voxelExtractor.voxelSize = 0.50 m." />
+          <Field label="planarity max" value={p.plPlanarityMax} onChange={set('plPlanarityMax')} title="λ_min / Σλ per voxel. Ours, NOT the vendor's planeThreshold — a different ratio of different quantities." />
+          <Field label="min pts / voxel" value={p.plMinVoxelPoints} onChange={set('plMinVoxelPoints')} title="Ours: the vendor's 5 counts points at full scan density, and this runs on a 200 k subsample." />
+        </Row>
+        <Row>
+          <Field label="grow angle (°)" value={p.plNormalAngleTolDeg} onChange={set('plNormalAngleTolDeg')} title="Region-growing tolerance between neighbouring voxels. Ours: the vendor splits this into two merge stages." />
+          <Field label="min pts / patch" value={p.plMinPatchPoints} onChange={set('plMinPatchPoints')} />
+          <Field label="max std dev (m)" value={p.plMaxStdDev} onChange={set('plMaxStdDev')} title="the vendor's planeExtractor.maxStdDev = 0.03 m. Catches two parallel surfaces merged into one patch, which the eigenvalue ratio cannot." />
+        </Row>
+        <Row>
+          <Field label="min size (m)" value={p.plMinSize} onChange={set('plMinSize')} title="the vendor's planeExtractor.minSize = 0.125 m, on the longer side of the patch." />
+          <Field label="max size (m, 0 = none)" value={p.plMaxSize} onChange={set('plMaxSize')} title="The vendor's 5 m bounds the pieces its extractor cuts a surface INTO; ours grows one patch per surface, so a ceiling deletes a 6 m ground plane instead of splitting it. Default off." />
+        </Row>
+      </Group>
 
-          <Group label="Plane patches — extraction">
-            <Row>
-              <NumberField label="voxel (m)" value={p.plVoxelSize} onChange={set('plVoxelSize')} title="the vendor's voxelExtractor.voxelSize = 0.50 m." />
-              <NumberField label="planarity max" value={p.plPlanarityMax} onChange={set('plPlanarityMax')} title="λ_min / Σλ per voxel. Ours, NOT the vendor's planeThreshold — a different ratio of different quantities." />
-              <NumberField label="min pts / voxel" value={p.plMinVoxelPoints} onChange={set('plMinVoxelPoints')} title="Ours: the vendor's 5 counts points at full scan density, and this runs on a 200 k subsample." />
-            </Row>
-            <Row>
-              <NumberField label="grow angle (°)" value={p.plNormalAngleTolDeg} onChange={set('plNormalAngleTolDeg')} title="Region-growing tolerance between neighbouring voxels. Ours: the vendor splits this into two merge stages." />
-              <NumberField label="min pts / patch" value={p.plMinPatchPoints} onChange={set('plMinPatchPoints')} />
-              <NumberField label="max std dev (m)" value={p.plMaxStdDev} onChange={set('plMaxStdDev')} title="the vendor's planeExtractor.maxStdDev = 0.03 m. Catches two parallel surfaces merged into one patch, which the eigenvalue ratio cannot." />
-            </Row>
-            <Row>
-              <NumberField label="min size (m)" value={p.plMinSize} onChange={set('plMinSize')} title="the vendor's planeExtractor.minSize = 0.125 m, on the longer side of the patch." />
-              <NumberField label="max size (m, 0 = none)" value={p.plMaxSize} onChange={set('plMaxSize')} title="The vendor's 5 m bounds the pieces its extractor cuts a surface INTO; ours grows one patch per surface, so a ceiling deletes a 6 m ground plane instead of splitting it. Default off." />
-            </Row>
-          </Group>
+      <Group label="Plane patches — matching">
+        <Row>
+          <Field label="max planarity" value={p.pmMaxPlanarity} onChange={set('pmMaxPlanarity')} />
+          <Field label="min extent (m)" value={p.pmMinExtent} onChange={set('pmMinExtent')} title="On the patch's diagonal, unlike the extractor's min size." />
+          <Field label="angle tol (°)" value={p.pmNormalAngleTolDeg} onChange={set('pmNormalAngleTolDeg')} title="the vendor's planeMatcher.maxAngleDifference = 2.5°." />
+        </Row>
+        <Row>
+          <Field label="dist tol (m)" value={p.pmCentroidDistTol} onChange={set('pmCentroidDistTol')} title="the vendor's planeMatcher.maxDistance = 0.25 m. Tighter than the pose error a registration starts from rejects the matches it is meant to find." />
+          <Field label="RANSAC iters" value={p.pmIterations} onChange={set('pmIterations')} />
+          <Field label="samples / pair" value={p.pmSamplesPerPair} onChange={set('pmSamplesPerPair')} />
+        </Row>
+      </Group>
 
-          <Group label="Plane patches — matching">
-            <Row>
-              <NumberField label="max planarity" value={p.pmMaxPlanarity} onChange={set('pmMaxPlanarity')} />
-              <NumberField label="min extent (m)" value={p.pmMinExtent} onChange={set('pmMinExtent')} title="On the patch's diagonal, unlike the extractor's min size." />
-              <NumberField label="angle tol (°)" value={p.pmNormalAngleTolDeg} onChange={set('pmNormalAngleTolDeg')} title="the vendor's planeMatcher.maxAngleDifference = 2.5°." />
-            </Row>
-            <Row>
-              <NumberField label="dist tol (m)" value={p.pmCentroidDistTol} onChange={set('pmCentroidDistTol')} title="the vendor's planeMatcher.maxDistance = 0.25 m. Tighter than the pose error a registration starts from rejects the matches it is meant to find." />
-              <NumberField label="RANSAC iters" value={p.pmIterations} onChange={set('pmIterations')} />
-              <NumberField label="samples / pair" value={p.pmSamplesPerPair} onChange={set('pmSamplesPerPair')} />
-            </Row>
-          </Group>
-
-          <Group label="Adjustment (MSA) + ICP">
-            <Row>
-              <NumberField label="max iters" value={p.msaMaxIters} onChange={set('msaMaxIters')} title="the vendor's lsqFitter.maxIterations = 1000. A cap: the RMSE test normally stops it far sooner." />
-              <NumberField label="λ initial" value={p.msaLambdaInit} onChange={set('msaLambdaInit')} title="Levenberg-Marquardt damping at the first step." />
-              <NumberField label="RMSE ε" value={p.msaRmseEps} onChange={set('msaRmseEps')} title="the vendor's lsqFitter.tolerance = 1e-6." />
-            </Row>
-            <Row>
-              <NumberField label="ICP sample pts" value={p.icpSamplePoints} onChange={set('icpSamplePoints')} title="Points sampled per cloud for the ICP fit. Higher is slower, not necessarily better." />
-            </Row>
-          </Group>
-        </div>
-      )}
-    </div>
+      <Group label="Adjustment (MSA) + ICP">
+        <Row>
+          <Field label="max iters" value={p.msaMaxIters} onChange={set('msaMaxIters')} title="the vendor's lsqFitter.maxIterations = 1000. A cap: the RMSE test normally stops it far sooner." />
+          <Field label="λ initial" value={p.msaLambdaInit} onChange={set('msaLambdaInit')} title="Levenberg-Marquardt damping at the first step." />
+          <Field label="RMSE ε" value={p.msaRmseEps} onChange={set('msaRmseEps')} title="the vendor's lsqFitter.tolerance = 1e-6." />
+        </Row>
+        <Row>
+          <Field label="ICP sample pts" value={p.icpSamplePoints} onChange={set('icpSamplePoints')} title="Points sampled per cloud for the ICP fit. Higher is slower, not necessarily better." />
+        </Row>
+      </Group>
+    </Disclosure>
   );
 }
 
 function Group({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-1">
-      <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>{label}</span>
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[12px] font-semibold" style={{ color: 'var(--text-dim)' }}>{label}</span>
       {children}
     </div>
   );
 }
 
 function Row({ children }: { children: React.ReactNode }) {
-  return <div className="flex gap-1.5 items-end">{children}</div>;
+  return <div className="grid grid-cols-3 gap-2 items-end">{children}</div>;
+}
+
+/** A threshold kept as text — see NumberField for why — with its name
+ *  above it at a size that can be read. */
+function Field({ label, value, onChange, title }: { label: string; value: string; onChange: (v: string) => void; title?: string }) {
+  return (
+    <label className="flex flex-col gap-1 min-w-0" title={title}>
+      <span className="text-[11px] truncate" style={{ color: 'var(--text-mute)' }}>{label}</span>
+      <input
+        className="mono text-[12px] py-1 px-1.5 rounded-md outline-none w-full"
+        style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        spellCheck={false}
+        inputMode="decimal"
+      />
+    </label>
+  );
 }

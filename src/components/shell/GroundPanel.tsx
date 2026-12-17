@@ -8,12 +8,12 @@
 // rasters (tagged by the classifier used) and exports a normalized cloud.
 
 import { useCallback, useEffect, useState } from 'react';
-import { cancelStage, canCancel } from '../../ui/cancelStage';
 import { useOctreeShell, DEFAULT_GROUND_PARAMS, type GroundParams } from './OctreeShellContext';
 import type { TerrainResult, RasterLayer } from '../../persistence/octreeReader';
 import type { ExportReport } from '../../persistence/desktopBridge';
 import { parseAsciiGrid } from '../../io/asciiGrid';
 import { confirmDialog } from '../../ui/dialogs';
+import { Btn, Disclosure, Err, Lead, LinkBtn, Note, Num, Ok, PathLine, Row, RunButton, Section, Segmented, changedSummary } from './panelUi';
 
 interface Desktop {
   octreeClassifyGround?: unknown;
@@ -53,6 +53,9 @@ export default function GroundPanel() {
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [terrain, setTerrain] = useState<TerrainResult | null>(null);
+  // Which part of the panel the last result or error belongs under.
+  const [where, setWhere] = useState<'classify' | 'terrain' | 'export' | 'reset' | 'hag'>('classify');
+  const [more, setMore] = useState(false);
   // The classifier that produced the current class-2 points — drives the
   // terrain raster labels so a CSF DTM reads differently from a PMF one.
   const [lastMethod, setLastMethod] = useState<'pmf' | 'csf'>('pmf');
@@ -84,7 +87,7 @@ export default function GroundPanel() {
 
   const run = useCallback(async () => {
     if (!api) return;
-    setRunning(true); setPct(0); setError(null); setResult(null);
+    setRunning(true); setWhere('classify'); setPct(0); setError(null); setResult(null);
     try {
       const n = await api.classifyGround(params);
       setResult(`${n.toLocaleString()} ground points (${params.method.toUpperCase()})`);
@@ -103,7 +106,7 @@ export default function GroundPanel() {
   // .asc grids under <octreeDir>/terrain/.
   const computeTerrain = useCallback(async () => {
     if (!api || !octree || !desktop?.octreeTerrain) return;
-    setRunning(true); setPct(0); setError(null); setResult(null); setTerrain(null);
+    setRunning(true); setWhere('terrain'); setPct(0); setError(null); setResult(null); setTerrain(null);
     try {
       await api.save();
       const res = await desktop.octreeTerrain(octree.dir, params.cellSize, { dsmMethod });
@@ -196,7 +199,7 @@ export default function GroundPanel() {
     const base = (octree.meta.name || 'octree').replace(/[\\/:*?"<>|]+/g, '_');
     const out = await desktop.saveLasDialog(`${base}_normalized.las`);
     if (!out) return;
-    setRunning(true); setPct(0); setError(null); setResult(null);
+    setRunning(true); setWhere('export'); setPct(0); setError(null); setResult(null);
     try {
       await api.save();
       const r = await desktop.cloudExportOctreeLas(octree.dir, out, true, params.cellSize);
@@ -219,7 +222,7 @@ export default function GroundPanel() {
   // (or a previous run) be wiped so our classifier starts fresh.
   const reset = useCallback(async (from: number, label: string) => {
     if (!api) return;
-    setRunning(true); setPct(0); setError(null); setResult(null);
+    setRunning(true); setWhere('reset'); setPct(0); setError(null); setResult(null);
     try {
       const n = await api.resetClassification(from, 1);
       setResult(`reset ${n.toLocaleString()} points (${label})`);
@@ -242,7 +245,7 @@ export default function GroundPanel() {
   // honours deletions), then re-open so the viewer sees the new column.
   const normalize = useCallback(async () => {
     if (!api || !octree || !desktop?.octreeNormalize) return;
-    setRunning(true); setPct(0); setError(null); setResult(null);
+    setRunning(true); setWhere('hag'); setPct(0); setError(null); setResult(null);
     try {
       await api.save();
       const res = await desktop.octreeNormalize(octree.dir, params.cellSize);
@@ -269,7 +272,7 @@ export default function GroundPanel() {
   const resetHag = useCallback(async () => {
     if (!api || !octree || !desktop?.octreeRemoveExtra || !hagName) return;
     if (!await confirmDialog(`Remove the "${hagName}" column? You can recompute it afterwards.`)) return;
-    setRunning(true); setPct(0); setError(null); setResult(null);
+    setRunning(true); setWhere('hag'); setPct(0); setError(null); setResult(null);
     try {
       await api.save();
       await desktop.octreeRemoveExtra(octree.dir, hagName);
@@ -284,289 +287,111 @@ export default function GroundPanel() {
     }
   }, [api, octree, desktop, hagName, display.colorMode, reloadActiveOctree, setDisplay]);
 
+  const outcome = (at: Array<typeof where>) => at.includes(where) && (
+    <>
+      {result && !running && <Ok>{result}</Ok>}
+      {error && <Err>{error}</Err>}
+    </>
+  );
+  const moreSummary = changedSummary(params, DEFAULT_GROUND_PARAMS,
+    isCsf ? { tolerance: 'tolerance', rigidity: 'rigidity' } : { tolerance: 'tolerance', slope: 'slope', initialThreshold: 'first', maxThreshold: 'cap', maxWindowM: 'window' },
+    { tolerance: 'm', initialThreshold: 'm', maxThreshold: 'm', maxWindowM: 'm' });
+
   return (
-    <div className="flex flex-col gap-2.5" style={{ width: 248 }}>
-      {!canRun && !running && (
-        <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          Ground classification needs the desktop build (it runs natively over the whole cloud).
-        </div>
-      )}
+    <div className="flex flex-col gap-3">
+      <Lead>The ground under the trees: which points are ground, and the models and heights built on it.</Lead>
+      {!canRun && !running && <Err>Open a dataset first.</Err>}
 
-      {/* Method picker — PMF vs CSF. Both write class 2 over the whole
-          cloud; the parameters below follow the active method. */}
-      <div>
-        <div className="chip mb-1.5">Algorithm</div>
-        <div className="flex gap-1 p-0.5 rounded-md" style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)' }}>
-          {([
-            { v: 'pmf', label: 'PMF' },
-            { v: 'csf', label: 'CSF' },
-          ] as const).map(o => {
-            const active = params.method === o.v;
-            return (
-              <button
-                key={o.v}
-                onClick={() => set({ method: o.v })}
-                className="flex-1 rounded py-1.5 mono text-[11px] transition-all"
-                style={{
-                  background: active ? 'color-mix(in oklch, var(--accent) 20%, transparent)' : 'transparent',
-                  color: active ? 'var(--accent)' : 'var(--text-dim)',
-                }}
-              >{o.label}</button>
-            );
-          })}
-        </div>
-        <div className="mono text-[9.5px] mt-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
+      <Section title="1 · Ground points" sub="class 2">
+        <Segmented value={params.method} onChange={(v) => set({ method: v })} label="Method" options={[
+          { v: 'pmf', label: 'Morphological', title: 'Progressive Morphological Filter (Zhang et al. 2003)' },
+          { v: 'csf', label: 'Cloth', title: 'Cloth Simulation Filter (Zhang et al. 2016)' },
+        ]} />
+        <Note>
           {isCsf
-            ? 'Cloth Simulation Filter (Zhang et al. 2016) — a stiff cloth settles onto the terrain from below and bridges canopy / buildings. Good on complex relief.'
-            : 'Progressive Morphological Filter (Zhang et al. 2003) — the standard bare-earth filter via growing morphological openings.'}
-        </div>
-      </div>
-
-      <Num label="Cell size" unit="m" value={params.cellSize} min={0.05} step={0.05}
-        onChange={(v) => set({ cellSize: v })} hint={isCsf ? 'Cloth resolution. 0.5 m for plot-scale TLS/MLS.' : 'Raster resolution. 0.5 m for plot-scale TLS/MLS.'} />
-      <Num label="Tolerance" unit="m" value={params.tolerance} min={0.01} step={0.01}
-        onChange={(v) => set({ tolerance: v })} hint="Height band above bare earth still counted as ground." />
-
-      {isCsf ? (
-        <Num label="Rigidity" unit="" value={params.rigidity} min={1} max={4} step={1}
-          onChange={(v) => set({ rigidity: Math.round(Math.max(1, Math.min(4, v))) })}
-          hint="Cloth stiffness 1–4. 1 = steep/relief, 4 = flat. Stiffer bridges wider gaps with no ground return: on a 5×5-cell canopy patch, 1 climbs into all of it, 4 bridges all of it." />
-      ) : (<>
-        <Num label="Slope budget" unit="" value={params.slope} min={0.01} step={0.01}
-          onChange={(v) => set({ slope: v })} hint="Rise/run. 0.2 ≈ 11°. Raise on steep terrain." />
-        <details>
-          <summary className="mono text-[10px] cursor-pointer" style={{ color: 'var(--text-dim)' }}>
-            Advanced
-          </summary>
-          <div className="flex flex-col gap-2.5 mt-2">
-            <Num label="Initial threshold" unit="m" value={params.initialThreshold} min={0.01} step={0.05}
-              onChange={(v) => set({ initialThreshold: v })} hint="Smallest object the first window removes." />
+            ? 'A stiff cloth settles onto the ground from below and bridges what stands on it. For steep or broken ground (CSF, Zhang 2016).'
+            : 'Removes what stands on the ground with ever wider openings. The standard filter; right for most plots (PMF, Zhang 2003).'}
+        </Note>
+        <Num label="Cell size" unit="m" value={params.cellSize} min={0.05} step={0.05}
+          onChange={(v) => set({ cellSize: v })} hint="0.5 m suits a plot. The terrain models below use it too." />
+        <Disclosure title="More options" open={more} setOpen={setMore} summary={moreSummary}>
+          <Num label="Tolerance" unit="m" value={params.tolerance} min={0.01} step={0.01}
+            onChange={(v) => set({ tolerance: v })} hint="How far above the bare earth a point still counts as ground." />
+          {isCsf ? (
+            <Num label="Rigidity" unit="1–4" value={params.rigidity} min={1} max={4} step={1}
+              onChange={(v) => set({ rigidity: Math.round(Math.max(1, Math.min(4, v))) })}
+              hint="1 for steep relief, 4 for flat ground. A stiffer cloth bridges wider gaps where no ground was seen." />
+          ) : (<>
+            <Num label="Slope" unit="rise/run" value={params.slope} min={0.01} step={0.01}
+              onChange={(v) => set({ slope: v })} hint="0.2 ≈ 11°. Raise it on steep ground." />
+            <Num label="First threshold" unit="m" value={params.initialThreshold} min={0.01} step={0.05}
+              onChange={(v) => set({ initialThreshold: v })} hint="The smallest object the first opening removes." />
             {/* The cap only engages once slope × window growth reaches it,
                 which at the defaults it never does — the per-step threshold
                 tops out at 1.9 m against a 2.5 m cap. Saying so here because
                 it is the control a user reaches for first when the filter is
                 shaving terrain, and Slope is the one that moves. */}
-            <Num label="Max threshold" unit="m" value={params.maxThreshold} min={0.1} step={0.1}
+            <Num label="Threshold cap" unit="m" value={params.maxThreshold} min={0.1} step={0.1}
               onChange={(v) => set({ maxThreshold: v })}
-              hint="Cap so big windows don't re-accept canopy. Only bites below slope × window growth — at the defaults that peaks at 1.9 m, so raise Slope to keep taller terrain." />
-            <Num label="Max window" unit="m" value={params.maxWindowM} min={1} step={0.5}
-              onChange={(v) => set({ maxWindowM: v })} hint="WIDTH of the largest opening, and an opening removes only what it can span — so this must exceed the widest crown, not half of it." />
+              hint="Keeps the widest openings from taking canopy back as ground. At the defaults it is never reached (the threshold peaks at 1.9 m): raise Slope to keep taller terrain." />
+            <Num label="Widest opening" unit="m" value={params.maxWindowM} min={1} step={0.5}
+              onChange={(v) => set({ maxWindowM: v })} hint="Must be wider than the widest crown: an opening removes only what it spans." />
+          </>)}
+          <div className="flex gap-3 items-baseline">
+            <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>Start over:</span>
+            <LinkBtn onClick={() => void reset(2, 'ground → unclassified')} title="Set every ground (class 2) point back to unclassified">Clear ground</LinkBtn>
+            <LinkBtn onClick={() => void reset(-1, 'all → unclassified')} title="Set every point's class back to unclassified, e.g. one that came with the file">Clear all classes</LinkBtn>
           </div>
-        </details>
-      </>)}
+        </Disclosure>
+        <RunButton busy={running && where === 'classify'} disabled={!canRun || running} onClick={() => void run()}
+          cancelStages={['classify_ground', 'terrain']} label="Find the ground" busyLabel="Finding the ground…" pct={pct}
+          title="Classify the ground points across the whole cloud; running again starts from scratch" />
+        {outcome(['classify', 'reset'])}
+      </Section>
 
-      <div className="flex gap-1.5">
-        <button
-          className="btn btn-primary !h-8 flex-1 justify-center mono text-[11.5px]"
-          disabled={!canRun || running}
-          onClick={run}
-          title="Classify ground points across the whole cloud"
-        >
-          {running ? `Classifying… ${Math.round(pct * 100)}%` : `Classify ground · ${params.method.toUpperCase()}`}
-        </button>
-        {running && (
-          <button className="btn !h-8 mono text-[11px] !px-3" onClick={() => cancelStage('classify_ground', 'terrain')} disabled={!canCancel()}
-            title="Stop the run — classes are written only at the end, so a stopped run changes nothing">Cancel</button>
-        )}
-      </div>
-
-      {running && (
-        <div className="w-full rounded-full overflow-hidden" style={{ height: 4, background: 'var(--wash-3)' }}>
-          <div style={{ width: `${Math.round(pct * 100)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.2s' }} />
-        </div>
-      )}
-
-      {result && !running && (
-        <div className="mono text-[10.5px]" style={{ color: 'var(--accent)' }}>
-          ✓ {result}
-        </div>
-      )}
-      {error && (
-        <div className="mono text-[10px]" style={{ color: 'var(--danger, #e0506b)', lineHeight: 1.5 }}>
-          {error}
-        </div>
-      )}
-
-      {/* Terrain models — DTM / DSM / CHM rasters from the classified
-          cloud (DTM is built from class-2 ground, so classify first). */}
-      <div className="pt-1" style={{ borderTop: '1px solid var(--line)' }}>
-        <div className="chip mb-1.5">Terrain models</div>
-        {/* DSM construction method. p2r = per-cell max (fast, default).
-            pit-free = Khosravipour 2014 style multi-layer surface max +
-            small dilation, so canopy gaps don't read as pits in the CHM.
-            Recomputing with a different method adds a SECOND CHM/DSM to
-            the Layers panel (tagged by method) so the two are easy to
-            compare side by side. */}
-        <div className="mb-1.5">
-          <div className="mono text-[10px] mb-1" style={{ color: 'var(--text-mute)' }}>DSM method</div>
-          <div className="flex gap-1 p-0.5 rounded-md" style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)' }}>
-            {([
-              { v: 'p2r', label: 'p2r' },
-              { v: 'pit_free', label: 'pit-free' },
-            ] as const).map(o => {
-              const active = dsmMethod === o.v;
-              return (
-                <button
-                  key={o.v}
-                  onClick={() => setDsmMethod(o.v)}
-                  className="flex-1 rounded py-1 mono text-[11px] transition-all"
-                  style={{
-                    background: active ? 'color-mix(in oklch, var(--accent) 20%, transparent)' : 'transparent',
-                    color: active ? 'var(--accent)' : 'var(--text-dim)',
-                  }}
-                  title={o.v === 'p2r'
-                    ? 'Point-to-raster: per-cell max of each point’s height above the bilinear ground.'
-                    : 'Pit-free (Khosravipour 2014): the same per-point normalisation, then a multi-layer surface max + small dilation that fills canopy-gap pits.'}
-                >{o.label}</button>
-              );
-            })}
-          </div>
-          <div className="mono text-[9px] mt-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-            CHM is built per-point: each point’s height above the bilinear DTM (so it’s accurate on slopes), max per cell.
-            {dsmMethod === 'pit_free'
-              ? ' Pit-free adds layered surfaces + a 3×3 close to fill small canopy gaps. Rasters tagged "pit-free" sit alongside any p2r ones in the Layers panel.'
-              : ' p2r is the fast per-cell max; pit-free fills small gaps.'}
-          </div>
-        </div>
-        <div className="flex gap-1.5">
-          <button
-            className="btn !h-8 flex-1 justify-center mono text-[11.5px]"
-            disabled={!canTerrain || running}
-            onClick={computeTerrain}
-            title="Compute DTM / DSM / CHM rasters and write them as .asc grids"
-          >
-            {running ? `Computing… ${Math.round(pct * 100)}%` : `Compute DTM · DSM · CHM · ${dsmMethod === 'pit_free' ? 'pit-free' : 'p2r'}`}
-          </button>
-          {running && (
-            <button className="btn !h-8 mono text-[11px] !px-3" onClick={() => cancelStage('terrain', 'classify_ground')} disabled={!canCancel()}
-              title="Stop the run — the rasters are written only at the end">Cancel</button>
-          )}
-        </div>
-        {terrain && !running && (
-          <div className="mt-1.5 flex flex-col gap-0.5 mono text-[9.5px]" style={{ color: 'var(--text-dim)' }}>
-            <div>{terrain.cols}×{terrain.rows} cells · {terrain.cellSize.toFixed(2)} m</div>
-            <div>CHM max <span style={{ color: 'var(--accent)' }}>{terrain.chmMax.toFixed(1)} m</span> · DTM {terrain.dtmMin.toFixed(1)}–{terrain.dtmMax.toFixed(1)} m</div>
-            <div className="truncate" style={{ color: 'var(--text-mute)' }} title={terrain.outDir}>→ {terrain.outDir}</div>
-            <div style={{ color: 'var(--text-mute)' }}>.asc + .tif (GeoTIFF) written for each — drop the .tif straight into QGIS / ArcGIS</div>
+      <Section title="2 · Terrain models" sub="DTM · DSM · CHM">
+        <Note>The ground (DTM), the top surface (DSM) and the canopy height (CHM) on a grid, with slope, wetness and the like: shown in Layers, written as GeoTIFF for GIS.</Note>
+        <Row label="Canopy">
+          <Segmented value={dsmMethod} onChange={setDsmMethod} label="Canopy surface" options={[
+            { v: 'p2r', label: 'Highest point', title: 'The highest point in each cell, above the ground under it' },
+            { v: 'pit_free', label: 'Pit-free', title: 'Layered surfaces and a small close fill the gaps between crowns (Khosravipour 2014)' },
+          ]} />
+        </Row>
+        <RunButton busy={running && where === 'terrain'} disabled={!canTerrain || running} onClick={() => void computeTerrain()}
+          cancelStages={['terrain', 'classify_ground']} label="Make terrain models" busyLabel="Making models…" pct={pct} secondary
+          title="Compute DTM, DSM and CHM from the ground points, and write them as .asc and .tif" />
+        {terrain && !running && where === 'terrain' && (
+          <div className="flex flex-col gap-0.5 text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
+            <Ok>Canopy up to {terrain.chmMax.toFixed(1)} m · ground {terrain.dtmMin.toFixed(1)}–{terrain.dtmMax.toFixed(1)} m</Ok>
+            <Note>{terrain.cols} × {terrain.rows} cells of {terrain.cellSize.toFixed(2)} m, in Layers</Note>
+            <PathLine path={terrain.outDir} label="Written to" />
           </div>
         )}
-        <button
-          className="btn !h-7 w-full justify-center mono text-[11px] mt-1.5"
-          disabled={!canExportNormalized || running}
-          onClick={exportNormalized}
-          title="Export the cloud (LAS, LAZ, TXT, PLY or E57) with Z as height above ground (Z − DTM)"
-        >
-          Export normalized cloud…
-        </button>
-        <div className="mono text-[9px] mt-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          DTM (ground) · DSM (top surface) · CHM (canopy height = DSM−DTM), written as ESRI ASCII grids. Normalized export re-bases each point's Z to height above ground.
-        </div>
-      </div>
+        {where === 'terrain' && error && <Err>{error}</Err>}
+      </Section>
 
-      {/* Normalize (height above ground) — add a column to THIS dataset
-          rather than exporting. Z geometry is kept (a LAS/LAZ export still
-          carries the absolute elevation); the new column is colour-by-able
-          in the Display panel. Blocked when a height-above-ground column
-          already exists — reset it first. */}
-      <div className="pt-1" style={{ borderTop: '1px solid var(--line)' }}>
-        <div className="chip mb-1.5">Normalize · height above ground</div>
+      <Section title="3 · Height above ground">
         {hagName ? (
           <>
-            <div className="mono text-[10px] mb-1.5" style={{ color: 'var(--text-dim)', lineHeight: 1.5 }}>
-              Column <span style={{ color: 'var(--accent)' }}>{hagName}</span> already present. Colour by it in the Display panel, or reset it to recompute.
-            </div>
+            <Note>This cloud has a height-above-ground column, <span className="mono" style={{ color: 'var(--text-dim)' }}>{hagName}</span>.</Note>
             <div className="grid grid-cols-2 gap-1.5">
-              <button
-                className="btn !h-7 !px-2 mono text-[11px] justify-center"
-                disabled={!api || running}
-                onClick={() => setDisplay({ colorMode: `extra:${hagName}` })}
-                title="Colour the cloud by the existing height-above-ground column"
-              >Colour by it</button>
-              <button
-                className="btn !h-7 !px-2 mono text-[11px] justify-center"
-                disabled={!desktop?.octreeRemoveExtra || running}
-                onClick={resetHag}
-                title="Remove the existing height-above-ground column so it can be recomputed"
-              >Reset column</button>
+              <Btn disabled={!api || running} onClick={() => setDisplay({ colorMode: `extra:${hagName}` })} title="Colour the cloud by it">Colour by it</Btn>
+              <Btn disabled={!desktop?.octreeRemoveExtra || running} onClick={() => void resetHag()} title="Remove the column, to compute it again">Remove…</Btn>
             </div>
           </>
         ) : (
           <>
-            <button
-              className="btn !h-8 w-full justify-center mono text-[11.5px]"
-              disabled={!canNormalize || running}
-              onClick={normalize}
-              title="Add a height-above-ground column (Z − class-2 DTM) to this dataset"
-            >
-              {running ? `Normalizing… ${Math.round(pct * 100)}%` : 'Add height-above-ground column'}
-            </button>
-            <div className="mono text-[9px] mt-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-              Adds a <span style={{ color: 'var(--text-dim)' }}>height_above_ground</span> column (4 B/point) computed from the class-2 ground surface. Z stays absolute, so exports keep real elevation. Classify ground first.
-            </div>
+            <Note>Every point's height above the ground under it, as a column of its own (4 bytes a point). The heights stay as they are, so an export keeps the real elevation.</Note>
+            <RunButton busy={running && where === 'hag'} disabled={!canNormalize || running} onClick={() => void normalize()}
+              label="Add height above ground" busyLabel="Adding…" pct={pct} secondary />
           </>
         )}
-      </div>
-
-      {/* Reset — clear an existing classification (e.g. one baked into the
-          import) so the classifier above can run on a clean slate. */}
-      <div className="pt-1" style={{ borderTop: '1px solid var(--line)' }}>
-        <div className="chip mb-1.5">Reset</div>
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            className="btn !h-7 !px-2 mono text-[11px] justify-center"
-            disabled={!canRun || running}
-            onClick={() => reset(2, 'ground → unclassified')}
-            title="Set every ground (class 2) point back to unclassified"
-          >Clear ground</button>
-          <button
-            className="btn !h-7 !px-2 mono text-[11px] justify-center"
-            disabled={!canRun || running}
-            onClick={() => reset(-1, 'all → unclassified')}
-            title="Set every point's classification back to unclassified"
-          >Clear all</button>
-        </div>
-      </div>
-
-      <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-        Re-running recomputes from scratch — tweak and classify again freely. Hide ground from the Filters panel (class 2).
-      </div>
-    </div>
-  );
-}
-
-function Num({ label, unit, value, min, max, step, onChange, hint }: {
-  label: string;
-  unit: string;
-  value: number;
-  min: number;
-  /** Upper bound, for the parameters that have one. Enforced on the way
-   *  out as well as declared on the input — the spinner respects `max`
-   *  but typing does not, and a rigidity of 9 reaching the backend is
-   *  silently clamped there, so the panel would show a setting the
-   *  classifier is not using. */
-  max?: number;
-  step: number;
-  onChange: (v: number) => void;
-  hint?: string;
-}) {
-  return (
-    <div>
-      <div className="flex items-center justify-between gap-2">
-        <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>{label}</span>
-        <div className="flex items-center gap-1">
-          <input
-            type="number" value={value} min={min} max={max} step={step}
-            onChange={(e) => {
-              const v = parseFloat(e.target.value);
-              if (Number.isFinite(v)) onChange(Math.min(max ?? Infinity, Math.max(min, v)));
-            }}
-            className="w-16 mono text-[12px] py-1 px-2 rounded-md text-right"
-            style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' }}
-          />
-          {unit && <span className="mono text-[10px]" style={{ color: 'var(--text-mute)', width: 12 }}>{unit}</span>}
-        </div>
-      </div>
-      {hint && <div className="mono text-[9px] mt-0.5" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>{hint}</div>}
+        {outcome(['hag', 'export'])}
+        <LinkBtn onClick={() => { if (canExportNormalized && !running) void exportNormalized(); }}
+          title="Export the cloud (LAS, LAZ, TXT, PLY or E57) with Z as height above the ground">
+          Export a copy with heights above ground…
+        </LinkBtn>
+      </Section>
     </div>
   );
 }

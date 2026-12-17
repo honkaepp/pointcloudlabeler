@@ -26,8 +26,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOctreeShell } from './OctreeShellContext';
 import type { QsmResult, TreeQsm, QsmSlice, OctreeCrs } from '../../persistence/octreeReader';
 import { useProject } from '../../context/ProjectContext';
-import { csvNum, csvBlob } from '../../io/csv';
+import { csvNum } from '../../io/csv';
 import { saveCsvFile, saveTextFile } from '../../io/saveDownload';
+import { Btn, Check, Disclosure, Err, Lead, LinkBtn, Note, Section, Segmented, Warn } from './panelUi';
+import { ColourKey, ListBox, Slider, TextField } from './analyseParts';
 
 interface Desktop {
   octreeReadQsm?: (dir: string) => Promise<QsmResult | null>;
@@ -375,9 +377,9 @@ export default function RescanPanel() {
     );
 
     // North marker — a tiny "N" arrow at the top-right corner.
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.font = '10px ui-monospace,monospace';
-    ctx.fillText('N ↑', cssW - 28, 18);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillText('N ↑', cssW - 30, 18);
 
     // Scale bar — 1, 5, 10 m or 0.1 m, whichever covers ~20 % of width.
     {
@@ -463,12 +465,12 @@ export default function RescanPanel() {
         ctx.arc(px, py, 8, 0, Math.PI * 2);
         ctx.stroke();
         // Label.
-        ctx.font = '11px ui-monospace,monospace';
+        ctx.font = '600 12px ui-monospace,monospace';
         ctx.fillStyle = '#67d391';
         ctx.fillText(`${i + 1}`, px + 11, py + 4);
-        ctx.fillStyle = 'rgba(103,211,145,0.6)';
-        ctx.font = '9px ui-monospace,monospace';
-        ctx.fillText(`+${sp.fixesTreeIds.length}`, px + 11, py + 14);
+        ctx.fillStyle = 'rgba(103,211,145,0.7)';
+        ctx.font = '10.5px ui-monospace,monospace';
+        ctx.fillText(`+${sp.fixesTreeIds.length}`, px + 11, py + 15);
       }
     }
   }, [trees, bounds, shadowed, spots, confThreshold, showArrows, showSpots]);
@@ -619,209 +621,174 @@ export default function RescanPanel() {
     }
   }, [spots, crsSpec, desktop]);
 
-  return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 420 }}>
-      <div className="flex items-center gap-1.5">
-        <button
-          className="btn !h-7 !px-2 mono text-[11px] flex-1"
-          onClick={() => void refresh()}
-          disabled={loading}
-        >
-          {loading ? 'Loading…' : 'Refresh'}
-        </button>
-      </div>
+  const isolate = (treeId: number) => {
+    const bb = bboxes?.get(treeId);
+    if (!bb) return;
+    setFilters({ isolateTreeId: treeId, isolateBox: [bb.min, bb.max] });
+    api?.frameBox(bb.min, bb.max);
+  };
+  const [more, setMore] = useState(false);
+  const moreSummary = [
+    mergeRadius !== 3.0 ? `merge within ${mergeRadius.toFixed(1)} m` : '',
+    !showArrows ? 'no arrows' : '',
+    !showSpots ? 'no positions' : '',
+  ].filter(Boolean).join(' · ') || 'as recommended';
+  const setCrsKind = (kind: CrsChoice['kind']) => {
+    crsManuallySet.current = true;
+    const recorded = octree?.meta.crs;
+    if (kind === 'recorded' && recorded) setCrs({ kind: 'recorded', spec: crsSpecOf(recorded), label: recorded.label });
+    else if (kind === 'tm35fin') setCrs({ kind: 'tm35fin' });
+    else if (kind === 'utm') setCrs({ kind: 'utm', zoneText: '', hemisphere: 'N' });
+    else setCrs({ kind: 'unset' });
+  };
 
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)', lineHeight: 1.5 }}>{error}</div>
-      )}
+  return (
+    <div className="flex flex-col gap-3">
+      <Lead>
+        How well the scans saw each stem, on a map of the plot, and where one more scanner position would see the most
+        of the stems seen poorly. Read from the stem models (QSM) of the Metrics tab.
+      </Lead>
+
+      {error && <Err>{error}</Err>}
 
       {!hasData && !loading && (
-        <div className="mono text-[10.5px] px-1.5 py-2" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          Compute QSM in the Metrics module first. The Rescan Advisor reads the cached QSM (per-tree confidence + per-slice sector masks) to colour the plan view and suggest where to put the next scan position.
-        </div>
+        <Note>
+          No stem models yet. Model the stems in the Metrics tab (3 · Stem volume), then{' '}
+          <LinkBtn onClick={() => void refresh()}>read them again</LinkBtn>.
+        </Note>
       )}
+      {loading && !hasData && <Note>Reading the stem models…</Note>}
 
       {hasData && stats && (
         <>
-          {/* Summary line */}
-          <div className="mono text-[10.5px] flex items-center gap-2" style={{ color: 'var(--text-dim)' }}>
-            <span>{stats.total} trees</span>
-            <span style={{ color: 'var(--text-mute)' }}>·</span>
-            <span>mean conf <span style={{ color: 'var(--text)' }}>{(stats.mean * 100).toFixed(0)} %</span></span>
-            <span style={{ color: 'var(--text-mute)' }}>·</span>
-            <span style={{ color: shadowedCount > 0 ? '#e6c068' : 'var(--text-dim)' }}>{shadowedCount} shadowed</span>
+          <div className="text-[12px]" style={{ color: 'var(--text)' }}>
+            <span className="mono">{stats.total}</span> trees · seen <span className="mono">{(stats.mean * 100).toFixed(0)} %</span> round on average ·{' '}
+            <span style={{ color: shadowedCount > 0 ? 'var(--text)' : 'var(--text-dim)', fontWeight: shadowedCount > 0 ? 600 : 400 }}>
+              <span className="mono">{shadowedCount}</span> shadowed
+            </span>
           </div>
 
           {/* Plan view */}
-          <div className="rounded-md" style={{ border: '1px solid var(--line)', background: 'rgba(0,0,0,0.18)', height: 320 }}>
-            <canvas
-              ref={canvasRef}
-              onClick={onCanvasClick}
-              style={{ width: '100%', height: '100%', cursor: 'pointer' }}
-            />
+          <div className="flex flex-col gap-1.5">
+            <div className="rounded-md" style={{ border: '1px solid var(--line)', background: 'rgba(0,0,0,0.18)', height: 320 }}>
+              <canvas
+                ref={canvasRef}
+                onClick={onCanvasClick}
+                style={{ width: '100%', height: '100%', cursor: 'pointer' }}
+                title="Click a tree to isolate it in the view"
+              />
+            </div>
+            <ColourKey items={[
+              [colourForConfidence(0.1), 'seen little'],
+              [colourForConfidence(0.5), 'half round'],
+              [colourForConfidence(1), 'all round'],
+              ['#e6c068', 'arrow: the unseen side'],
+              ['#67d391', 'suggested position'],
+            ]} />
           </div>
 
-          {/* Threshold + cluster controls */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}
-                title="Trees whose stem coverage is below this count as shadowed">Shadow &lt;</label>
-              <input
-                type="range" min={0.30} max={0.95} step={0.05}
-                value={confThreshold}
-                onChange={(e) => setConfThreshold(parseFloat(e.target.value))}
-                className="flex-1"
-              />
-              <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{(confThreshold * 100).toFixed(0)} %</span>
+          <Slider label="Shadowed below" value={confThreshold} min={0.30} max={0.95} step={0.05}
+            onChange={setConfThreshold} show={`${(confThreshold * 100).toFixed(0)} %`}
+            title="Trees whose stem coverage is below this count as shadowed"
+            hint="A tree whose stem the scans saw less of all round than this is shadowed: it gets an arrow and proposes a position." />
+
+          <Disclosure title="More options" open={more} setOpen={setMore} summary={moreSummary}>
+            <Slider label="Merge within" value={mergeRadius} min={1.0} max={10.0} step={0.5}
+              onChange={setMergeRadius} show={`${mergeRadius.toFixed(1)} m`}
+              hint="Positions closer than this are merged into one, at their average." />
+            <div className="flex flex-col gap-1.5">
+              <Check checked={showArrows} onChange={setShowArrows}>Draw the arrows to the unseen side</Check>
+              <Check checked={showSpots} onChange={setShowSpots}>Draw the suggested positions</Check>
             </div>
-            <div className="flex items-center gap-1.5">
-              <label className="mono text-[10px] w-[120px]" style={{ color: 'var(--text-dim)' }}>Cluster radius</label>
-              <input
-                type="range" min={1.0} max={10.0} step={0.5}
-                value={mergeRadius}
-                onChange={(e) => setMergeRadius(parseFloat(e.target.value))}
-                className="flex-1"
-              />
-              <span className="mono text-[10px] w-[44px] text-right" style={{ color: 'var(--text)' }}>{mergeRadius.toFixed(1)} m</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <label className="mono text-[10px] flex items-center gap-1" style={{ color: 'var(--text-dim)', cursor: 'pointer' }}>
-                <input type="checkbox" checked={showArrows} onChange={() => setShowArrows(s => !s)} /> shadow arrows
-              </label>
-              <label className="mono text-[10px] flex items-center gap-1" style={{ color: 'var(--text-dim)', cursor: 'pointer' }}>
-                <input type="checkbox" checked={showSpots} onChange={() => setShowSpots(s => !s)} /> rescan spots
-              </label>
-            </div>
-          </div>
+            <LinkBtn onClick={() => void refresh()} title="Read the stem models and the tree list again, after a new QSM run">
+              {loading ? 'Reading…' : 'Read the stem models again'}
+            </LinkBtn>
+          </Disclosure>
 
           {!hasShadowInfo && (
-            <div className="mono text-[9.5px] px-1.5 py-1 rounded-md" style={{ color: 'var(--text-mute)', background: 'var(--wash-1)', lineHeight: 1.4 }}>
-              Per-sector data missing on this QSM cache (legacy run before the rescan-advisor wiring). Coverage colours still work; arrows + rescan-spot suggestions need a fresh QSM run.
-            </div>
+            <Warn>
+              These stem models are from an older version and do not say which side each stem was seen from. The colours
+              are right; the arrows and the positions need the QSM computed again.
+            </Warn>
           )}
 
           {/* Suggested scan positions */}
           {spots.length > 0 && (
-            <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-              <div className="px-2 py-1 mono text-[10px] flex items-center justify-between" style={{ color: 'var(--text-dim)', background: 'rgba(103,211,145,0.06)', borderBottom: '1px solid var(--line)' }}>
-                <span>Suggested next scan positions ({spots.length})</span>
-                <div className="flex items-center gap-1">
-                  <button className="btn !h-5 !px-1.5 mono text-[10px]" onClick={exportCsv} title="Coordinates are in the dataset's source CRS (the point cloud's projected system) — not GPS / WGS84.">CSV</button>
-                  <button
-                    className="btn !h-5 !px-1.5 mono text-[10px]"
-                    onClick={() => void exportGpx()}
-                    disabled={!crsSpec || gpxBusy}
-                    title={crsSpec
-                      ? `Export GPX waypoints (WGS84 lat/lon), converted from ${crsLabel}.`
-                      : "Choose the dataset's CRS below first — PointCloudLabeler can't detect it, and exporting under the wrong one puts the waypoints kilometres away."}
-                  >
-                    {gpxBusy ? '…' : 'GPX'}
-                  </button>
+            <Section title="Where to scan next" sub={`${spots.length} position${spots.length === 1 ? '' : 's'}, most useful first`}>
+              <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
+                <div className="max-h-[140px] overflow-y-auto scroll-thin">
+                  {spots.map((sp, i) => (
+                    <div key={i} className="flex items-baseline gap-2 px-2.5 py-1 text-[12px]" style={{ borderBottom: '1px solid var(--line)' }}>
+                      <span className="mono font-semibold" style={{ color: '#67d391', width: 18 }}>{i + 1}</span>
+                      <span className="mono flex-1" style={{ color: 'var(--text-dim)' }}>
+                        {sp.x.toFixed(1)}, {sp.y.toFixed(1)}
+                      </span>
+                      <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>
+                        sees <span className="mono">{sp.fixesTreeIds.length}</span> shadowed tree{sp.fixesTreeIds.length === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
-              <div className="mono text-[9px] px-2 py-1 flex flex-col gap-1.5" style={{ color: 'var(--text-mute)', borderBottom: '1px solid var(--line)' }}>
-                <div>
-                  Coordinates below are in the dataset's source CRS (the point cloud's projected system), not GPS / WGS84 — this panel doesn't reproject for the plan view or CSV.
-                </div>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span>GPX needs that CRS stated explicitly to convert to lat/lon:</span>
-                  <select
-                    className="mono text-[9px] py-0.5 px-1 rounded-md outline-none"
-                    style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
-                    value={crs.kind}
-                    onChange={(e) => {
-                      crsManuallySet.current = true;
-                      const kind = e.target.value;
-                      const recorded = octree?.meta.crs;
-                      if (kind === 'recorded' && recorded) setCrs({ kind: 'recorded', spec: crsSpecOf(recorded), label: recorded.label });
-                      else if (kind === 'tm35fin') setCrs({ kind: 'tm35fin' });
-                      else if (kind === 'utm') setCrs({ kind: 'utm', zoneText: '', hemisphere: 'N' });
-                      else setCrs({ kind: 'unset' });
-                    }}
-                  >
-                    <option value="unset">not set</option>
-                    {octree?.meta.crs && (
-                      <option value="recorded">{octree.meta.crs.label} (recorded for this dataset)</option>
-                    )}
-                    <option value="tm35fin">ETRS-TM35FIN (EPSG:3067)</option>
-                    <option value="utm">UTM zone … N/S (WGS84)</option>
-                  </select>
-                  {crs.kind === 'utm' && (
-                    <>
-                      <input
-                        type="number" min={1} max={60} step={1}
-                        placeholder="zone"
-                        value={crs.zoneText}
-                        onChange={(e) => { crsManuallySet.current = true; setCrs({ kind: 'utm', zoneText: e.target.value, hemisphere: crs.hemisphere }); }}
-                        className="mono text-[9px] py-0.5 px-1 rounded-md outline-none"
-                        style={{ width: 40, background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
-                      />
-                      <select
-                        className="mono text-[9px] py-0.5 px-1 rounded-md outline-none"
-                        style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
-                        value={crs.hemisphere}
-                        onChange={(e) => { crsManuallySet.current = true; setCrs({ kind: 'utm', zoneText: crs.zoneText, hemisphere: e.target.value === 'S' ? 'S' : 'N' }); }}
-                      >
-                        <option value="N">N</option>
-                        <option value="S">S</option>
-                      </select>
-                    </>
-                  )}
-                </div>
-                <div style={{ color: crsSpec ? 'var(--text-dim)' : '#e6c068' }}>
-                  {crsSpec
-                    ? `GPX will convert from ${crsLabel}. Picking the wrong CRS here silently produces the wrong positions — double-check it against how this dataset was actually surveyed.`
-                    : 'GPX is disabled until a CRS is chosen above — PointCloudLabeler has no way to detect it from the dataset itself.'}
-                </div>
-                {gpxError && (
-                  <div style={{ color: '#e0506b' }}>GPX conversion failed: {gpxError}</div>
-                )}
-              </div>
-              <div className="max-h-[120px] overflow-y-auto scroll-thin">
-                {spots.map((sp, i) => (
-                  <div key={i} className="flex items-center gap-2 px-2 py-1" style={{ borderBottom: '1px solid var(--line)' }}>
-                    <span className="mono text-[11px]" style={{ color: '#67d391', width: 18 }}>{i + 1}</span>
-                    <span className="mono text-[10px] flex-1" style={{ color: 'var(--text-dim)' }}>
-                      ({sp.x.toFixed(1)}, {sp.y.toFixed(1)})
-                    </span>
-                    <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
-                      relights {sp.fixesTreeIds.length}
-                    </span>
+              <Note>In the cloud's own coordinates, not GPS.</Note>
+              <Btn onClick={exportCsv} title="The positions, then every shadowed tree — in the cloud's own coordinates, not GPS">Export CSV</Btn>
+
+              <div className="flex flex-col gap-1.5 pt-1">
+                <span className="text-[12px]" style={{ color: 'var(--text)' }}>For a GPS: the cloud's coordinate system</span>
+                <Segmented value={crs.kind} onChange={setCrsKind} label="The cloud's coordinate system" options={[
+                  { v: 'unset' as const, label: 'Not set', title: 'GPX stays off until the system is chosen' },
+                  ...(octree?.meta.crs ? [{ v: 'recorded' as const, label: 'Recorded', title: `${octree.meta.crs.label} — recorded for this dataset` }] : []),
+                  { v: 'tm35fin' as const, label: 'TM35FIN', title: 'ETRS-TM35FIN (EPSG:3067)' },
+                  { v: 'utm' as const, label: 'UTM', title: 'A UTM zone, north or south (WGS84)' },
+                ]} />
+                {crs.kind === 'utm' && (
+                  <div className="flex items-center gap-2">
+                    <TextField label="Zone" value={crs.zoneText} width="4rem" mono placeholder="1–60"
+                      onChange={(v) => { crsManuallySet.current = true; setCrs({ kind: 'utm', zoneText: v, hemisphere: crs.hemisphere }); }} />
+                    <div className="flex-1">
+                      <Segmented value={crs.hemisphere} label="Hemisphere" onChange={(h) => { crsManuallySet.current = true; setCrs({ kind: 'utm', zoneText: crs.zoneText, hemisphere: h }); }} options={[
+                        { v: 'N' as const, label: 'North' },
+                        { v: 'S' as const, label: 'South' },
+                      ]} />
+                    </div>
                   </div>
-                ))}
+                )}
+                {crsSpec
+                  ? <Note>Converts from {crsLabel}. The wrong system puts the waypoints far from the plot: check it against how the plot was surveyed.</Note>
+                  : <Note>The program cannot tell the system from the data, so GPX waits until you choose it.</Note>}
+                <Btn
+                  onClick={() => void exportGpx()}
+                  disabled={!crsSpec || gpxBusy}
+                  title={crsSpec
+                    ? `GPX waypoints (WGS84 latitude and longitude), converted from ${crsLabel}`
+                    : "Choose the cloud's coordinate system first — exported under the wrong one, the waypoints land kilometres away"}
+                >
+                  {gpxBusy ? 'Converting…' : 'Export GPX'}
+                </Btn>
+                {gpxError && <Err>GPX conversion failed: {gpxError}</Err>}
               </div>
-            </div>
+            </Section>
           )}
 
           {/* Worst-covered trees list */}
           {worst.length > 0 && (
-            <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-              <div className="px-2 py-1 mono text-[10px]" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
-                Worst-covered trees
-              </div>
-              <div className="max-h-[200px] overflow-y-auto scroll-thin">
-                {worst.map((t) => (
-                  <button
-                    key={t.treeId}
-                    onClick={() => {
-                      const bb = bboxes?.get(t.treeId);
-                      if (!bb) return;
-                      setFilters({ isolateTreeId: t.treeId, isolateBox: [bb.min, bb.max] });
-                      api?.frameBox(bb.min, bb.max);
-                    }}
-                    className="w-full flex items-center gap-2 px-2 py-1 text-left hover:bg-white/[0.025]"
-                    style={{ borderBottom: '1px solid var(--line)', borderLeft: `3px solid ${colourForConfidence(t.confidence)}` }}
-                  >
-                    <span className="mono text-[11px]" style={{ color: 'var(--text)', width: 50 }}>tree {t.treeId}</span>
-                    <span className="mono text-[10px]" style={{ color: 'var(--text-dim)', width: 60 }}>{(t.confidence * 100).toFixed(0)} %</span>
-                    <span className="mono text-[9.5px] flex-1" style={{ color: 'var(--text-mute)' }}>
-                      {Number.isFinite(t.dbh) ? `DBH ${(t.dbh * 100).toFixed(1)} cm` : 'no DBH'}
-                      {Number.isFinite(t.shadowAzimuth) ? ` · gap ${(t.shadowWidth * 180 / Math.PI).toFixed(0)}°` : ''}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <ListBox title="Worst-seen trees" aside={<span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>click one to go to it</span>}>
+              {worst.map((t) => (
+                <button
+                  key={t.treeId}
+                  onClick={() => isolate(t.treeId)}
+                  className="w-full flex items-baseline gap-2 px-2.5 py-1 text-left text-[12px] hover:bg-white/[0.025]"
+                  style={{ borderBottom: '1px solid var(--line)', borderLeft: `3px solid ${colourForConfidence(t.confidence)}` }}
+                >
+                  <span style={{ color: 'var(--text)', width: 70 }}>Tree <span className="mono">{t.treeId}</span></span>
+                  <span className="mono" style={{ color: 'var(--text-dim)', width: 48 }}>{(t.confidence * 100).toFixed(0)} %</span>
+                  <span className="mono text-[11px] flex-1" style={{ color: 'var(--text-mute)' }}>
+                    {Number.isFinite(t.dbh) ? `DBH ${(t.dbh * 100).toFixed(1)} cm` : 'no DBH'}
+                    {Number.isFinite(t.shadowAzimuth) ? ` · gap ${(t.shadowWidth * 180 / Math.PI).toFixed(0)}°` : ''}
+                  </span>
+                </button>
+              ))}
+            </ListBox>
           )}
         </>
       )}

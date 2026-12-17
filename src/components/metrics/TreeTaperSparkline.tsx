@@ -24,7 +24,7 @@ export default function TreeTaperSparkline({ tree, width = 320, height = 240 }: 
   const slices = tree.slices;
   if (slices.length < 2) {
     return (
-      <div className="mono text-[10px] px-3 py-4" style={{ color: 'var(--text-mute)' }}>
+      <div className="text-[11px] px-3 py-4" style={{ color: 'var(--text-mute)' }}>
         Not enough QSM slices to draw a taper (need ≥ 2; tree has {slices.length}).
       </div>
     );
@@ -54,7 +54,7 @@ export default function TreeTaperSparkline({ tree, width = 320, height = 240 }: 
 
   return (
     <div style={{ minWidth: width }}>
-      <div className="flex items-center gap-2 mb-1.5 mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>
+      <div className="flex items-center gap-2 mb-1.5 text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
         <span className="chip" style={{ margin: 0 }}>Tree {tree.treeId}</span>
         <span>{tree.height.toFixed(1)} m · DBH {Number.isFinite(tree.dbh) ? (tree.dbh * 100).toFixed(1) + ' cm' : '—'}</span>
         <span className="flex-1" />
@@ -100,7 +100,7 @@ export default function TreeTaperSparkline({ tree, width = 320, height = 240 }: 
               stroke="var(--text-mute)" strokeWidth="0.5" strokeDasharray="3 3" opacity="0.6"
             />
             <text x={PAD_X - 4} y={bhY + 3} textAnchor="end"
-                  style={{ fill: 'var(--text-mute)', fontSize: 9, fontFamily: 'var(--mono)' }}>
+                  style={{ fill: 'var(--text-mute)', fontSize: 10.5, fontFamily: 'var(--mono)' }}>
               1.3
             </text>
           </>
@@ -133,13 +133,13 @@ export default function TreeTaperSparkline({ tree, width = 320, height = 240 }: 
               stroke="var(--text-mute)" strokeWidth="0.5"
             />
             <text x={PAD_X - 5} y={yToSvg(t) + 3} textAnchor="end"
-                  style={{ fill: 'var(--text-mute)', fontSize: 9, fontFamily: 'var(--mono)' }}>
+                  style={{ fill: 'var(--text-mute)', fontSize: 10.5, fontFamily: 'var(--mono)' }}>
               {t}
             </text>
           </g>
         ))}
         {/* Y-axis label. */}
-        <text x={6} y={PAD_TOP + 8} style={{ fill: 'var(--text-mute)', fontSize: 9, fontFamily: 'var(--mono)' }}>m</text>
+        <text x={6} y={PAD_TOP + 8} style={{ fill: 'var(--text-mute)', fontSize: 10.5, fontFamily: 'var(--mono)' }}>m</text>
         {/* Radius scale at the bottom. */}
         <line
           x1={PAD_X} x2={width - PAD_X}
@@ -154,7 +154,7 @@ export default function TreeTaperSparkline({ tree, width = 320, height = 240 }: 
               stroke="var(--text-mute)" strokeWidth="0.5"
             />
             <text x={xToSvg(r)} y={height - 4} textAnchor="middle"
-                  style={{ fill: 'var(--text-mute)', fontSize: 9, fontFamily: 'var(--mono)' }}>
+                  style={{ fill: 'var(--text-mute)', fontSize: 10.5, fontFamily: 'var(--mono)' }}>
               {r === 0 ? '0' : (r * 100).toFixed(0) + ' cm'}
             </text>
           </g>

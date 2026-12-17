@@ -72,9 +72,9 @@ describe('the Compare view', () => {
     expect(rs, 'there is no ground reference command').toMatch(/pub async fn octree_ground_reference\(/);
     expect(rs, 'the reference is the floor, not the median').toMatch(/fn median_ground_z\(g: &DtmGrid, within: Option<\[f64; 4\]>\)/);
     expect(read('src-tauri/src/lib.rs'), 'the command is not registered').toMatch(/octree::octree_ground_reference,/);
-    expect(panel, 'the panel has no hide-unlabelled toggle').toMatch(/hide unlabelled \(tree id 0\)/);
-    expect(panel, 'the panel has no height alignment toggle').toMatch(/setCompareFlag\(\{ alignHeights: e\.target\.checked \}\)/);
-    expect(panel, 'the panel offers only two colour modes').toMatch(/\['classification', 'classification',[\s\S]{0,400}?\['height', 'height',[\s\S]{0,400}?\['intensity', 'intensity',/);
+    expect(panel, 'the panel has no hide-unlabelled toggle').toMatch(/[Hh]ide unlabelled \(tree id 0\)/);
+    expect(panel, 'the panel has no height alignment toggle').toMatch(/onChange=\{\(v\) => setCompareFlag\(\{ alignHeights: v \}\)\}/);
+    expect(panel, 'the panel offers only two colour modes').toMatch(/\['classification', 'classification',[\s\S]{0,400}?\['height', 'height',[\s\S]{0,400}?\['intensity', 'intensity',/i);
     expect(panel, 'the extra columns are not offered').toMatch(/compareColumns\.map\(\(c\) => <option key=\{c\} value=\{`extra:\$\{c\}`\}>/);
     expect(panel, 'alignment is not the default on a height mismatch').toMatch(/alignHeights: frameSuggestion\.mismatch,/);
   });
@@ -121,7 +121,7 @@ describe('the Compare view', () => {
       .toMatch(/\{octree && compare \? \(\s*<CompareView/);
     expect(shell, 'a change of dataset leaves a stale pair open').toMatch(/useEffect\(\(\) => \{ setCompare\(null\); \}, \[octree\?\.dir\]\);/);
     expect(shell, 'the legend draws over the compare').toMatch(/\{octree && !compare && <ColorLegend \/>\}/);
-    expect(panel, 'the panel has no step 4').toMatch(/title="4\. Compare"/);
+    expect(panel, 'the panel has no compare step').toMatch(/title="5 · Compare side by side"/);
     expect(panel, 'the compare opens without saving the open cloud').toMatch(/await api\?\.save\(\);[\s\S]{0,600}?setCompare\(\{\s*sourceDir: baselineDir, targetDir, colorMode: 'tree_id', showSkeleton: false, skeletonColor: skelColor,/);
     expect(panel, 'saved views are not beside the target').toMatch(/`\$\{compare\.targetDir\}\/\$\{COMPARE_VIEWS_FILE\}`/);
   });

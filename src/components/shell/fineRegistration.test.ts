@@ -69,7 +69,8 @@ describe('the fine registration arithmetic', () => {
     expect(stemSourceText('forest')).toMatch(/forest pass/);
     expect(stemSourceText('found')).toBe('found at breast height');
     const panel = stripComments(read('src/components/shell/FineRegistrationPanel.tsx'));
-    expect(panel).toContain("['stems', 'Stem maps \u2014 where the stems stand, how thick they are',");
+    expect(panel).toContain("{ v: 'stems', label: 'Stem maps',");
+    expect(panel).toMatch(/Where the stems stand and how thick they are/);
     expect(panel).toContain('result.stems &&');
     // the mode the panel sends is one the Rust side takes
     const octree = read('src-tauri/src/commands/octree.rs');

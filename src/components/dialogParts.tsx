@@ -78,9 +78,11 @@ export function Disclosure({ title, summary, open, setOpen, children }: {
 }) {
   return (
     <div>
-      <button type="button" className="flex items-center gap-1.5 text-[11.5px] text-left" style={{ color: 'var(--text-dim)' }} onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span style={{ display: 'inline-block', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 120ms' }}>▸</span>
-        {title}{summary ? <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>· {summary}</span> : null}
+      <button type="button" className="flex items-baseline gap-1.5 text-[11.5px] text-left w-full min-w-0" style={{ color: 'var(--text-dim)' }} onClick={() => setOpen(!open)} aria-expanded={open}
+        title={summary ? `${title}: ${summary}` : undefined}>
+        <span className="shrink-0" style={{ display: 'inline-block', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 120ms' }}>▸</span>
+        <span className="shrink-0 whitespace-nowrap">{title}</span>
+        {summary ? <span className="text-[11px] truncate min-w-0" style={{ color: 'var(--text-mute)' }}>· {summary}</span> : null}
       </button>
       {open && <div className="mt-3 flex flex-col gap-4">{children}</div>}
     </div>

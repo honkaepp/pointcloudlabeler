@@ -14,23 +14,31 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOctreeShell, type M3C2Result, type M3C2Overlay } from './OctreeShellContext';
 import { onOctreeProgress } from '../../persistence/octreeStore';
 import { percentile } from '../../metrics/stats';
+import { sameDir } from '../../persistence/datasetDirs';
+import { Disclosure, Err, Lead, LinkBtn, NextStep, Note, Num, RunButton, Section, Warn, changedSummary } from './panelUi';
+import { CloudRow, CloudSelect, Figures, OpenCloud, RunRow, StopButton } from './cloudPair';
+
+/** The scales, in the panel's units: converted to metres on a run. */
+const DEFAULT_SCALES = { voxelCm: 10, normalCm: 100, projCm: 50, depthCm: 300 };
 
 export default function M3C2Panel() {
-  const { octree, octreeList, api, analysisLayers, addAnalysisLayer, setAnalysisLayerVisible, removeAnalysisLayer, setM3c2Summary, registrationError } = useOctreeShell();
+  const {
+    octree, octreeList, api, analysisLayers, addAnalysisLayer, setAnalysisLayerVisible, removeAnalysisLayer, setM3c2Summary,
+    registrationError, togglePanel, visiblePanels,
+  } = useOctreeShell();
   // The change map is a layer in the Layers panel — hidden, shown, saved
   // with the dataset or removed there as well as here. Each run makes a
   // new one, named after the epochs and the core spacing.
   const [layerId, setLayerId] = useState<string | null>(null);
   const layer = analysisLayers.find(l => l.id === layerId);
   const canRun = !!api && !!octree;
-  const candidates = octreeList.filter(e => e.dir !== octree?.dir);
+  const candidates = octreeList.filter(e => !sameDir(e.dir, octree?.dir));
 
   const [referenceDir, setReferenceDir] = useState('');
-  // Slider-friendly units, converted to metres/… on run.
-  const [voxelCm, setVoxelCm] = useState(10);    // 0.10 m
-  const [normalCm, setNormalCm] = useState(100); // 1.00 m
-  const [projCm, setProjCm] = useState(50);      // 0.50 m
-  const [depthCm, setDepthCm] = useState(300);   // 3.00 m
+  // Field-friendly units, converted to metres on a run.
+  const [scales, setScales] = useState(DEFAULT_SCALES);
+  const { voxelCm, normalCm, projCm, depthCm } = scales;
+  const [more, setMore] = useState(false);
   const [regMm, setRegMm] = useState(20);        // 0.02 m
   // Where the distance is evaluated: Lague et al.'s core points are a
   // subsample of the cloud. At the decimation voxel (10 cm) a 438 M-point
@@ -46,8 +54,11 @@ export default function M3C2Panel() {
   const [result, setResult] = useState<M3C2Result | null>(null);
   const desktop = (window as unknown as { desktop?: { octreeCancel?: (stage: string) => Promise<boolean> } }).desktop;
 
+  // The earlier scan is any other dataset — and never the open one, which
+  // it would become if the user opened the dataset picked here.
   useEffect(() => {
-    if (!referenceDir && candidates.length > 0) setReferenceDir(candidates[0].dir);
+    if (referenceDir && candidates.some(e => sameDir(e.dir, referenceDir))) return;
+    setReferenceDir(candidates[0]?.dir ?? '');
   }, [candidates, referenceDir]);
 
   useEffect(() => {
@@ -118,128 +129,96 @@ export default function M3C2Panel() {
   const refName = candidates.find(e => e.dir === referenceDir)?.name ?? '';
   const sigPct = result && result.definedCount > 0
     ? (result.significantCount / result.definedCount) * 100 : 0;
+  const stageLabel = pct < 0.35 ? 'Reading the earlier scan' : pct < 0.6 ? 'Reading the open cloud' : pct < 0.9 ? 'Comparing' : 'Finishing';
+  const open = (id: 'finereg' | 'register') => { if (!visiblePanels.has(id)) togglePanel(id); };
 
   return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 420 }}>
-      {!canRun && (
-        <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          M3C2 needs the desktop build and an open dataset.
-        </div>
-      )}
-      <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
-        Signed change from a reference epoch to the active cloud, along local
-        normals, with a 95% level of detection. Positive = growth (active
-        above reference). Both epochs must be <b>co-registered</b> first.
-      </div>
+    <div className="flex flex-col gap-3">
+      <Lead>
+        How far the open cloud&rsquo;s surface lies from an earlier scan&rsquo;s, point by point along the surface, and which of
+        that is more than noise (M3C2). A measurement only: nothing is written into either cloud.
+      </Lead>
+      {!canRun && <Err>Open a dataset first: the later scan.</Err>}
 
-      {error && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)', lineHeight: 1.5 }}>{error}</div>
-      )}
-
-      <Section title="Reference epoch" sub="the ‘before’ dataset">
-        {candidates.length === 0 ? (
-          <div className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
-            No other dataset in the project — import the earlier epoch first.
-          </div>
-        ) : (
-          <select
-            value={referenceDir}
-            onChange={(e) => setReferenceDir(e.target.value)}
-            disabled={busy}
-            className="mono text-[11px] rounded-md px-1.5 py-1"
-            style={{ background: 'var(--wash-2)', border: '1px solid var(--line)', color: 'var(--text)' }}
-          >
-            {candidates.map(e => (
-              <option key={e.dir} value={e.dir}>{e.name} · {e.pointCount.toLocaleString()} pts</option>
-            ))}
-          </select>
-        )}
-        <div className="mono text-[10px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          <span style={{ color: 'var(--text)' }}>{refName || '—'}</span> → <span style={{ color: 'var(--text)' }}>{octree?.meta.name ?? '—'}</span> (active)
-        </div>
+      <Section title="1 · The two clouds">
+        <CloudRow label="Earlier" role="The scan before: change is measured from it.">
+          <CloudSelect value={referenceDir} onChange={setReferenceDir} entries={candidates} disabled={busy}
+            tag={(e) => ` · ${e.pointCount.toLocaleString()} pts`}
+            empty="No other dataset in the project — import the earlier scan first." />
+        </CloudRow>
+        <CloudRow label="Later" role="The scan after. Open the other dataset to measure the other way round.">
+          <OpenCloud name={octree?.meta.name} />
+        </CloudRow>
+        <Warn>
+          The two must sit on each other first, or the whole plot reads as change:{' '}
+          <LinkBtn onClick={() => open('register')}>Cloud registration</LinkBtn>, then{' '}
+          <LinkBtn onClick={() => open('finereg')}>Fine registration</LinkBtn>.
+        </Warn>
       </Section>
 
-      <Section title="Scales" sub="voxel · normal · projection · depth">
-        <SliderRow label="Decimation"       unit="cm" value={voxelCm}  min={2}  max={50}   step={1} setValue={setVoxelCm}  disabled={busy} />
-        <SliderRow label="Normal scale"     unit="cm" value={normalCm} min={20} max={300}  step={5} setValue={setNormalCm} disabled={busy} />
-        <SliderRow label="Projection scale" unit="cm" value={projCm}   min={5}  max={200}  step={5} setValue={setProjCm}   disabled={busy} />
-        <SliderRow label="Max depth"        unit="cm" value={depthCm}  min={50} max={1000} step={10} setValue={setDepthCm} disabled={busy} />
-        <SliderRow label="Reg. error"       unit="mm" value={regMm}    min={0}  max={100}  step={1} setValue={setRegMm}    disabled={busy} />
+      <Section title="2 · Measure the change">
+        <Num label="Core spacing" unit="cm" value={coreCm} min={10} max={200} step={5} onChange={setCoreCm}
+          hint="Where the change is measured: one point every this far. Finer is slower — 10 cm on a large plot takes hours." />
+        <Num label="Registration error" unit="mm" value={regMm} min={0} max={100} step={1} onChange={setRegMm}
+          hint="How well the two sit on each other; it widens every point's level of detection." />
         {registrationError && (
-          <button className="btn !h-6 mono text-[10px] justify-center" disabled={busy}
-            onClick={() => setRegMm(Math.min(100, Math.max(0, Math.round(registrationError.metres * 1000))))}
+          <LinkBtn onClick={() => { if (!busy) setRegMm(Math.min(100, Math.max(0, Math.round(registrationError.metres * 1000)))); }}
             title={`The Fine registration panel's last measurement: ${registrationError.movingName} onto ${registrationError.referenceName}, a moved point's uncertainty at the plot's radius. Rounded to the millimetre, at least 0.`}>
             Use the registration's error: {(registrationError.metres * 1000).toFixed(2)} mm
-          </button>
+          </LinkBtn>
         )}
-        <SliderRow label="Core spacing"     unit="cm" value={coreCm}   min={10} max={200}  step={5} setValue={setCoreCm}   disabled={busy} />
-        <div className="mono text-[8.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-          Core spacing is where the change is evaluated — a subsample, as in Lague et al. Finer than the
-          decimation means every decimated point; at 10 cm on a large plot that is hours.
-        </div>
-      </Section>
+        <Disclosure title="More options" open={more} setOpen={setMore}
+          summary={changedSummary(scales, DEFAULT_SCALES, { voxelCm: 'thinning', normalCm: 'normal', projCm: 'projection', depthCm: 'depth' }, { voxelCm: 'cm', normalCm: 'cm', projCm: 'cm', depthCm: 'cm' })}>
+          <Num label="Thinning" unit="cm" value={voxelCm} min={2} max={50} step={1} onChange={(v) => setScales((x) => ({ ...x, voxelCm: v }))}
+            hint="Both clouds are thinned to this voxel first." />
+          <Num label="Normal scale" unit="cm" value={normalCm} min={20} max={300} step={5} onChange={(v) => setScales((x) => ({ ...x, normalCm: v }))}
+            hint="The neighbourhood each surface direction is fitted to." />
+          <Num label="Projection scale" unit="cm" value={projCm} min={5} max={200} step={5} onChange={(v) => setScales((x) => ({ ...x, projCm: v }))}
+            hint="The cylinder along that direction whose points are compared. Sparse airborne data needs a wider one." />
+          <Num label="Max depth" unit="cm" value={depthCm} min={50} max={1000} step={10} onChange={(v) => setScales((x) => ({ ...x, depthCm: v }))}
+            hint="How far along the direction, each way, the cylinder reaches." />
+        </Disclosure>
+        <RunRow stop={busy && (
+          <StopButton onClick={() => void cancel()} stopping={stopping} disabled={!desktop?.octreeCancel}
+            title="Stop between chunks — the core points already compared are kept" />
+        )}>
+          <RunButton busy={busy} disabled={!canRun || !referenceDir} onClick={() => void run()}
+            label={result ? 'Measure again' : 'Measure the change'} busyLabel={stageLabel} pct={pct}
+            title="Compare the two scans at every core point; the change map becomes a layer in Layers" />
+        </RunRow>
+        {error && <Err>{error}</Err>}
+        {result?.stopped && !busy && (
+          <Note>Stopped — {result.coreCount.toLocaleString()} core points were compared before that; the rest were not.</Note>
+        )}
 
-      <div className="flex gap-1.5">
-        <button
-          className="btn !h-8 mono text-[11.5px] justify-center flex-1"
-          disabled={!canRun || busy || !referenceDir}
-          onClick={run}
-          style={{
-            background: busy ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : undefined,
-            color: busy ? 'var(--accent)' : undefined,
-          }}
-        >
-          {busy ? `${pct < 0.35 ? 'Reading the reference' : pct < 0.6 ? 'Reading the active cloud' : pct < 0.9 ? 'Comparing' : 'Finishing'} (${(pct * 100).toFixed(0)} %)…` : 'Compute M3C2'}
-        </button>
-        {busy && (
-          <button className="btn !h-8 mono text-[11.5px] !px-3" onClick={() => void cancel()}
-            disabled={!desktop?.octreeCancel || stopping} title="Stop between chunks — the core points already compared are kept">
-            {stopping ? 'Stopping…' : 'Cancel'}
-          </button>
-        )}
         {result && !busy && (
-          <button className="btn !h-8 mono text-[11.5px] !px-3" onClick={clearAll}
-            title="Drop the result, the change map and the Report entry">Clear</button>
+          <div className="flex flex-col gap-2">
+            <Note>{refName || 'Earlier'} → {octree?.meta.name ?? 'open cloud'} · positive is growth: the later surface lies above the earlier.</Note>
+            <Figures rows={[
+              ['Mean change', cm(result.meanDistance), signColor(result.meanDistance)],
+              ['Median', cm(result.medianDistance), signColor(result.medianDistance)],
+              ['Std dev', `${(result.stdDistance * 100).toFixed(1)} cm`],
+              ['Significant', `${sigPct.toFixed(0)} %`, 'var(--accent)', 'The share of core points whose change is larger than their 95 % level of detection'],
+              ['Core points', `${result.definedCount.toLocaleString()} / ${result.coreCount.toLocaleString()}`, undefined, 'With a distance, of all; the rest had no overlap'],
+            ]} />
+            <Histogram distances={result.distance} />
+            <Note>
+              <span style={{ color: '#5b8bd0' }}>■</span> loss or lower · <span style={{ color: '#d06b6b' }}>■</span> growth or higher.
+              {' '}{(result.coreCount - result.definedCount).toLocaleString()} undefined (no overlap).
+            </Note>
+            <div className="flex items-baseline gap-3 flex-wrap">
+              <LinkBtn onClick={() => { if (layerId && layer) void setAnalysisLayerVisible(layerId, !layer.visible); }}>
+                {layer?.visible ? 'Hide the change map' : 'Show the change map'}
+              </LinkBtn>
+              <LinkBtn onClick={clearAll} title="Drop the result, the change map and the Report entry">Clear the result</LinkBtn>
+            </div>
+            <NextStep>
+              {layer?.visible ? 'Painted on the open cloud' : 'The change map'} is a layer in Layers, where it can be saved with the dataset.
+              The figures are in the Report.
+            </NextStep>
+          </div>
         )}
-      </div>
-      {busy && <ProgressBar pct={pct} />}
-      {result?.stopped && !busy && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', border: '1px solid var(--line)' }}>
-          Stopped — {result.coreCount.toLocaleString()} core points were compared before that; the rest were not.
-        </div>
-      )}
-
-      {result && !busy && (
-        <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
-            <span>Mean change</span><span style={{ color: signColor(result.meanDistance), textAlign: 'right' }}>{cm(result.meanDistance)}</span>
-            <span>Median</span><span style={{ color: signColor(result.medianDistance), textAlign: 'right' }}>{cm(result.medianDistance)}</span>
-            <span>Std dev</span><span style={{ color: 'var(--text)', textAlign: 'right' }}>{(result.stdDistance * 100).toFixed(1)} cm</span>
-            <span>Significant</span><span style={{ color: 'var(--accent)', textAlign: 'right' }}>{sigPct.toFixed(0)} %</span>
-            <span>Core points</span><span style={{ color: 'var(--text)', textAlign: 'right' }}>{result.definedCount.toLocaleString()} / {result.coreCount.toLocaleString()}</span>
-          </div>
-          <Histogram distances={result.distance} />
-          <div className="mono text-[8.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-            Distance distribution · <span style={{ color: '#5b8bd0' }}>■</span> loss / lower · <span style={{ color: '#d06b6b' }}>■</span> growth / higher. {(result.coreCount - result.definedCount).toLocaleString()} undefined (no overlap).
-          </div>
-          <div className="flex flex-col gap-1">
-            <button
-              className="btn !h-6 mono text-[10px] justify-center"
-              disabled={!layer}
-              onClick={() => { if (layerId && layer) void setAnalysisLayerVisible(layerId, !layer.visible); }}
-            >
-              {layer?.visible ? 'Hide 3D overlay' : 'Show 3D overlay'}
-            </button>
-            <span className="mono text-[8.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-              {layer?.visible ? 'Painted on the active cloud' : 'Coloured change map'} · listed in Layers, where it can be saved with the dataset.
-            </span>
-          </div>
-        </div>
-      )}
-
-      <div className="mono text-[9.5px] mt-0.5" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
-        M3C2 — Lague et al. 2013. A measurement only; nothing is written into the cloud.
-      </div>
+      </Section>
     </div>
   );
 }
@@ -265,11 +244,11 @@ function Histogram({ distances }: { distances: number[] }) {
     return { counts, max, scale, N };
   }, [distances]);
 
-  if (!bins) return <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>No defined distances.</div>;
+  if (!bins) return <Note>No defined distances.</Note>;
   const { counts, max, scale, N } = bins;
   const W = 380, H = 48, bw = W / N;
   return (
-    <svg width="100%" viewBox={`0 0 ${W} ${H + 12}`} preserveAspectRatio="none" style={{ display: 'block' }}>
+    <svg width="100%" viewBox={`0 0 ${W} ${H + 15}`} preserveAspectRatio="none" style={{ display: 'block' }}>
       {counts.map((c, i) => {
         const h = (c / max) * H;
         const center = -scale + (i + 0.5) * (2 * scale / N);
@@ -277,8 +256,8 @@ function Histogram({ distances }: { distances: number[] }) {
       })}
       {/* zero line */}
       <line x1={W / 2} y1={0} x2={W / 2} y2={H} stroke="var(--line)" strokeWidth={0.8} strokeDasharray="2 2" />
-      <text x={2} y={H + 10} fill="var(--text-mute)" fontSize={8} fontFamily="monospace">−{(scale * 100).toFixed(0)} cm</text>
-      <text x={W - 2} y={H + 10} textAnchor="end" fill="var(--text-mute)" fontSize={8} fontFamily="monospace">+{(scale * 100).toFixed(0)} cm</text>
+      <text x={2} y={H + 13} fill="var(--text-mute)" fontSize={11} fontFamily="monospace">−{(scale * 100).toFixed(0)} cm</text>
+      <text x={W - 2} y={H + 13} textAnchor="end" fill="var(--text-mute)" fontSize={11} fontFamily="monospace">+{(scale * 100).toFixed(0)} cm</text>
     </svg>
   );
 }
@@ -308,42 +287,4 @@ function signColor(d: number): string {
 function cm(m: number): string {
   const v = m * 100;
   return `${v >= 0 ? '+' : ''}${v.toFixed(1)} cm`;
-}
-
-// ---------------- building blocks ----------------
-
-function Section({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
-      <div className="flex items-baseline gap-2">
-        <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>{title}</span>
-        <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>{sub}</span>
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function ProgressBar({ pct }: { pct: number }) {
-  return (
-    <div className="w-full rounded-full overflow-hidden" style={{ height: 3, background: 'var(--wash-3)' }}>
-      <div style={{ width: `${(Math.max(0, Math.min(1, pct)) * 100).toFixed(1)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.15s' }} />
-    </div>
-  );
-}
-
-function SliderRow({
-  label, unit, value, min, max, step, setValue, disabled,
-}: {
-  label: string; unit: string; value: number; min: number; max: number; step: number;
-  setValue: (n: number) => void; disabled: boolean;
-}) {
-  return (
-    <div className="flex items-center gap-1.5">
-      <label className="mono text-[10px] w-[112px]" style={{ color: 'var(--text-dim)' }}>{label}</label>
-      <input type="range" min={min} max={max} step={step} value={value}
-        onChange={(e) => setValue(parseInt(e.target.value, 10))} className="flex-1" disabled={disabled} />
-      <span className="mono text-[10px] w-[52px] text-right" style={{ color: 'var(--text)' }}>{value} {unit}</span>
-    </div>
-  );
 }

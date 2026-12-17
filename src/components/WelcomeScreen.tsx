@@ -78,7 +78,7 @@ export default function WelcomeScreen({ onNew, onOpen, onOpenRecent, refreshTick
                 Tree segmentation &middot; Forest inventory
               </span>
             </div>
-            <div className="mono text-[11px]" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
+            <div className="text-[11px]" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
               From any point cloud to edited trees and plots.
             </div>
           </div>
@@ -90,7 +90,7 @@ export default function WelcomeScreen({ onNew, onOpen, onOpenRecent, refreshTick
           <div className="flex items-center gap-3 flex-wrap">
             <div className="flex-1 min-w-[220px]">
               <div className="text-[15px]" style={{ color: 'var(--text)' }}>Open data</div>
-              <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
+              <div className="text-[11.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
                 Drop it here, or choose it. A project is made for it, named after the data.
               </div>
             </div>
@@ -108,8 +108,8 @@ export default function WelcomeScreen({ onNew, onOpen, onOpenRecent, refreshTick
           <div className="grid gap-x-4 gap-y-0.5" style={{ gridTemplateColumns: 'max-content 1fr' }}>
             {OPENABLE_SUMMARY.map(([k, v]) => (
               <div key={k} className="contents">
-                <span className="mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>{k}</span>
-                <span className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>{v}</span>
+                <span className="mono text-[11.5px]" style={{ color: 'var(--text-dim)' }}>{k}</span>
+                <span className="mono text-[11.5px]" style={{ color: 'var(--text-mute)' }}>{v}</span>
               </div>
             ))}
           </div>
@@ -133,7 +133,7 @@ export default function WelcomeScreen({ onNew, onOpen, onOpenRecent, refreshTick
         <div className="hairline-b mb-3" />
         <div className="chip mb-2">RECENT · PROJECTS</div>
         {recent.length === 0 ? (
-          <div className="mono text-[11.5px]" style={{ color: 'var(--text-mute)' }}>
+          <div className="text-[11.5px]" style={{ color: 'var(--text-mute)' }}>
             No recent projects yet. Open some data above, or make an empty project.
           </div>
         ) : (
@@ -154,10 +154,10 @@ export default function WelcomeScreen({ onNew, onOpen, onOpenRecent, refreshTick
                   className="flex flex-col min-w-0 flex-1 text-left"
                   style={{ background: 'transparent', border: 'none', cursor: busy ? 'wait' : r.exists ? 'pointer' : 'default', padding: 0 }}
                 >
-                  <div className="mono text-[12.5px] truncate" style={{ color: r.exists ? 'var(--text)' : 'var(--text-dim)' }}>{r.name}</div>
-                  <div className="mono text-[10.5px] truncate" style={{ color: 'var(--text-mute)' }}>{r.folder}</div>
+                  <div className="text-[12.5px] truncate" style={{ color: r.exists ? 'var(--text)' : 'var(--text-dim)' }}>{r.name}</div>
+                  <div className="text-[11.5px] truncate" style={{ color: 'var(--text-mute)' }}>{r.folder}</div>
                 </button>
-                <div className="mono text-[10.5px] ml-3 shrink-0 flex items-center gap-2" style={{ color: 'var(--text-dim)' }}>
+                <div className="text-[11.5px] ml-3 shrink-0 flex items-center gap-2" style={{ color: 'var(--text-dim)' }}>
                   <span>{r.exists ? (r.updatedAt ? formatAgo(r.updatedAt) : '') : 'missing'}</span>
                   {/* Rename it, or find where it went */}
                   {r.exists && onRename && (
@@ -194,15 +194,15 @@ export default function WelcomeScreen({ onNew, onOpen, onOpenRecent, refreshTick
           </div>
         )}
         {err && (
-          <div className="mono text-[11.5px] mt-3 px-2 py-1.5 rounded-sm" style={{ color: 'var(--danger)', border: '1px solid var(--danger)' }}>
+          <div className="text-[11.5px] mt-3 px-2 py-1.5 rounded-sm" style={{ color: 'var(--danger)', border: '1px solid var(--danger)' }}>
             {err}
           </div>
         )}
-        <div className="mono text-[10px] mt-4" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
+        <div className="text-[11px] mt-4" style={{ color: 'var(--text-mute)', lineHeight: 1.55 }}>
           A project is a folder: the clouds as streaming octrees, your edits, a SQLite database of trees, plots and forest metrics, and the project’s settings.
         </div>
         {/* New here: the tour and the guide */}
-        <div className="flex items-center gap-3 mt-3 mono text-[10.5px]">
+        <div className="flex items-center gap-3 mt-3 text-[11.5px]">
           <button type="button" onClick={() => startTour('welcome')} className="underline underline-offset-2"
             style={{ color: 'var(--accent)', background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
             New here? Take the tour

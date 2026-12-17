@@ -23,12 +23,13 @@ describe('Field validation scatter', () => {
 });
 
 describe('Rescan advisor threshold', () => {
-  /** The slider said "≤" and every comparison was "<". */
+  /** The slider said "≤" and every comparison was "<"; it now says
+   *  "below", which is what every comparison tests. */
   it('says what it tests: strictly below', () => {
     expect(isShadowed(0.69, 0.70)).toBe(true);
     expect(isShadowed(0.70, 0.70)).toBe(false);
     const src = read('./RescanPanel.tsx');
-    expect(src).toContain('Shadow &lt;');
+    expect(src).toContain('label="Shadowed below"');
     expect(src).not.toContain('Shadow ≤');
     expect(src).not.toMatch(/confidence\s*(<|>=)\s*confThreshold/);
   });
@@ -51,8 +52,8 @@ describe('Thinning panel layout', () => {
    *  strip-road box. */
   it('keeps the default species out of the strip-road controls', () => {
     const src = read('./ThinningPanel.tsx');
-    const roads = src.indexOf('Strip roads (ajourat)');
-    const boom = src.indexOf('Boom reach (m)');
+    const roads = src.indexOf('title="2 · Strip roads"');
+    const boom = src.indexOf('label="Boom reach"');
     const species = src.indexOf('Species (default)');
     expect(roads).toBeGreaterThan(0);
     expect(species).toBeGreaterThan(0);

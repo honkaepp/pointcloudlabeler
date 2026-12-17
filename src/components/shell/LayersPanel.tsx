@@ -10,6 +10,11 @@
 //
 // Datasets: the saved octrees under the project — import a new cloud or
 // switch to another.
+//
+// Then what belongs to the active dataset: its coordinates (recorded,
+// never converted — the horizontal system in sight, the height datum
+// and the grid folder folded), and a new dataset made from it (cleaned,
+// thinned, or merged with a cloud in the scene), one method at a time.
 
 import { useEffect, useMemo, useState } from 'react';
 import { useOctreeShell, type SecondaryCloud } from './OctreeShellContext';
@@ -22,6 +27,7 @@ import { loadTileMap, setTileMap, useTileMap } from '../../state/tileMap';
 import ProjectFiles, { FileLayerRows, pickFileLayer } from './ProjectFiles';
 import { useOptionalProject } from '../../context/ProjectContext';
 import { effectiveCrs } from '../../persistence/effectiveCrs';
+import { Disclosure, Err, Lead, LinkBtn, MethodList, Note, Num, Ok, RunButton, Segmented, Warn } from './panelUi';
 
 interface Desktop {
   browseForFolder?: (title?: string) => Promise<string | null>;
@@ -279,6 +285,7 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
   const [vertEpsg, setVertEpsg] = useState('');
   const [vertApplying, setVertApplying] = useState(false);
   const [vertError, setVertError] = useState<string | null>(null);
+  const [heightOpen, setHeightOpen] = useState(false);
 
   // Re-sync to whatever's actually recorded whenever the active dataset
   // changes — same reasoning as the CRS effect above.
@@ -346,7 +353,11 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
   // outlier removal drops points with too few neighbours in a fixed
   // ball. Voxel downsample produces a thinned cloud at the chosen
   // voxel size for fast previews / batch passes.
-  const [cleanMode, setCleanMode] = useState<'sor' | 'radius' | 'voxel'>('sor');
+  // One method at a time: three ways of cleaning or thinning, and —
+  // while a cloud is in the scene — merging it with the active one.
+  const [method, setMethod] = useState<NewMethod>('sor');
+  const shownMethod: NewMethod = method === 'merge' && secondaryClouds.length === 0 ? 'sor' : method;
+  const cleanMode: 'sor' | 'radius' | 'voxel' = shownMethod === 'merge' ? 'sor' : shownMethod;
   const [cleanSorK, setCleanSorK] = useState(8);
   const [cleanSorStd, setCleanSorStd] = useState(1.0);
   const [cleanRadius, setCleanRadius] = useState(0.05);
@@ -400,7 +411,7 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
         });
       }
       const pct = r.pointCountIn > 0 ? (r.pointCountOut / r.pointCountIn) * 100 : 0;
-      setCleanResult(`Kept ${r.pointCountOut.toLocaleString()} / ${r.pointCountIn.toLocaleString()} pts (${pct.toFixed(1)} %)`);
+      setCleanResult(`Kept ${r.pointCountOut.toLocaleString()} of ${r.pointCountIn.toLocaleString()} points (${pct.toFixed(1)} %) in "${finalName}", under Datasets`);
       setCleanName('');
       await refreshDatasets?.();
     } catch (e) {
@@ -422,6 +433,7 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
   const [mergeError, setMergeError] = useState<string | null>(null);
   const [mergeTarget, setMergeTarget] = useState<string>(''); // overlay dir
   const [mergeName, setMergeName] = useState('');
+  const [mergeResult, setMergeResult] = useState<string | null>(null);
   const canMerge = !!desktop?.octreeMergeClouds && !!octree && secondaryClouds.length > 0;
   const runMerge = async () => {
     if (!desktop?.octreeMergeClouds || !octree) return;
@@ -434,7 +446,7 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
     // pattern as the Subset tool — keeps related datasets together.
     const parent = octree.dir.replace(/[\\/][^\\/]+[\\/]?$/, '');
     const outDir = `${parent}/${finalName}`;
-    setMerging(true); setMergeError(null); setMergePct(0);
+    setMerging(true); setMergeError(null); setMergePct(0); setMergeResult(null);
     let unlisten: (() => void) | undefined;
     try {
       if (desktop.onOctreeProgress) {
@@ -442,10 +454,11 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
           if (e.stage === 'merge' || e.stage === 'build' || e.stage === 'stitch') setMergePct(e.pct);
         })) as (() => void);
       }
-      await desktop.octreeMergeClouds({
+      const r = await desktop.octreeMergeClouds({
         srcADir: octree.dir, srcBDir: overlayDir, outDir,
         name: finalName, scannerType: octree.meta.scannerType,
       });
+      setMergeResult(`${r.pointCount.toLocaleString()} points in "${finalName}", under Datasets`);
       setMergeName('');
       await refreshDatasets?.();
     } catch (e) {
@@ -456,68 +469,43 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
     }
   };
 
+  const emptyScene = rasterLayers.length === 0 && secondaryClouds.length === 0 && analysisLayers.length === 0 && trajectories.length === 0 && meshes.length === 0 && features.length === 0 && tileList.length === 0;
+  const methods: Array<{ v: NewMethod; label: string; when: string; suits: string }> = [
+    { v: 'sor', label: 'Remove outliers', suits: 'SOR', when: 'Removes the points much farther from their neighbours than the cloud is on average: noise and stray returns (statistical outlier removal).' },
+    { v: 'radius', label: 'Remove isolated points', suits: 'radius', when: 'Removes the points with too few neighbours within a radius.' },
+    { v: 'voxel', label: 'Thin out', suits: 'voxel', when: 'Keeps one point per voxel, the one nearest its centre of mass: a lighter copy for previews and batch runs.' },
+    ...(secondaryClouds.length > 0
+      ? [{ v: 'merge' as const, label: 'Merge with a scene cloud', suits: 'merge', when: 'Writes the active cloud and a cloud of the scene into one new dataset.' }]
+      : []),
+  ];
+  const cleanDefaultName = cleanMode === 'voxel'
+    ? `${octree?.meta.name ?? ''}_voxel${cleanVoxel.toFixed(2)}`
+    : `${octree?.meta.name ?? ''}_${cleanMode}`;
+  const mergeOverlay = secondaryClouds.find(c => c.id === mergeTarget) ?? secondaryClouds[0];
+
   return (
-    <div className="flex flex-col gap-3" style={{ width: 272 }}>
+    <div className="flex flex-col gap-3">
+      <Lead>What the view shows, and the datasets of the project. The eye hides a layer and keeps it; ✕ takes it off the list.</Lead>
+
       {/* Scene objects */}
-      <div>
-        <div className="flex items-center mb-1.5">
-          <div className="chip">Scene</div>
-          <span className="flex-1" />
-          <button className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm" style={{ border: '1px solid var(--line)', color: 'var(--text-dim)' }}
-            onClick={() => void pickFileLayer((m) => setLayerError(m))}
-            title="Open a file as a layer over the cloud: a trajectory (_traj.txt), scan positions, targets or stems (CSV), a region (GeoJSON, shapefile), voxels, a mesh (PLY, OBJ, STL), a QSM — or a point cloud into the editor">
-            + File…
-          </button>
-        </div>
+      <Group title="Scene" sub="drawn in the view" right={
+        <button className="btn !h-7 !px-2.5 text-[12px]"
+          onClick={() => void pickFileLayer((m) => setLayerError(m))}
+          title="Open a file as a layer over the cloud: a trajectory (_traj.txt), scan positions, targets or stems (CSV), a region (GeoJSON, shapefile), voxels, a mesh (PLY, OBJ, STL), a QSM — or a point cloud into the editor">
+          + File…
+        </button>
+      }>
         <div className="flex flex-col gap-1">
           {/* Primary (active, editable) cloud — the one every tool targets. */}
           {octree && (
-            <>
-              <Row
-                swatch="conic-gradient(#7ee0a8,#5a9cf0,#e0b84a,#e0506b,#7ee0a8)"
-                title={octree.meta.name}
-                sub="active · editable"
-                accent
-                visible={cloudVisible}
-                onToggle={() => setCloudVisible(!cloudVisible)}
-              />
-              <CrsRow
-                currentLabel={octree.meta.crs?.label ?? null}
-                projectLabel={(() => {
-                  const e = effectiveCrs(octree.meta.crs, project?.meta.coordinateSystem);
-                  return e?.fromProject ? e.crs.label : null;
-                })()}
-                converted={crsConversion}
-                options={crsOptions}
-                selection={crsSelection}
-                onSelectionChange={setCrsSelection}
-                otherProj={crsOtherProj}
-                onOtherProjChange={setCrsOtherProj}
-                otherLabel={crsOtherLabel}
-                onOtherLabelChange={setCrsOtherLabel}
-                applying={crsApplying}
-                error={crsError}
-                canApply={!!desktop?.octreeSetCrs}
-                onApply={() => void applyCrs()}
-              />
-              <HeightRow
-                current={octree.meta.vertical ?? null}
-                datum={vertDatum}
-                onDatumChange={setVertDatum}
-                label={vertLabel}
-                onLabelChange={setVertLabel}
-                geoid={vertGeoid}
-                epsg={vertEpsg}
-                onEpsgChange={setVertEpsg}
-                onGeoidChange={setVertGeoid}
-                applying={vertApplying}
-                error={vertError}
-                canApply={!!desktop?.octreeSetVerticalCrs}
-                onApply={() => void applyVertical()}
-                onClear={() => void clearVertical()}
-              />
-              <GeodeticDataRow />
-            </>
+            <Row
+              swatch="conic-gradient(#7ee0a8,#5a9cf0,#e0b84a,#e0506b,#7ee0a8)"
+              title={octree.meta.name}
+              sub="active · editable"
+              accent
+              visible={cloudVisible}
+              onToggle={() => setCloudVisible(!cloudVisible)}
+            />
           )}
           {/* Overlay clouds — read-only siblings of the primary, each with
               its own tint / height colouring and a promote-to-active action. */}
@@ -562,9 +550,6 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
               onRemove={() => removeLayer(l)}
             />
           ))}
-          {/* trajectories — the path a mobile scanner walked
-              (surveyStore), drawn over the cloud; hidden or taken off here
-              like any other layer. */}
           {/* The tile map — where the source tiles of a tiled dataset
               lie, their borders and names drawn over the cloud. */}
           {tileList.length > 0 && (
@@ -577,11 +562,14 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
             />
           )}
           {tileList.length > 0 && tileMap.visible && (
-            <label className="flex items-center gap-1.5 mono text-[9.5px] px-2 select-none cursor-pointer" style={{ color: 'var(--text-mute)' }}>
+            <label className="flex items-center gap-1.5 text-[11.5px] pl-8 select-none cursor-pointer" style={{ color: 'var(--text-dim)' }}>
               <input type="checkbox" checked={tileMap.labels} onChange={e => setTileMap({ labels: e.target.checked })} />
               tile names on the map
             </label>
           )}
+          {/* trajectories — the path a mobile scanner walked
+              (surveyStore), drawn over the cloud; hidden or taken off here
+              like any other layer. */}
           {trajectories.map(t => (
             <Row
               key={t.id}
@@ -594,203 +582,30 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
             />
           ))}
           <FileLayerRows Row={Row} />
-          {layerError && (
-            <div className="mono text-[9.5px] px-2 py-1 rounded-sm" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.10)', border: '1px solid rgba(224,80,107,0.45)' }}>
-              {layerError}
-            </div>
-          )}
-          {rasterLayers.length === 0 && secondaryClouds.length === 0 && analysisLayers.length === 0 && trajectories.length === 0 && meshes.length === 0 && features.length === 0 && tileList.length === 0 && (
-            <div className="mono text-[9.5px] px-1" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-              Compute DTM / DSM / CHM in the Terrain panel to add raster surfaces, run an analysis (M3C2, stem
-              centrelines, stem taper, click-to-measure, skeletons) to add its layer here, or add another dataset to
-              the scene below. Every layer can be hidden, saved with the dataset and removed from this list.
-            </div>
-          )}
         </div>
-
-        {/* What the runs wrote into the project, opened from here */}
-        <ProjectFiles datasets={list} onOpenDataset={onOpen} />
-
-        {/* Clean / downsample the active cloud → new dataset. SOR
-            (Statistical Outlier Removal) flags points whose mean k-NN
-            distance is above μ + σ·multiplier (the PCL / CloudCompare
-            / PDAL standard); radius drops isolated points; voxel
-            downsamples to one representative per voxel. */}
-        {octree && (
-          <div
-            className="mt-2 rounded-md p-2 flex flex-col gap-1.5"
-            style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}
-          >
-            <div className="flex items-center gap-1.5">
-              <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>
-                Clean / downsample → new dataset
-              </div>
-            </div>
-            <div className="flex items-center gap-1">
-              <ModeChip label="SOR"      active={cleanMode === 'sor'}    onClick={() => setCleanMode('sor')}    title="Statistical Outlier Removal — k-NN mean distance > μ + σ·multiplier (PCL default)" />
-              <ModeChip label="Radius"   active={cleanMode === 'radius'} onClick={() => setCleanMode('radius')} title="Drop points with fewer than N neighbours within a fixed radius" />
-              <ModeChip label="Voxel"    active={cleanMode === 'voxel'}  onClick={() => setCleanMode('voxel')}  title="One representative point per voxel — for fast previews + batch passes" />
-            </div>
-            {cleanMode === 'sor' && (
-              <div className="grid grid-cols-[68px_1fr_56px] gap-1 items-center">
-                <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>k</span>
-                <input
-                  type="range" min={4} max={32} step={1}
-                  value={cleanSorK}
-                  onChange={(e) => setCleanSorK(parseInt(e.target.value, 10))}
-                  disabled={cleaning}
-                />
-                <span className="mono text-[10px] text-right" style={{ color: 'var(--text)' }}>{cleanSorK}</span>
-                <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>σ × mult</span>
-                <input
-                  type="range" min={0.5} max={3.0} step={0.1}
-                  value={cleanSorStd}
-                  onChange={(e) => setCleanSorStd(parseFloat(e.target.value))}
-                  disabled={cleaning}
-                />
-                <span className="mono text-[10px] text-right" style={{ color: 'var(--text)' }}>{cleanSorStd.toFixed(1)}</span>
-              </div>
-            )}
-            {cleanMode === 'radius' && (
-              <div className="grid grid-cols-[68px_1fr_56px] gap-1 items-center">
-                <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>radius (m)</span>
-                <input
-                  type="range" min={0.005} max={0.5} step={0.005}
-                  value={cleanRadius}
-                  onChange={(e) => setCleanRadius(parseFloat(e.target.value))}
-                  disabled={cleaning}
-                />
-                <span className="mono text-[10px] text-right" style={{ color: 'var(--text)' }}>{cleanRadius.toFixed(3)}</span>
-                <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>min N</span>
-                <input
-                  type="range" min={1} max={16} step={1}
-                  value={cleanMinN}
-                  onChange={(e) => setCleanMinN(parseInt(e.target.value, 10))}
-                  disabled={cleaning}
-                />
-                <span className="mono text-[10px] text-right" style={{ color: 'var(--text)' }}>{cleanMinN}</span>
-              </div>
-            )}
-            {cleanMode === 'voxel' && (
-              <div className="grid grid-cols-[68px_1fr_56px] gap-1 items-center">
-                <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>voxel (m)</span>
-                <input
-                  type="range" min={0.005} max={1.0} step={0.005}
-                  value={cleanVoxel}
-                  onChange={(e) => setCleanVoxel(parseFloat(e.target.value))}
-                  disabled={cleaning}
-                />
-                <span className="mono text-[10px] text-right" style={{ color: 'var(--text)' }}>{cleanVoxel.toFixed(3)}</span>
-              </div>
-            )}
-            <input
-              type="text"
-              placeholder={cleanMode === 'voxel'
-                ? `${octree.meta.name}_voxel${cleanVoxel.toFixed(2)}`
-                : `${octree.meta.name}_${cleanMode}`}
-              value={cleanName}
-              onChange={(e) => setCleanName(e.target.value)}
-              disabled={cleaning}
-              className="bg-transparent mono text-[10.5px] px-1.5 py-0.5"
-              style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-            />
-            <button
-              className="btn !h-7 mono text-[11px] justify-center"
-              disabled={!canClean || cleaning}
-              onClick={() => void runClean()}
-              title="Build a new dataset filtered by the chosen method (original kept)"
-            >
-              {cleaning
-                ? `${cleanMode === 'voxel' ? 'Downsampling' : 'Cleaning'}… ${(cleanPct * 100).toFixed(0)} %`
-                : (cleanMode === 'voxel' ? 'Downsample → new dataset' : 'Clean → new dataset')}
-            </button>
-            {cleanResult && (
-              <div className="mono text-[9.5px] px-1 py-0.5 rounded-sm" style={{ color: 'var(--accent)', background: 'var(--wash-2)' }}>
-                {cleanResult}
-              </div>
-            )}
-            {cleanError && (
-              <div className="mono text-[9.5px] px-1 py-0.5 rounded-sm" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.08)' }}>
-                {cleanError}
-              </div>
-            )}
-          </div>
+        {layerError && <Err>{layerError}</Err>}
+        {emptyScene && (
+          <Note>
+            Terrain models, what an analysis draws (M3C2, stem centrelines, taper, skeletons), another dataset added
+            with + scene and files opened with + File… are listed here, each to hide, save with the dataset or remove.
+          </Note>
         )}
-
-        {/* Merge primary + overlay → new dataset. Typical use: an
-            MLS / TLS active cloud plus an ALS overlay for canopy-top
-            elevations the ground-level scan missed. */}
-        {canMerge && (
-          <div
-            className="mt-2 rounded-md p-2 flex flex-col gap-1.5"
-            style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}
-          >
-            <div className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>
-              Merge primary + overlay → new dataset
-            </div>
-            {secondaryClouds.length > 1 && (
-              <select
-                className="bg-transparent mono text-[10.5px] px-1 py-0.5"
-                style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-                value={mergeTarget || secondaryClouds[0].id}
-                onChange={(e) => setMergeTarget(e.target.value)}
-                disabled={merging}
-              >
-                {secondaryClouds.map(c => (
-                  <option key={c.id} value={c.id}>{c.label}</option>
-                ))}
-              </select>
-            )}
-            <input
-              type="text"
-              placeholder={octree && secondaryClouds[0]
-                ? `${octree.meta.name}+${secondaryClouds[0].label}`
-                : 'merged-cloud-name'}
-              value={mergeName}
-              onChange={(e) => setMergeName(e.target.value)}
-              disabled={merging}
-              className="bg-transparent mono text-[10.5px] px-1.5 py-0.5"
-              style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-            />
-            <button
-              className="btn !h-7 mono text-[11px] justify-center"
-              disabled={merging}
-              onClick={() => void runMerge()}
-              title="Concatenate the active cloud + the chosen overlay into a new octree. A `source` extra column (0 = primary, 1 = overlay) lets the Display panel colour by origin."
-            >
-              {merging ? `Merging… ${(mergePct * 100).toFixed(0)} %` : 'Merge into new dataset'}
-            </button>
-            {mergeError && (
-              <div className="mono text-[9.5px] px-1 py-0.5 rounded-sm" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.08)' }}>
-                {mergeError}
-              </div>
-            )}
-            <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-              Both clouds must share the same CRS. All extras except a fresh "source" column are dropped; base columns (tree_id / intensity / class / return / semantic) ride through from each origin.
-            </div>
-          </div>
-        )}
-      </div>
+      </Group>
 
       {/* Datasets */}
-      <div>
-        <div className="chip mb-1.5">Datasets</div>
-        <button className="btn !h-8 w-full justify-center gap-1.5 mono text-[11.5px] mb-1.5" onClick={onImport}>
+      <Group title="Datasets" sub="in this project" right={
+        <button className="btn !h-7 !px-2.5 text-[12px] gap-1" onClick={onImport} title="Import a point cloud into a new dataset">
           <PlusIcon /> Open data…
         </button>
+      }>
         {overlayError && (
-          <div
-            className="mono text-[9.5px] px-1 py-0.5 rounded-sm mb-1 flex items-start gap-1"
-            style={{ color: '#e0506b', background: 'rgba(224,80,107,0.08)' }}
-          >
-            <span className="flex-1">{overlayError}</span>
-            <button onClick={clearOverlayError} className="shrink-0 opacity-60 hover:opacity-100">✕</button>
+          <div className="flex items-start gap-1.5">
+            <div className="flex-1 min-w-0"><Err>{overlayError}</Err></div>
+            <button onClick={clearOverlayError} className="shrink-0 text-[12px] px-1 opacity-60 hover:opacity-100" style={{ color: 'var(--text-mute)' }} title="Dismiss">✕</button>
           </div>
         )}
         {list.length === 0 ? (
-          <div className="mono text-[10.5px] text-center py-3" style={{ color: 'var(--text-mute)' }}>
-            No datasets yet.<br />Import a cloud to begin.
-          </div>
+          <Note>No datasets yet: Open data… imports a cloud.</Note>
         ) : (
           <div className="flex flex-col gap-1 max-h-[240px] overflow-y-auto scroll-thin">
             {list.map(e => {
@@ -799,7 +614,7 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
               return (
                 <div
                   key={e.dir}
-                  className="flex items-stretch gap-1 rounded-md transition-all"
+                  className="flex items-stretch rounded-md transition-all"
                   style={{
                     border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 45%, transparent)' : 'var(--line)'}`,
                     background: active ? 'color-mix(in oklch, var(--accent) 10%, transparent)' : 'transparent',
@@ -808,14 +623,14 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
                   <button
                     onClick={() => onOpen(e)}
                     disabled={active}
-                    className="flex items-center gap-2.5 px-2.5 py-2 text-left flex-1 min-w-0"
-                    title={active ? 'Currently open as the primary cloud' : 'Open as the primary editable cloud'}
+                    className="flex items-center gap-2 px-2 py-1.5 text-left flex-1 min-w-0"
+                    title={active ? 'Open now, as the cloud you edit' : 'Open it as the cloud you edit'}
                   >
                     <span className="rounded-sm shrink-0" style={{ width: 8, height: 8, background: active ? 'var(--accent)' : 'var(--text-mute)' }} />
                     <div className="min-w-0 flex-1">
-                      <div className="mono text-[11.5px] truncate" style={{ color: active ? 'var(--text)' : 'var(--text-dim)' }}>{e.name}</div>
-                      <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-                        {formatPoints(e.pointCount)} pts · {e.scannerType} · {e.tileCount} tiles
+                      <div className="text-[12px] truncate" style={{ color: active ? 'var(--text)' : 'var(--text-dim)' }}>{e.name}</div>
+                      <div className="text-[11px] truncate" style={{ color: 'var(--text-mute)' }}>
+                        {formatPoints(e.pointCount)} points · {e.scannerType} · {e.tileCount} octree files
                       </div>
                     </div>
                   </button>
@@ -823,24 +638,24 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
                     overlayed ? (
                       <button
                         onClick={() => removeSecondary(e.dir)}
-                        className="px-2 mono text-[10.5px] shrink-0"
+                        className="px-2 text-[11.5px] shrink-0 whitespace-nowrap"
                         style={{ color: 'var(--accent)', borderLeft: '1px solid var(--line)' }}
-                        title="Remove from scene"
+                        title="Take it out of the scene"
                       >✓ in scene</button>
                     ) : (
                       <button
                         onClick={() => void addSecondary(e.dir, e.name)}
-                        className="px-2 mono text-[10.5px] shrink-0"
+                        className="px-2 text-[11.5px] shrink-0 whitespace-nowrap"
                         style={{ color: 'var(--text-dim)', borderLeft: '1px solid var(--line)' }}
-                        title="Add to the current scene as a read-only overlay"
+                        title="Show it in the view beside the active cloud, read-only"
                       >+ scene</button>
                     )
                   )}
                   <button
                     onClick={() => void onRemoveDataset(e)}
-                    className="px-2 mono text-[10.5px] shrink-0"
+                    className="px-2 shrink-0"
                     style={{ color: 'var(--text-mute)', borderLeft: '1px solid var(--line)' }}
-                    title={`Delete this dataset from the project (removes ${e.name}'s octree directory)`}
+                    title={`Delete this dataset from the project (removes ${e.name}'s folder, after asking)`}
                   >
                     <TrashIcon />
                   </button>
@@ -849,28 +664,186 @@ export default function LayersPanel({ list, currentDir, onOpen, onImport, onRemo
             })}
           </div>
         )}
-      </div>
+      </Group>
+
+      {/* What the runs wrote into the project, opened from here */}
+      <ProjectFiles datasets={list} onOpenDataset={onOpen} />
+
+      {/* The active dataset's coordinates: recorded, never converted. */}
+      {octree && (
+        <Group title="Coordinates" sub="of the active dataset">
+          <Note>
+            These record what the data already is: no point is moved and no height converted. A wrong record makes
+            every later conversion wrong.
+          </Note>
+          <CrsRow
+            currentLabel={octree.meta.crs?.label ?? null}
+            projectLabel={(() => {
+              const e = effectiveCrs(octree.meta.crs, project?.meta.coordinateSystem);
+              return e?.fromProject ? e.crs.label : null;
+            })()}
+            converted={crsConversion}
+            options={crsOptions}
+            selection={crsSelection}
+            onSelectionChange={setCrsSelection}
+            otherProj={crsOtherProj}
+            onOtherProjChange={setCrsOtherProj}
+            otherLabel={crsOtherLabel}
+            onOtherLabelChange={setCrsOtherLabel}
+            applying={crsApplying}
+            error={crsError}
+            canApply={!!desktop?.octreeSetCrs}
+            onApply={() => void applyCrs()}
+          />
+          <Disclosure title="Height and geodetic grids" open={heightOpen} setOpen={setHeightOpen}
+            summary={octree.meta.vertical ? `height ${verticalText(octree.meta.vertical)}` : 'height not recorded'}>
+            <HeightRow
+              current={octree.meta.vertical ?? null}
+              datum={vertDatum}
+              onDatumChange={setVertDatum}
+              label={vertLabel}
+              onLabelChange={setVertLabel}
+              geoid={vertGeoid}
+              epsg={vertEpsg}
+              onEpsgChange={setVertEpsg}
+              onGeoidChange={setVertGeoid}
+              applying={vertApplying}
+              error={vertError}
+              canApply={!!desktop?.octreeSetVerticalCrs}
+              onApply={() => void applyVertical()}
+              onClear={() => void clearVertical()}
+            />
+            <GeodeticDataRow />
+          </Disclosure>
+        </Group>
+      )}
+
+      {/* A new dataset from the active one: cleaned (SOR — Statistical
+          Outlier Removal, points whose mean k-NN distance is above
+          μ + σ·multiplier, the PCL / CloudCompare / PDAL standard — or
+          radius), thinned (voxel), or merged with a cloud of the scene
+          (typically an MLS / TLS cloud plus an ALS overlay for the canopy
+          tops the ground-level scan missed). */}
+      {octree && (
+        <Group title="New dataset from this one" sub="the original is kept">
+          <MethodList value={shownMethod} onChange={setMethod} options={methods} />
+          {shownMethod === 'sor' && (
+            <>
+              <Note>Removes the points much farther from their neighbours than the cloud is on average: noise and stray returns.</Note>
+              <Num label="Neighbours" unit="k" value={cleanSorK} min={4} max={32} step={1}
+                onChange={(v) => setCleanSorK(Math.round(v))} hint="How many nearest points a point's distance is measured to (4–32)." />
+              <Num label="Distance limit" unit="× σ" value={cleanSorStd} min={0.5} max={3} step={0.1}
+                onChange={setCleanSorStd} hint="A point goes when its mean distance is above the cloud's mean plus this many standard deviations. Lower removes more." />
+            </>
+          )}
+          {shownMethod === 'radius' && (
+            <>
+              <Note>Removes the points with too few neighbours close by.</Note>
+              <Num label="Radius" unit="m" value={cleanRadius} min={0.005} max={0.5} step={0.005} onChange={setCleanRadius} />
+              <Num label="Fewest neighbours" unit="" value={cleanMinN} min={1} max={16} step={1}
+                onChange={(v) => setCleanMinN(Math.round(v))} hint="A point with fewer within the radius goes." />
+            </>
+          )}
+          {shownMethod === 'voxel' && (
+            <>
+              <Note>Keeps one point per voxel, the one nearest its centre of mass: a lighter copy for previews and batch runs.</Note>
+              <Num label="Voxel" unit="m" value={cleanVoxel} min={0.005} max={1} step={0.005} onChange={setCleanVoxel} />
+            </>
+          )}
+          {shownMethod === 'merge' && (
+            <>
+              <Note>
+                Writes the active cloud and a cloud of the scene into one dataset. A new source column says where each
+                point came from (0 this cloud, 1 the other); tree id, intensity, class, return and semantic come along,
+                other columns are dropped.
+              </Note>
+              {secondaryClouds.length > 1 && (
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>Merge with</span>
+                  <select
+                    className="text-[12px] rounded-md px-2 py-1"
+                    style={{ background: 'var(--wash-2)', border: '1px solid var(--line)', color: 'var(--text)', fontFamily: 'inherit' }}
+                    value={mergeTarget || secondaryClouds[0].id}
+                    onChange={(e) => setMergeTarget(e.target.value)}
+                    disabled={merging}
+                  >
+                    {secondaryClouds.map(c => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <Warn>Both clouds must share the coordinate system.</Warn>
+            </>
+          )}
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>Name of the new dataset</span>
+            {shownMethod === 'merge' ? (
+              <input
+                type="text"
+                placeholder={mergeOverlay ? `${octree.meta.name}+${mergeOverlay.label}` : 'merged-cloud-name'}
+                value={mergeName}
+                onChange={(e) => setMergeName(e.target.value)}
+                disabled={merging}
+                spellCheck={false}
+                className="mono text-[12px] px-2 py-1 rounded-md outline-none"
+                style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
+              />
+            ) : (
+              <input
+                type="text"
+                placeholder={cleanDefaultName}
+                value={cleanName}
+                onChange={(e) => setCleanName(e.target.value)}
+                disabled={cleaning}
+                spellCheck={false}
+                className="mono text-[12px] px-2 py-1 rounded-md outline-none"
+                style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
+              />
+            )}
+          </label>
+          {shownMethod === 'merge' ? (
+            <>
+              <RunButton secondary busy={merging} disabled={!canMerge || cleaning} onClick={() => void runMerge()}
+                label="Merge into a new dataset" busyLabel="Merging…" pct={mergePct}
+                title="Concatenate the active cloud + the chosen overlay into a new octree. A `source` extra column (0 = primary, 1 = overlay) lets the Display panel colour by origin." />
+              {mergeResult && !merging && <Ok>{mergeResult}</Ok>}
+              {mergeError && <Err>{mergeError}</Err>}
+            </>
+          ) : (
+            <>
+              <RunButton secondary busy={cleaning} disabled={!canClean || merging} onClick={() => void runClean()}
+                label={cleanMode === 'voxel' ? 'Make the thinned copy' : 'Make the cleaned copy'}
+                busyLabel={cleanMode === 'voxel' ? 'Thinning…' : 'Cleaning…'} pct={cleanPct}
+                title="Build a new dataset filtered by the chosen method (original kept)" />
+              {cleanResult && !cleaning && <Ok>{cleanResult}</Ok>}
+              {cleanError && <Err>{cleanError}</Err>}
+            </>
+          )}
+        </Group>
+      )}
     </div>
   );
 }
 
-function ModeChip({ label, active, onClick, title }: {
-  label: string; active: boolean; onClick: () => void; title?: string;
-}) {
+type NewMethod = 'sor' | 'radius' | 'voxel' | 'merge';
+
+/** "orthometric (N2000)": a recorded vertical datum in a few words. */
+function verticalText(v: VerticalCrs): string {
+  return v.label ? `${v.datum} (${v.label})` : v.datum;
+}
+
+/** A part of the panel: a title, what it is about, an action on the right. */
+function Group({ title, sub, right, children }: { title: string; sub?: string; right?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <button
-      onClick={onClick}
-      title={title}
-      className="mono text-[10px] px-2 py-0.5 rounded-sm"
-      style={{
-        color: active ? 'var(--accent)' : 'var(--text-dim)',
-        background: active ? 'color-mix(in oklch, var(--accent) 14%, transparent)' : 'transparent',
-        border: `1px solid ${active ? 'var(--accent)' : 'var(--line)'}`,
-        cursor: 'pointer',
-      }}
-    >
-      {label}
-    </button>
+    <div className="rounded-md p-2.5 flex flex-col gap-2" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
+      <div className="flex items-center gap-2 min-h-[28px]">
+        <span className="text-[12.5px] font-semibold shrink-0" style={{ color: 'var(--text)' }}>{title}</span>
+        {sub && <span className="text-[11px] truncate min-w-0" style={{ color: 'var(--text-mute)' }}>{sub}</span>}
+        {right && <span className="ml-auto shrink-0">{right}</span>}
+      </div>
+      {children}
+    </div>
   );
 }
 
@@ -893,18 +866,51 @@ function Row({ swatch, title, sub, visible, accent, onToggle, onRemove }: {
           : visible ? 'var(--wash-1)' : 'transparent',
       }}
     >
-      <button onClick={onToggle} title={visible ? 'Hide' : 'Show'} className="shrink-0" style={{ color: visible ? 'var(--accent)' : 'var(--text-mute)' }}>
-        {visible ? <EyeIcon /> : <EyeOffIcon />}
-      </button>
+      <EyeButton visible={visible} onToggle={onToggle} />
       <span className="rounded-sm shrink-0" style={{ width: 16, height: 10, background: swatch, boxShadow: '0 0 0 1px rgba(255,255,255,0.12)', opacity: visible ? 1 : 0.4 }} />
       <div className="min-w-0 flex-1">
-        <div className="mono text-[11px] truncate" style={{ color: visible ? 'var(--text)' : 'var(--text-dim)' }}>{title}</div>
-        <div className="mono text-[9px]" style={{ color: accent ? 'var(--accent)' : 'var(--text-mute)' }}>{sub}</div>
+        <div className="text-[12px] truncate" style={{ color: visible ? 'var(--text)' : 'var(--text-dim)' }} title={title}>{title}</div>
+        <div className="text-[11px] truncate" style={{ color: accent ? 'var(--accent)' : 'var(--text-mute)' }}>{sub}</div>
       </div>
-      {onRemove && (
-        <button onClick={onRemove} title="Remove from scene" className="shrink-0 px-1 opacity-50 hover:opacity-100" style={{ color: 'var(--text-mute)' }}>✕</button>
-      )}
+      {onRemove && <RemoveButton onClick={onRemove} title="Take it off the scene" />}
     </div>
+  );
+}
+
+function EyeButton({ visible, onToggle, title }: { visible: boolean; onToggle: () => void; title?: string }) {
+  return (
+    <button onClick={onToggle} title={title ?? (visible ? 'Hide' : 'Show')} aria-pressed={visible} className="shrink-0" style={{ color: visible ? 'var(--accent)' : 'var(--text-mute)' }}>
+      {visible ? <EyeIcon /> : <EyeOffIcon />}
+    </button>
+  );
+}
+
+function RemoveButton({ onClick, title }: { onClick: () => void; title: string }) {
+  return (
+    <button onClick={onClick} title={title} className="shrink-0 px-1 text-[12px] opacity-60 hover:opacity-100" style={{ color: 'var(--text-mute)' }}>✕</button>
+  );
+}
+
+/** A small action on a row: save, wire, sync. */
+function RowChip({ on, onClick, title, disabled, children }: {
+  on?: boolean; onClick: () => void; title: string; disabled?: boolean; children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={on}
+      className="text-[11px] px-1.5 py-0.5 rounded shrink-0 flex items-center gap-1 whitespace-nowrap"
+      style={{
+        border: `1px solid ${on ? 'color-mix(in oklch, var(--accent) 45%, transparent)' : 'var(--line)'}`,
+        color: on ? 'var(--accent)' : disabled ? 'var(--text-mute)' : 'var(--text-dim)',
+        background: on ? 'color-mix(in oklch, var(--accent) 14%, transparent)' : 'transparent',
+        opacity: disabled ? 0.6 : 1,
+      }}
+      title={title}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -943,32 +949,28 @@ function CrsRow({
   const isOther = selection === 'other';
   const canSubmit = canApply && !applying && (isOther ? otherProj.trim().length > 0 : selection !== '');
   return (
-    <div
-      className="flex flex-col gap-1 rounded-md px-2 py-1.5"
-      style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="mono text-[9.5px]" style={{ color: 'var(--text-dim)' }}>Coordinate system</span>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[12px] font-medium shrink-0" style={{ color: 'var(--text)' }}>Coordinate system</span>
         <span
-          className="mono text-[9.5px] truncate"
-          style={{ color: currentLabel ? 'var(--accent)' : projectLabel ? 'var(--text-dim)' : 'var(--text-mute)', maxWidth: 160 }}
+          className="text-[11.5px] truncate min-w-0"
+          style={{ color: currentLabel ? 'var(--accent)' : projectLabel ? 'var(--text-dim)' : 'var(--text-mute)' }}
           title={currentLabel ?? (projectLabel ? `${projectLabel}, the project's: this dataset records none` : 'not set')}
         >
           {currentLabel ?? (projectLabel ? `${projectLabel} · project's` : 'not set')}
         </span>
       </div>
       {!currentLabel && projectLabel && (
-        <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-          This dataset records none, so the project&rsquo;s is used: exports, GeoTIFFs and survey files state it. Apply records it on the dataset.
-        </div>
+        <Note>This dataset records none, so the project&rsquo;s is used: exports, GeoTIFFs and survey files state it. Apply records it on the dataset.</Note>
       )}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1.5">
         <select
-          className="bg-transparent mono text-[10px] px-1 py-0.5 flex-1 min-w-0"
-          style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
+          className="text-[12px] rounded-md px-2 py-1 flex-1 min-w-0"
+          style={{ background: 'var(--wash-2)', border: '1px solid var(--line)', color: 'var(--text)', fontFamily: 'inherit' }}
           value={selection}
           onChange={(e) => onSelectionChange(e.target.value)}
           disabled={applying}
+          aria-label="Coordinate system"
         >
           <option value="" disabled>Select…</option>
           {options.map(o => (
@@ -977,7 +979,7 @@ function CrsRow({
           <option value="other">Other (proj4 string)…</option>
         </select>
         <button
-          className="btn !h-6 mono text-[10px] px-2 shrink-0"
+          className="btn !h-7 !px-2.5 text-[12px] shrink-0"
           disabled={!canSubmit}
           onClick={onApply}
           title="Record this as the dataset's coordinate system — does not move any points"
@@ -993,8 +995,10 @@ function CrsRow({
             value={otherProj}
             onChange={(e) => onOtherProjChange(e.target.value)}
             disabled={applying}
-            className="bg-transparent mono text-[10px] px-1.5 py-0.5"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
+            spellCheck={false}
+            aria-label="proj4 definition"
+            className="mono text-[11.5px] px-2 py-1 rounded-md outline-none"
+            style={FIELD}
           />
           <input
             type="text"
@@ -1002,24 +1006,14 @@ function CrsRow({
             value={otherLabel}
             onChange={(e) => onOtherLabelChange(e.target.value)}
             disabled={applying}
-            className="bg-transparent mono text-[10px] px-1.5 py-0.5"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
+            aria-label="Label"
+            className="text-[12px] px-2 py-1 rounded-md outline-none"
+            style={FIELD}
           />
         </div>
       )}
-      {error && (
-        <div className="mono text-[9.5px] px-1 py-0.5 rounded-sm" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.08)' }}>
-          {error}
-        </div>
-      )}
-      {converted && (
-        <div className="mono text-[9px] px-1 py-0.5 rounded-sm" style={{ color: '#e0b84a', background: 'rgba(224,184,74,0.08)', lineHeight: 1.4 }}>
-          {converted}
-        </div>
-      )}
-      <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-        Records what the data already IS — it does not move any points. Setting it wrong makes every later conversion wrong.
-      </div>
+      {error && <Err>{error}</Err>}
+      {converted && <Warn>{converted}</Warn>}
     </div>
   );
 }
@@ -1060,16 +1054,13 @@ function HeightRow({
   const hasSelection = datum === 'ellipsoidal' || datum === 'orthometric';
   const canSubmit = canApply && !applying && hasSelection;
   return (
-    <div
-      className="flex flex-col gap-1 rounded-md px-2 py-1.5"
-      style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="mono text-[9.5px]" style={{ color: 'var(--text-dim)' }}>Height</span>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[12px] font-medium shrink-0" style={{ color: 'var(--text)' }}>Height</span>
         <div className="flex items-center gap-1 min-w-0">
           <span
-            className="mono text-[9.5px] truncate"
-            style={{ color: current ? 'var(--accent)' : 'var(--text-mute)', maxWidth: 130 }}
+            className="text-[11.5px] truncate"
+            style={{ color: current ? 'var(--accent)' : 'var(--text-mute)' }}
             title={currentText}
           >
             {currentText}
@@ -1079,33 +1070,16 @@ function HeightRow({
               onClick={onClear}
               disabled={applying || !canApply}
               title="Clear the recorded vertical datum"
-              className="shrink-0 px-0.5 opacity-50 hover:opacity-100"
+              className="shrink-0 px-0.5 text-[12px] opacity-60 hover:opacity-100"
               style={{ color: 'var(--text-mute)' }}
             >✕</button>
           )}
         </div>
       </div>
-      <div className="flex items-center gap-1">
-        <select
-          className="bg-transparent mono text-[10px] px-1 py-0.5 flex-1 min-w-0"
-          style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
-          value={datum}
-          onChange={(e) => onDatumChange(e.target.value)}
-          disabled={applying}
-        >
-          <option value="" disabled>Select…</option>
-          <option value="ellipsoidal">Ellipsoidal (GNSS)</option>
-          <option value="orthometric">Orthometric (national height system)</option>
-        </select>
-        <button
-          className="btn !h-6 mono text-[10px] px-2 shrink-0"
-          disabled={!canSubmit}
-          onClick={onApply}
-          title="Record this as the dataset's vertical datum — does not change any Z value"
-        >
-          {applying ? '…' : 'Apply'}
-        </button>
-      </div>
+      <Segmented value={datum} onChange={onDatumChange} label="Vertical datum" options={[
+        { v: 'ellipsoidal', label: 'Ellipsoidal', title: 'Heights above the ellipsoid: what GNSS and a raw LiDAR delivery give' },
+        { v: 'orthometric', label: 'Orthometric', title: 'Heights in a national height system, above the geoid: what maps and forestry models use' },
+      ]} />
       {hasSelection && (
         <div className="flex flex-col gap-1">
           <input
@@ -1114,8 +1088,9 @@ function HeightRow({
             value={label}
             onChange={(e) => onLabelChange(e.target.value)}
             disabled={applying}
-            className="bg-transparent mono text-[10px] px-1.5 py-0.5"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
+            aria-label="Label of the height system"
+            className="text-[12px] px-2 py-1 rounded-md outline-none"
+            style={FIELD}
           />
           {datum === 'orthometric' && (
             <input
@@ -1124,8 +1099,10 @@ function HeightRow({
               value={geoid}
               onChange={(e) => onGeoidChange(e.target.value)}
               disabled={applying}
-              className="bg-transparent mono text-[10px] px-1.5 py-0.5"
-              style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
+              spellCheck={false}
+              aria-label="Geoid model"
+              className="mono text-[11.5px] px-2 py-1 rounded-md outline-none"
+              style={FIELD}
             />
           )}
           <input
@@ -1134,19 +1111,25 @@ function HeightRow({
             value={epsg}
             onChange={(e) => onEpsgChange(e.target.value)}
             disabled={applying}
-            className="bg-transparent mono text-[10px] px-1.5 py-0.5"
-            style={{ border: '1px solid var(--line)', borderRadius: 3, color: 'var(--text)' }}
+            aria-label="Vertical EPSG code"
+            className="mono text-[11.5px] px-2 py-1 rounded-md outline-none"
+            style={FIELD}
           />
+          <button
+            className="btn !h-7 !px-2.5 text-[12px] self-end"
+            disabled={!canSubmit}
+            onClick={onApply}
+            title="Record this as the dataset's vertical datum — does not change any Z value"
+          >
+            {applying ? '…' : 'Apply'}
+          </button>
         </div>
       )}
-      {error && (
-        <div className="mono text-[9.5px] px-1 py-0.5 rounded-sm" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.08)' }}>
-          {error}
-        </div>
-      )}
-      <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-        LiDAR from GNSS normally arrives as ellipsoidal height; national maps and forestry models use orthometric, tens of metres apart. This only records which one the Z values already are — it never converts them. PointCloudLabeler will not convert heights until it's recorded, because guessing wrong applies the geoid correction twice and the result still looks like a plausible elevation.
-      </div>
+      {error && <Err>{error}</Err>}
+      <Note>
+        GNSS gives ellipsoidal heights; national maps and forestry models use orthometric ones, tens of metres apart.
+        No height is converted until this is recorded: a guess would apply the geoid twice and still look plausible.
+      </Note>
     </div>
   );
 }
@@ -1159,6 +1142,9 @@ function HeightRow({
 // startup), so a spelling drift here means the folder silently never
 // restores across a restart.
 const GEODETIC_DIR_KEY = 'pointcloudlabeler-geodetic-data-dir';
+
+/** A text field of the coordinate rows. */
+const FIELD: React.CSSProperties = { background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' };
 
 const NO_GEODETIC_STATUS: NadGridStatus = {
   dir: null, dirExists: false, searched: [], files: [], restartRequired: false,
@@ -1330,19 +1316,13 @@ function GeodeticDataRow() {
       ].join(' · ');
 
   return (
-    <div
-      className="flex flex-col gap-1 rounded-md px-2 py-1.5"
-      style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="mono text-[9.5px]" style={{ color: 'var(--text-dim)' }}>Geodetic data</span>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[12px] font-medium shrink-0" style={{ color: 'var(--text)' }}>Geodetic data</span>
         <div className="flex items-center gap-1 min-w-0">
           <span
-            className="mono text-[9.5px] truncate"
-            style={{
-              color: !status.dir ? 'var(--text-mute)' : !status.dirExists ? '#e0b84a' : 'var(--accent)',
-              maxWidth: 130,
-            }}
+            className="mono text-[11px] truncate"
+            style={{ color: !status.dir ? 'var(--text-mute)' : !status.dirExists ? '#e0b84a' : 'var(--accent)' }}
             title={status.dir ?? 'not set'}
           >
             {status.dir ?? 'not set'}
@@ -1352,48 +1332,46 @@ function GeodeticDataRow() {
               onClick={() => void applyDir('')}
               disabled={busy || !desktop?.nadgridSetDir}
               title="Clear the configured folder"
-              className="shrink-0 px-0.5 opacity-50 hover:opacity-100"
+              className="shrink-0 px-0.5 text-[12px] opacity-60 hover:opacity-100"
               style={{ color: 'var(--text-mute)' }}
             >✕</button>
           )}
         </div>
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-2">
         <button
-          className="btn !h-6 mono text-[10px] px-2 shrink-0"
+          className="btn !h-7 !px-2.5 text-[12px] shrink-0"
           disabled={busy || !desktop?.nadgridSetDir}
           onClick={() => void browse()}
-          title="Pick a folder of .gsb NTv2 grid files"
+          title="Pick a folder of .gsb (datum shift) and .gtx (geoid) grid files"
         >
           {busy ? '…' : 'Browse…'}
         </button>
-        <span className="mono text-[9.5px] truncate" style={{ color: 'var(--text-dim)' }}>{summary}</span>
+        <span className="text-[11.5px] truncate" style={{ color: 'var(--text-dim)' }}>{summary}</span>
       </div>
 
       {status.dir && !status.dirExists && (
-        <div className="mono text-[9px] px-1 py-0.5 rounded-sm" style={{ color: '#e0b84a', background: 'rgba(224,184,74,0.10)' }}>
-          Configured folder not found — moved, or a network drive disconnected.
-          {extraSearched.length > 0 && ' Grids below may still be coming from PROJ_DATA / PROJ_NADGRIDS.'}
-        </div>
+        <Warn>
+          The folder is not found — moved, or a network drive disconnected.
+          {extraSearched.length > 0 && ' The grids below may still come from PROJ_DATA / PROJ_NADGRIDS.'}
+        </Warn>
       )}
 
       {extraSearched.length > 0 && (
-        <div className="mono text-[9px] truncate" style={{ color: 'var(--text-mute)' }} title={extraSearched.join('\n')}>
-          {status.dir ? 'Also searched (PROJ_DATA / PROJ_NADGRIDS): ' : 'No folder configured — using PROJ_DATA / PROJ_NADGRIDS: '}
-          {extraSearched.join(', ')}
+        <div className="text-[11px] truncate" style={{ color: 'var(--text-mute)' }} title={extraSearched.join('\n')}>
+          {status.dir ? 'Also searched (PROJ_DATA / PROJ_NADGRIDS): ' : 'No folder chosen — using PROJ_DATA / PROJ_NADGRIDS: '}
+          <span className="mono">{extraSearched.join(', ')}</span>
         </div>
       )}
 
       {status.restartRequired && (
-        <div className="mono text-[9px] px-1 py-0.5 rounded-sm" style={{ color: '#e0b84a', background: 'rgba(224,184,74,0.10)' }}>
-          A grid from a previous folder is still loaded in this session — restart PointCloudLabeler for the change to fully apply.
-        </div>
+        <Warn>A grid from the folder before is still loaded: restart PointCloudLabeler for the change to apply fully.</Warn>
       )}
 
       {files.length > 0 && (
         <details>
-          <summary className="mono text-[9.5px] cursor-pointer" style={{ color: 'var(--text-dim)' }}>
+          <summary className="text-[11.5px] cursor-pointer" style={{ color: 'var(--text-dim)' }}>
             {files.length} file{files.length === 1 ? '' : 's'}
           </summary>
           <div className="flex flex-col gap-1 mt-1">
@@ -1404,15 +1382,13 @@ function GeodeticDataRow() {
         </details>
       )}
 
-      {error && (
-        <div className="mono text-[9.5px] px-1 py-0.5 rounded-sm" style={{ color: '#e0506b', background: 'rgba(224,80,107,0.08)' }}>
-          {error}
-        </div>
-      )}
+      {error && <Err>{error}</Err>}
 
-      <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-        NTv2 grids (.gsb) give centimetre-accurate horizontal datum shifts for legacy systems (NAD27, OSGB36, NTF, RD, the pre-EUREF national systems). Geoid grids (.gtx) give the undulation used to convert ellipsoidal ↔ orthometric height (see Height above). PointCloudLabeler ships neither — both are national data products — so point this at an existing PROJ data folder or files downloaded from the national mapping agency.
-      </div>
+      <Note>
+        Datum-shift grids (.gsb) for older national systems, and geoid grids (.gtx) for converting heights. They are
+        national data products the program does not ship: point this at a PROJ data folder, or at files from the
+        national mapping agency.
+      </Note>
     </div>
   );
 }
@@ -1425,39 +1401,39 @@ function GeodeticFileRow({ f, showDir }: { f: GeodeticFile; showDir: boolean }) 
   return (
     <div className="flex flex-col gap-0.5 pb-1" style={{ borderBottom: '1px solid var(--line)' }}>
       <div className="flex items-center justify-between gap-1">
-        <span className="flex items-center gap-1 min-w-0">
+        <span className="flex items-center gap-1.5 min-w-0">
           <span
-            className="mono text-[8.5px] uppercase shrink-0"
-            style={{ color: 'var(--text-dim)', letterSpacing: '0.05em' }}
+            className="text-[10.5px] shrink-0 px-1 rounded"
+            style={{ color: 'var(--text-dim)', border: '1px solid var(--line)' }}
             title={f.kind === 'shift' ? 'NTv2 horizontal datum-shift grid' : 'Geoid undulation model'}
           >
             {f.kind}
           </span>
           <span
-            className="mono text-[9.5px] truncate"
+            className="mono text-[11px] truncate"
             style={{ color: !f.checked ? 'var(--text-mute)' : f.ok ? 'var(--text)' : '#e0b84a' }}
             title={f.file}
           >
             {f.file}
           </span>
         </span>
-        <span className="mono text-[9px] shrink-0" style={{ color: 'var(--text-mute)' }}>{formatBytes(f.sizeBytes)}</span>
+        <span className="mono text-[10.5px] shrink-0" style={{ color: 'var(--text-mute)' }}>{formatBytes(f.sizeBytes)}</span>
       </div>
       {showDir && (
-        <div className="mono text-[9px] truncate" style={{ color: 'var(--text-mute)' }} title={f.dir}>{f.dir}</div>
+        <div className="mono text-[10.5px] truncate" style={{ color: 'var(--text-mute)' }} title={f.dir}>{f.dir}</div>
       )}
       {!f.checked ? (
-        <div className="mono text-[9px]" style={{ color: 'var(--text-mute)' }}>
-          not verified — large file, loads on first use
+        <div className="text-[11px]" style={{ color: 'var(--text-mute)' }}>
+          not checked — a large file, read when first used
         </div>
       ) : f.ok ? (
         f.grids.map((g, i) => (
-          <div key={i} className="mono text-[9px] truncate" style={{ color: 'var(--text-mute)' }} title={g.detail}>
+          <div key={i} className="mono text-[10.5px] truncate" style={{ color: 'var(--text-mute)' }} title={g.detail}>
             {g.label}
           </div>
         ))
       ) : (
-        <div className="mono text-[9px]" style={{ color: '#e0b84a' }}>{f.error}</div>
+        <div className="text-[11px]" style={{ color: '#e0b84a' }}>{f.error}</div>
       )}
     </div>
   );
@@ -1502,11 +1478,9 @@ function OverlayRow({ cloud, onToggle, onRemove, onColor, onMode, onSyncFilters,
       style={{ border: '1px solid var(--line)', background: visible ? 'var(--wash-1)' : 'transparent' }}
     >
       <div className="flex items-center gap-2">
-        <button onClick={onToggle} title={visible ? 'Hide' : 'Show'} className="shrink-0" style={{ color: visible ? 'var(--accent)' : 'var(--text-mute)' }}>
-          {visible ? <EyeIcon /> : <EyeOffIcon />}
-        </button>
+        <EyeButton visible={visible} onToggle={onToggle} />
         {colorMode === 'flat' ? (
-          <label className="shrink-0 relative cursor-pointer" title="Overlay tint" style={{ width: 16, height: 10 }}>
+          <label className="shrink-0 relative cursor-pointer" title="The cloud's colour — click to pick it" style={{ width: 16, height: 10 }}>
             <span className="rounded-sm block w-full h-full" style={{ background: activeSwatch, boxShadow: '0 0 0 1px rgba(255,255,255,0.12)', opacity: visible ? 1 : 0.4 }} />
             <input
               type="color"
@@ -1520,14 +1494,14 @@ function OverlayRow({ cloud, onToggle, onRemove, onColor, onMode, onSyncFilters,
           <span
             className="rounded-sm shrink-0"
             style={{ width: 16, height: 10, background: activeSwatch, boxShadow: '0 0 0 1px rgba(255,255,255,0.12)', opacity: visible ? 1 : 0.4 }}
-            title="Colour driven by the overlay's own data — switch to flat to pick a tint"
+            title="Coloured by the cloud's own data — choose flat to pick a colour"
           />
         )}
         <div className="min-w-0 flex-1">
-          <div className="mono text-[11px] truncate" style={{ color: visible ? 'var(--text)' : 'var(--text-dim)' }}>{label}</div>
-          <div className="mono text-[9px]" style={{ color: 'var(--text-mute)' }}>overlay · read-only</div>
+          <div className="text-[12px] truncate" style={{ color: visible ? 'var(--text)' : 'var(--text-dim)' }} title={label}>{label}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-mute)' }}>in the scene · read-only</div>
         </div>
-        <button onClick={onRemove} title="Remove from scene" className="shrink-0 px-1 opacity-50 hover:opacity-100" style={{ color: 'var(--text-mute)' }}>✕</button>
+        <RemoveButton onClick={onRemove} title="Take it off the scene" />
       </div>
 
       {/* Colour-mode picker — built-ins plus one chip per numeric extra the
@@ -1543,7 +1517,8 @@ function OverlayRow({ cloud, onToggle, onRemove, onColor, onMode, onSyncFilters,
             <button
               key={m.value}
               onClick={() => onMode(m.value)}
-              className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm"
+              aria-pressed={active}
+              className="text-[11px] px-1.5 py-0.5 rounded"
               style={{
                 background: active ? 'color-mix(in oklch, var(--accent) 22%, transparent)' : 'transparent',
                 color: active ? 'var(--text)' : 'var(--text-mute)',
@@ -1557,39 +1532,21 @@ function OverlayRow({ cloud, onToggle, onRemove, onColor, onMode, onSyncFilters,
 
       {/* Filter sync + promote-to-active sit on their own row so each
           control has enough room to read. */}
-      <div className="flex items-center gap-1.5 pl-6">
-        <button
-          onClick={() => onSyncFilters(!syncFilters)}
-          className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm flex items-center gap-1"
-          style={{
-            background: syncFilters ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : 'transparent',
-            color: syncFilters ? 'var(--accent)' : 'var(--text-mute)',
-            border: `1px solid ${syncFilters ? 'color-mix(in oklch, var(--accent) 45%, transparent)' : 'var(--line)'}`,
-          }}
-          title="Mirror the primary cloud's filters (hide unassigned / isolate / id range / hide classes / extent) onto this overlay"
-        >
+      <div className="flex items-center gap-1.5 pl-6 flex-wrap">
+        <RowChip on={syncFilters} onClick={() => onSyncFilters(!syncFilters)}
+          title="Mirror the primary cloud's filters (hide unassigned / isolate / id range / hide classes / extent) onto this overlay">
           <SyncDot on={syncFilters} /> sync filters
-        </button>
-        <button
-          onClick={() => onSyncExtent(!syncExtent)}
-          disabled={syncFilters}
-          className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm flex items-center gap-1"
-          style={{
-            background: extentOn ? 'color-mix(in oklch, var(--accent) 18%, transparent)' : 'transparent',
-            color: extentOn ? 'var(--accent)' : 'var(--text-mute)',
-            border: `1px solid ${extentOn ? 'color-mix(in oklch, var(--accent) 45%, transparent)' : 'var(--line)'}`,
-            opacity: syncFilters ? 0.6 : 1,
-          }}
+        </RowChip>
+        <RowChip on={extentOn} onClick={() => onSyncExtent(!syncExtent)} disabled={syncFilters}
           title={syncFilters
             ? 'Included in sync filters'
-            : "Clip this overlay with the Filters panel's extent — X, Y and the Z (height) range — and nothing else of the primary's filters"}
-        >
+            : "Clip this overlay with the Filters panel's extent — X, Y and the Z (height) range — and nothing else of the primary's filters"}>
           <SyncDot on={extentOn} /> sync extent
-        </button>
+        </RowChip>
         <div className="flex-1" />
         <button
           onClick={onMakeActive}
-          className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm"
+          className="text-[11px] px-1.5 py-0.5 rounded whitespace-nowrap"
           style={{ border: '1px solid color-mix(in oklch, var(--accent) 40%, transparent)', color: 'var(--accent)' }}
           title="Make this the active, editable cloud (tools will target it)"
         >→ active</button>
@@ -1629,39 +1586,28 @@ function RasterRow({ layer, swatch, saved, canSave, onSave, onToggle, onRemove, 
       style={{ border: '1px solid var(--line)', background: visible ? 'var(--wash-1)' : 'transparent' }}
     >
       <div className="flex items-center gap-2">
-        <button onClick={onToggle} title={visible ? 'Hide' : 'Show'} className="shrink-0" style={{ color: visible ? 'var(--accent)' : 'var(--text-mute)' }}>
-          {visible ? <EyeIcon /> : <EyeOffIcon />}
-        </button>
+        <EyeButton visible={visible} onToggle={onToggle} />
         <span className="rounded-sm shrink-0" style={{ width: 16, height: 10, background: swatch, boxShadow: '0 0 0 1px rgba(255,255,255,0.12)', opacity: visible ? 1 : 0.4 }} />
         <div className="min-w-0 flex-1">
-          <div className="mono text-[11px] truncate" style={{ color: visible ? 'var(--text)' : 'var(--text-dim)' }}>{label}</div>
-          <div className="mono text-[9px]" style={{ color: 'var(--text-mute)' }}>{grid ? `${grid.cols}×${grid.rows} raster` : 'loading…'}{saved ? ' · saved with the dataset' : ''}</div>
+          <div className="text-[12px] truncate" style={{ color: visible ? 'var(--text)' : 'var(--text-dim)' }} title={label}>{label}</div>
+          <div className="text-[11px] truncate" style={{ color: 'var(--text-mute)' }}>{grid ? `${grid.cols} × ${grid.rows} raster` : 'loading…'}{saved ? ' · saved with the dataset' : ''}</div>
         </div>
         {canSave && !saved && (
-          <button onClick={onSave} className="mono text-[9px] px-1.5 py-0.5 rounded-sm shrink-0" style={{ border: '1px solid var(--line)', color: 'var(--text-dim)' }}
-            title="Keep this raster with the dataset (layers/) — it comes back, hidden, on the next open">save</button>
+          <RowChip onClick={onSave} title="Keep this raster with the dataset (layers/) — it comes back, hidden, on the next open">save</RowChip>
         )}
-        <button onClick={onRemove} title={saved ? 'Remove, and delete its saved file' : 'Remove from scene'} className="shrink-0 px-1 opacity-50 hover:opacity-100" style={{ color: 'var(--text-mute)' }}>✕</button>
+        <RemoveButton onClick={onRemove} title={saved ? 'Remove, and delete its saved file' : 'Take it off the scene'} />
       </div>
       {visible && (
         <div className="flex items-center gap-2 pl-6">
-          <span className="mono text-[9px]" style={{ color: 'var(--text-mute)', width: 30 }}>{Math.round(opacity * 100)}%</span>
+          <span className="mono text-[10.5px] shrink-0" style={{ color: 'var(--text-mute)', width: 34 }}>{Math.round(opacity * 100)}%</span>
           <input
             type="range" min={0.1} max={1} step={0.05} value={opacity}
             onChange={(e) => onOpacity(parseFloat(e.target.value))}
-            className="flex-1" style={{ height: 14 }}
+            className="flex-1 min-w-0" style={{ height: 14 }}
             title="Surface opacity"
+            aria-label="Opacity"
           />
-          <button
-            onClick={() => onWireframe(!wire)}
-            className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm shrink-0"
-            style={{
-              border: `1px solid ${wire ? 'color-mix(in oklch, var(--accent) 45%, transparent)' : 'var(--line)'}`,
-              color: wire ? 'var(--accent)' : 'var(--text-mute)',
-              background: wire ? 'color-mix(in oklch, var(--accent) 14%, transparent)' : 'transparent',
-            }}
-            title="Toggle wireframe"
-          >wire</button>
+          <RowChip on={wire} onClick={() => onWireframe(!wire)} title="Draw the surface as a wire mesh">wire</RowChip>
         </div>
       )}
     </div>
@@ -1707,24 +1653,20 @@ function AnalysisRow({ layer, canSave, onToggle, onSave, onRemove }: {
       className="flex items-center gap-2 rounded-md px-2 py-1.5"
       style={{ border: '1px solid var(--line)', background: visible ? 'var(--wash-1)' : 'transparent' }}
     >
-      <button onClick={onToggle} title={visible ? 'Hide' : layer.payload ? 'Show' : 'Show — reads it from the dataset'} className="shrink-0" style={{ color: visible ? 'var(--accent)' : 'var(--text-mute)' }}>
-        {visible ? <EyeIcon /> : <EyeOffIcon />}
-      </button>
+      <EyeButton visible={visible} onToggle={onToggle} title={visible ? 'Hide' : layer.payload ? 'Show' : 'Show — reads it from the dataset'} />
       <span className="rounded-sm shrink-0" style={{ width: 16, height: 10, background: LAYER_SWATCH[layer.kind], boxShadow: '0 0 0 1px rgba(255,255,255,0.12)', opacity: visible ? 1 : 0.4 }} />
       <div className="min-w-0 flex-1">
-        <div className="mono text-[11px] truncate" style={{ color: visible ? 'var(--text)' : 'var(--text-dim)' }}>{label}</div>
-        <div className="mono text-[9px] truncate" style={{ color: 'var(--text-mute)' }} title={`${layer.source}${desc ? ` · ${desc}` : ''} · ${state}`}>
+        <div className="text-[12px] truncate" style={{ color: visible ? 'var(--text)' : 'var(--text-dim)' }} title={label}>{label}</div>
+        <div className="text-[11px] truncate" style={{ color: 'var(--text-mute)' }} title={`${layer.source}${desc ? ` · ${desc}` : ''} · ${state}`}>
           {desc ? `${desc} · ` : ''}{state}
         </div>
       </div>
       {layer.savable && !layer.saved && layer.payload && (
-        <button onClick={onSave} disabled={!canSave} className="mono text-[9px] px-1.5 py-0.5 rounded-sm shrink-0"
-          style={{ border: '1px solid var(--line)', color: canSave ? 'var(--text-dim)' : 'var(--text-mute)' }}
-          title={canSave ? 'Keep this layer with the dataset (layers/) — it comes back, hidden, on the next open' : 'This build cannot save layers'}>save</button>
+        <RowChip onClick={onSave} disabled={!canSave}
+          title={canSave ? 'Keep this layer with the dataset (layers/) — it comes back, hidden, on the next open' : 'This build cannot save layers'}>save</RowChip>
       )}
-      <button onClick={onRemove}
-        title={layer.kind === 'skeleton' ? 'Take the skeletons off the view (skeletons.bin stays; the Tree Skeleton Transfer panel deletes it)' : layer.saved ? 'Remove, and delete its saved files' : 'Remove'}
-        className="shrink-0 px-1 opacity-50 hover:opacity-100" style={{ color: 'var(--text-mute)' }}>✕</button>
+      <RemoveButton onClick={onRemove}
+        title={layer.kind === 'skeleton' ? 'Take the skeletons off the view (skeletons.bin stays; the Tree Skeleton Transfer panel deletes it)' : layer.saved ? 'Remove, and delete its saved files' : 'Remove'} />
     </div>
   );
 }

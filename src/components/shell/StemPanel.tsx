@@ -38,11 +38,14 @@ import { saveCsvFile } from '../../io/saveDownload';
 import { confirmDialog } from '../../ui/dialogs';
 import { parseTerrainGrid, sampleGround, type TerrainGrid } from '../../three/terrainGrid';
 import {
-  nowIso, mm, ERR_STYLE, BOX_STYLE, ACTIVE_BTN, Slider, Seg, ModeSeg, SectionReader, LengthDraftView, SavedMeasurements,
+  nowIso, mm, ACTIVE_BTN, Slider, ModeSeg, SectionReader, LengthDraftView, SavedMeasurements,
   useReading, diameterFrom, type SectionRead, type LengthDraft,
 } from './measureUi';
+import { Check, Disclosure, Err, Lead, LinkBtn, Note, Ok, Row, Section, Segmented } from './panelUi';
 
 type Source = 'tree' | 'stemLabel' | 'cut';
+/** Where a message belongs: under the step that produced it. */
+type MsgAt = 'stem' | 'diameter' | 'series' | 'length' | 'list';
 
 interface Ground {
   z: number;
@@ -64,7 +67,7 @@ const onlyStems = (f: BranchFile): BranchFile => ({ ...f, branches: f.branches.f
 export default function StemPanel() {
   const {
     api, octree, filters, selectedCount, setWorldPicker, editMode, setEditMode, setTools,
-    branchFile, updateBranches, branchError, setBranchOverlay,
+    branchFile, updateBranches, branchError, setBranchOverlay, togglePanel, visiblePanels,
   } = useOctreeShell();
 
   const treeId = filters.isolateTreeId;
@@ -93,7 +96,7 @@ export default function StemPanel() {
   const [cellMm, setCellMm] = useState(50);
   const [labelSemantic, setLabelSemantic] = useState(false);
 
-  const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
+  const [msg, setMsg] = useState<{ text: string; error?: boolean; at: MsgAt } | null>(null);
   const [picking, setPicking] = useState<null | 'section' | 'path' | 'ground'>(null);
   const [read, setRead] = useState<SectionRead | null>(null);
   const [draft, setDraft] = useState<LengthDraft | null>(null);
@@ -191,7 +194,7 @@ export default function StemPanel() {
   const cutStem = useCallback((remove: boolean) => {
     if (!api) return;
     const sel = membersFromSelection(api.getSelection());
-    if (sel.length === 0) { setMsg({ text: 'Nothing is selected. Lasso the stem’s points first.', error: true }); return; }
+    if (sel.length === 0) { setMsg({ text: 'Nothing is selected. Lasso the stem’s points first.', error: true, at: 'stem' }); return; }
     if (remove) {
       if (stem) updateBranches(f => removeFromBranch(f, stem.id, sel, nowIso()));
     } else if (stem) {
@@ -208,16 +211,16 @@ export default function StemPanel() {
   /** Cut the section where the stem crosses `h` metres above the ground. */
   const sectionAtHeight = useCallback(async (h: number, keepTheta?: number) => {
     const p = points();
-    if (!p) { setMsg({ text: stemTree === null ? 'Isolate a tree in Tree review first.' : 'No points to measure on — is the tree loaded, and does the source hold points?', error: true }); return; }
+    if (!p) { setMsg({ text: stemTree === null ? 'Isolate a tree in Tree review first.' : 'No points to measure on — is the tree loaded, and does the source hold points?', error: true, at: 'diameter' }); return; }
     setBusy(true);
     try {
       const g = await ensureGround(p.xyz);
       const foot = stemFoot(p.xyz);
       if (!g || !foot) return;
       const t = trackStem(p.xyz, [foot[0], foot[1], Math.max(foot[2], g.z)], g.z + h, { maxRadius: radiusMm / 1000, zIndex: p.zi });
-      if (!t) { setMsg({ text: 'Could not follow the stem up to that height.', error: true }); return; }
+      if (!t) { setMsg({ text: 'Could not follow the stem up to that height.', error: true, at: 'diameter' }); return; }
       const s = sectionAt(p.xyz, t.at, { axisRadius: 0.5, halfThickness: thicknessMm / 2000, maxRadius: radiusMm / 1000, axis: t.axis });
-      if (!s || s.count < 5) { setMsg({ text: `No stem points at ${h.toFixed(2)} m. Is the stem scanned there?`, error: true }); return; }
+      if (!s || s.count < 5) { setMsg({ text: `No stem points at ${h.toFixed(2)} m. Is the stem scanned there?`, error: true, at: 'diameter' }); return; }
       setMsg(null);
       setRead({ section: s, theta: keepTheta ?? minWidthAngle(s.pts, trim), manual: [null, null], heightAboveGround: h, groundZ: g.z });
     } finally {
@@ -258,7 +261,7 @@ export default function StemPanel() {
     if (id === null) return;
     const d: DiameterMeasurement = diameterFrom(read, reading, role, mode, trim, newMeasurementId('d'));
     updateBranches(f => addDiameter(f, id, d, nowIso()));
-    setMsg({ text: `${role === 'dbh' ? 'DBH' : role === 'd6' ? 'd6' : 'Diameter'} ${mm(d.diameter)} at ${(d.heightAboveGround ?? 0).toFixed(2)} m saved.` });
+    setMsg({ text: `${role === 'dbh' ? 'DBH' : role === 'd6' ? 'd6' : 'Diameter'} ${mm(d.diameter)} at ${(d.heightAboveGround ?? 0).toFixed(2)} m saved.`, at: 'diameter' });
   }, [read, reading, ensureStem, mode, trim, updateBranches]);
 
   /** Read the stem every `seriesStep` metres from `seriesFrom` to a
@@ -266,7 +269,7 @@ export default function StemPanel() {
    *  adjustment), each saved as an 'other' reading at its height. */
   const taperSeries = useCallback(async () => {
     const p = points();
-    if (!p) { setMsg({ text: 'No points to measure on.', error: true }); return; }
+    if (!p) { setMsg({ text: 'No points to measure on.', error: true, at: 'series' }); return; }
     const id = ensureStem();
     if (id === null) return;
     setBusy(true);
@@ -289,7 +292,7 @@ export default function StemPanel() {
         ));
       }
       if (out.length > 0) updateBranches(f => addDiameters(f, id, out, nowIso()));
-      setMsg({ text: `Taper series: ${out.length} reading(s) saved${missed ? `, ${missed} height(s) without enough stem points skipped` : ''}.` });
+      setMsg({ text: `Taper series: ${out.length} reading(s) saved${missed ? `, ${missed} height(s) without enough stem points skipped` : ''}.`, at: 'series' });
     } finally {
       setBusy(false);
     }
@@ -301,7 +304,7 @@ export default function StemPanel() {
     setThicknessMm(Math.round(d.halfThickness * 2000));
     setRadiusMm(Math.round(d.maxRadius * 1000));
     const p = points();
-    if (!p) { setMsg({ text: 'The stem’s points are not loaded.', error: true }); return; }
+    if (!p) { setMsg({ text: 'The stem’s points are not loaded.', error: true, at: 'diameter' }); return; }
     const s = sectionAt(p.xyz, d.center, { axisRadius: 0.5, halfThickness: d.halfThickness, maxRadius: d.maxRadius, axis: d.axis });
     if (s) setRead({ section: s, theta: d.theta, manual: [null, null], heightAboveGround: d.heightAboveGround, groundZ: d.groundZ });
   }, [points]);
@@ -310,7 +313,7 @@ export default function StemPanel() {
   const measureHeight = useCallback(async () => {
     stopPicking();
     const p = points();
-    if (!p) { setMsg({ text: 'No points to measure on.', error: true }); return; }
+    if (!p) { setMsg({ text: 'No points to measure on.', error: true, at: 'length' }); return; }
     const g = await ensureGround(p.xyz);
     const foot = stemFoot(p.xyz);
     const top = highestPoint(p.xyz);
@@ -321,7 +324,7 @@ export default function StemPanel() {
   const followStem = useCallback(async () => {
     stopPicking();
     const p = points();
-    if (!p) { setMsg({ text: 'No points to measure on.', error: true }); return; }
+    if (!p) { setMsg({ text: 'No points to measure on.', error: true, at: 'length' }); return; }
     const g = await ensureGround(p.xyz);
     const foot = stemFoot(p.xyz);
     if (!g || !foot) return;
@@ -350,7 +353,7 @@ export default function StemPanel() {
     if (id === null) return;
     const l: LengthMeasurement = { id: newMeasurementId('l'), method: draft.method, nodes: draft.nodes, length: draft.length, primary, createdAt: nowIso() };
     updateBranches(f => addLength(f, id, l, nowIso()));
-    setMsg({ text: `${draft.method === 'height' ? 'Height' : 'Length'} ${l.length.toFixed(2)} m saved.` });
+    setMsg({ text: `${draft.method === 'height' ? 'Height' : 'Length'} ${l.length.toFixed(2)} m saved.`, at: 'length' });
   }, [draft, stopPicking, ensureStem, updateBranches]);
 
   // ---- Viewport graphics ---------------------------------------------
@@ -367,7 +370,7 @@ export default function StemPanel() {
     const xyz = b.members.length > 0 ? api.pointsWorld(b.members).xyz : (b.treeId !== null ? api.treePointsWorld(b.treeId) : new Float64Array(0));
     const bb = boundsOf(xyz, 0.5);
     if (bb) api.frameBox(bb.min, bb.max);
-    else setMsg({ text: `${b.name}: its points are not loaded. Isolate tree ${b.treeId ?? '?'} in Tree review.`, error: true });
+    else setMsg({ text: `${b.name}: its points are not loaded. Isolate tree ${b.treeId ?? '?'} in Tree review.`, error: true, at: 'list' });
   }, [api]);
 
   const removeStem = useCallback((b: BranchRecord) => {
@@ -378,136 +381,177 @@ export default function StemPanel() {
   }, [updateBranches]);
 
   const disabled = !api || !octree || busy;
+  const hasCut = !!stem && stem.members.length > 0;
+  const groundHere = ground && ground.key === key ? ground : null;
+  const [diaMore, setDiaMore] = useState(false);
+  const [lenMore, setLenMore] = useState(false);
+  const diaSummary = [
+    thicknessMm !== 20 ? `section ${thicknessMm} mm` : '',
+    radiusMm !== 400 ? `radius ${radiusMm} mm` : '',
+    trimPct !== 0 ? `ignore ${trimPct} %` : '',
+  ].filter(Boolean).join(' · ') || 'as recommended';
+  const B = 'btn !h-8 text-[12px] justify-center';
+  const NUM_INPUT = 'mono text-[12px] py-1 px-1.5 rounded-md text-right';
+  const NUM_STYLE = { background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' } as const;
+  /** The message of a step, under it, with a way to dismiss it. */
+  const outcome = (at: MsgAt) => msg && msg.at === at && (
+    <div className="flex gap-2 items-start">
+      <div className="flex-1 min-w-0">{msg.error ? <Err>{msg.text}</Err> : <Ok>{msg.text}</Ok>}</div>
+      <LinkBtn onClick={() => setMsg(null)} title="Dismiss">✕</LinkBtn>
+    </div>
+  );
 
   return (
-    <div className="flex flex-col gap-2 px-2.5 py-2.5" style={{ minWidth: 400 }}>
-      {branchError && <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={ERR_STYLE}>{branchError}</div>}
-      {msg && (
-        <div className="mono text-[10px] px-2 py-1.5 rounded-md flex gap-2" style={msg.error ? ERR_STYLE : { color: 'var(--text)', ...BOX_STYLE }}>
-          <span className="flex-1">{msg.text}</span>
-          <button className="btn !h-4 !px-1 mono text-[9px]" onClick={() => setMsg(null)}>✕</button>
-        </div>
-      )}
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Measures one tree&rsquo;s stem as in the field: calipers at DBH, d6 or any height above the ground, a taper
+        series, the tree&rsquo;s height and the stem&rsquo;s length. Each reading is saved beside the dataset as you go.
+      </Lead>
+      {branchError && <Err>{branchError}</Err>}
       {treeId === null && !stem && (
-        <div className="mono text-[10px] px-1.5" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          Isolate a tree in Tree review: its stem is measured on all of its points. Stems already measured are listed below.
-        </div>
+        <Note>
+          Isolate a tree in{' '}
+          <LinkBtn onClick={() => { if (!visiblePanels.has('review')) togglePanel('review'); }}>Tree review</LinkBtn>{' '}
+          to measure its stem on all of its points{stems.length > 0 ? ', or pick a stem measured before in the list below' : ''}.
+        </Note>
       )}
 
       {/* 1 · The stem */}
       {stemTree !== null && (
-        <div className="rounded-md p-2 flex flex-col gap-1.5" style={BOX_STYLE}>
-          <div className="flex items-center gap-1.5">
-            {stem && <span style={{ width: 10, height: 10, borderRadius: 2, background: branchColorHex(stem.id) }} />}
-            <span className="mono text-[10.5px] flex-1" style={{ color: 'var(--text)' }}>
-              1 · Stem of tree {stemTree}
-              <span style={{ color: 'var(--text-mute)' }}>{ptsCount !== null ? ` — ${ptsCount.toLocaleString()} points` : ''}</span>
-            </span>
-            <button className="btn !h-5 !px-1.5 mono text-[9.5px]" title="Read the points again (after more of the cloud has streamed in)"
-              onClick={() => { setPtsVersion(v => v + 1); setRead(null); }}>↻</button>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Points</span>
-            <Seg value={source} onChange={setSource} options={[
-              { v: 'tree', label: 'whole tree', title: 'Every point of the isolated tree; the search radius and the stem tracking keep the branches out' },
-              { v: 'stemLabel', label: 'stem-labelled', title: 'Only the tree’s points labelled stem (semantic 1)' },
-              { v: 'cut', label: 'cut stem', title: 'The points cut out below with the lasso' },
+        <Section title="1 · The stem" sub={`tree ${stemTree}${ptsCount !== null ? ` · ${ptsCount.toLocaleString()} points` : ''}`}>
+          <Row label="Points" title="Which of the tree's points the stem is measured on">
+            <Segmented value={source} onChange={setSource} label="Points" options={[
+              { v: 'tree', label: 'Whole tree', title: 'Every point of the isolated tree; the search radius and the stem tracking keep the branches out' },
+              { v: 'stemLabel', label: 'Stem-labelled', title: 'Only the tree’s points labelled stem (semantic 1)' },
+              { v: 'cut', label: 'Cut stem', title: 'The stem’s points cut out by hand with the lasso' },
             ]} />
-          </div>
-          <div className="flex flex-wrap gap-1">
-            <button className="btn !h-6 mono text-[10.5px]" disabled={disabled}
-              onClick={() => { setEditMode(true); setTools({ selectTool: 'lasso' }); }}
-              style={editMode ? ACTIVE_BTN : undefined}>Lasso</button>
-            <button className="btn !h-6 mono text-[10.5px]" disabled={disabled || selectedCount === 0 || treeId === null} onClick={() => cutStem(false)}>
-              {stem && stem.members.length > 0 ? 'Add selection to the stem' : 'Cut stem from selection'}
-            </button>
-            {stem && stem.members.length > 0 && (
-              <button className="btn !h-6 mono text-[10.5px]" disabled={disabled || selectedCount === 0} onClick={() => cutStem(true)}>Remove selection</button>
-            )}
-          </div>
-          <label className="mono text-[10px] flex items-center gap-1.5" style={{ color: 'var(--text-dim)' }}>
-            <input type="checkbox" checked={labelSemantic} onChange={(e) => setLabelSemantic(e.target.checked)} />
-            also label the cut points stem (semantic 1) — an edit to the cloud, saved with it
-          </label>
-          <div className="flex items-center gap-1.5">
-            <span className="mono text-[10px] flex-1" style={{ color: 'var(--text-dim)' }}>
-              Ground {ground && ground.key === key ? <span style={{ color: 'var(--text)' }}>{ground.z.toFixed(2)} m</span> : '—'}
-              {ground && ground.key === key ? <span style={{ color: 'var(--text-mute)' }}> · {GROUND_TEXT[ground.from]}</span> : ' · found on the first measurement'}
+          </Row>
+          {source === 'cut' && (
+            <div className="flex flex-col gap-2">
+              <Note>
+                {hasCut
+                  ? `${stem!.members.length.toLocaleString()} points cut out. Lasso more to add them, or to take them out again.`
+                  : 'Draw round the stem’s points with the lasso, then cut them out.'}
+              </Note>
+              <div className="flex flex-wrap gap-1.5">
+                <button className={B} disabled={disabled} title="Edit mode with the lasso"
+                  onClick={() => { setEditMode(true); setTools({ selectTool: 'lasso' }); }}
+                  style={editMode ? ACTIVE_BTN : undefined}>Lasso</button>
+                <button className={B} disabled={disabled || selectedCount === 0 || treeId === null} onClick={() => cutStem(false)}>
+                  {hasCut ? 'Add selection to the stem' : 'Cut stem from selection'}
+                </button>
+                {hasCut && (
+                  <button className={B} disabled={disabled || selectedCount === 0} onClick={() => cutStem(true)}>Remove selection</button>
+                )}
+              </div>
+              <Check checked={labelSemantic} onChange={setLabelSemantic}>
+                Also label the cut points stem (semantic 1) — an edit to the cloud, saved with it
+              </Check>
+              {outcome('stem')}
+            </div>
+          )}
+          <div className="flex gap-x-3 gap-y-1 items-baseline flex-wrap text-[11.5px]">
+            <span style={{ color: 'var(--text-dim)' }}>
+              Ground{' '}
+              {groundHere
+                ? <><span className="mono" style={{ color: 'var(--text)' }}>{groundHere.z.toFixed(2)} m</span><span style={{ color: 'var(--text-mute)' }}> · {GROUND_TEXT[groundHere.from]}</span></>
+                : <span style={{ color: 'var(--text-mute)' }}>found on the first measurement</span>}
             </span>
-            <button className="btn !h-5 !px-1.5 mono text-[9.5px]" onClick={pickGround} style={picking === 'ground' ? ACTIVE_BTN : undefined}
-              title="Click the ground beside the stem to measure heights from there">{picking === 'ground' ? 'click the ground…' : 'pick'}</button>
-            {ground && ground.from === 'picked' && (
-              <button className="btn !h-5 !px-1.5 mono text-[9.5px]" onClick={() => { setGround(null); setRead(null); }}>auto</button>
+            <span className="flex-1" />
+            <LinkBtn onClick={pickGround} title="Click the ground beside the stem to measure heights from there">
+              {picking === 'ground' ? 'Click the ground… (cancel)' : 'Click the ground'}
+            </LinkBtn>
+            {groundHere?.from === 'picked' && (
+              <LinkBtn onClick={() => { setGround(null); setRead(null); }} title="Find the ground under the stem again">Automatic</LinkBtn>
             )}
+            <LinkBtn onClick={() => { setPtsVersion(v => v + 1); setRead(null); }} title="Read the points again, after more of the cloud has streamed in">Reload points</LinkBtn>
           </div>
-        </div>
+        </Section>
       )}
 
       {/* 2 · Diameter */}
       {stemTree !== null && (
-        <div className="rounded-md p-2 flex flex-col gap-2" style={BOX_STYLE}>
-          <div className="flex items-center gap-1.5">
-            <span className="mono text-[10.5px] flex-1" style={{ color: 'var(--text)' }}>2 · Diameter — calipers at a height</span>
-            <ModeSeg mode={mode} setMode={setMode} />
-          </div>
-          <div className="flex flex-wrap gap-1 items-center">
-            <button className="btn !h-6 mono text-[10.5px]" disabled={disabled} onClick={() => { setHeightM(1.3); void sectionAtHeight(1.3); }}>DBH 1.3 m</button>
-            <button className="btn !h-6 mono text-[10.5px]" disabled={disabled} onClick={() => { setHeightM(6); void sectionAtHeight(6); }}>d6 6 m</button>
-            <input type="number" min={0.05} step={0.1} value={heightM}
-              onChange={(e) => setHeightM(parseFloat(e.target.value) || 0)}
-              className="mono text-[10.5px] px-1 rounded w-[64px]" style={{ background: 'transparent', border: '1px solid var(--line)', color: 'var(--text)' }} />
-            <button className="btn !h-6 mono text-[10.5px]" disabled={disabled || !(heightM > 0)} onClick={() => void sectionAtHeight(heightM)}>at {heightM} m</button>
-            <button className="btn !h-6 mono text-[10.5px]" disabled={disabled} onClick={pickSection} style={picking === 'section' ? ACTIVE_BTN : undefined}
+        <Section title="2 · Diameter" sub="calipers at a height above the ground">
+          <div className="grid grid-cols-3 gap-1.5">
+            <button className={`${B} btn-primary`} disabled={disabled} onClick={() => { setHeightM(1.3); void sectionAtHeight(1.3); }}
+              title="The section at breast height, 1.3 m above the ground">DBH 1.3 m</button>
+            <button className={B} disabled={disabled} onClick={() => { setHeightM(6); void sectionAtHeight(6); }}
+              title="The section 6 m above the ground">d6 6 m</button>
+            <button className={B} disabled={disabled} onClick={pickSection} style={picking === 'section' ? ACTIVE_BTN : undefined}
               title="Click the stem at the height to read it">{picking === 'section' ? 'Click the stem… (cancel)' : 'Pick height'}</button>
           </div>
-          <div className="flex flex-col gap-1">
-            <Slider label="Section thickness" value={thicknessMm} min={5} max={100} step={5} unit="mm" onChange={setThicknessMm} />
-            <Slider label="Search radius" value={radiusMm} min={50} max={1500} step={25} unit="mm" onChange={setRadiusMm} />
-            <Slider label="Ignore outermost" value={trimPct} min={0} max={10} step={0.5} unit="%" onChange={setTrimPct} />
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[12px]" style={{ color: 'var(--text)' }}>Another height</span>
+            <input type="number" min={0.05} step={0.1} value={heightM} aria-label="Height above the ground (m)"
+              onChange={(e) => setHeightM(parseFloat(e.target.value) || 0)}
+              className={`${NUM_INPUT} w-[4.5rem]`} style={NUM_STYLE} />
+            <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>m</span>
+            <button className={B} disabled={disabled || !(heightM > 0)} onClick={() => void sectionAtHeight(heightM)}>at {heightM} m</button>
+            <span className="flex-1" />
+            <ModeSeg mode={mode} setMode={setMode} />
           </div>
-          {busy && <div className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>Measuring…</div>}
+          {busy && <Note>Measuring…</Note>}
           {read && reading && (
             <SectionReader read={read} setRead={setRead} reading={reading} mode={mode} trim={trim} onNudge={nudge} along="the stem">
-              <button className="btn !h-6 mono text-[10.5px] flex-1 justify-center" onClick={() => saveDiameter('dbh')}
+              <button className={`${B} flex-1`} onClick={() => saveDiameter('dbh')}
                 style={read.heightAboveGround != null && Math.abs(read.heightAboveGround - 1.3) < 0.05 ? ACTIVE_BTN : undefined}>Save as DBH</button>
-              <button className="btn !h-6 mono text-[10.5px]" onClick={() => saveDiameter('d6')}
+              <button className={B} onClick={() => saveDiameter('d6')}
                 style={read.heightAboveGround != null && Math.abs(read.heightAboveGround - 6) < 0.05 ? ACTIVE_BTN : undefined}>Save as d6</button>
-              <button className="btn !h-6 mono text-[10.5px]" onClick={() => saveDiameter('other')}>Save as other</button>
+              <button className={B} onClick={() => saveDiameter('other')}>Save as other</button>
             </SectionReader>
           )}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Taper series from</span>
-            <input type="number" min={0.1} step={0.1} value={seriesFrom} onChange={(e) => setSeriesFrom(Math.max(0.1, parseFloat(e.target.value) || 0.5))}
-              className="mono text-[10.5px] px-1 rounded w-[52px]" style={{ background: 'transparent', border: '1px solid var(--line)', color: 'var(--text)' }} />
-            <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>m every</span>
-            <input type="number" min={0.1} step={0.1} value={seriesStep} onChange={(e) => setSeriesStep(Math.max(0.1, parseFloat(e.target.value) || 1))}
-              className="mono text-[10.5px] px-1 rounded w-[52px]" style={{ background: 'transparent', border: '1px solid var(--line)', color: 'var(--text)' }} />
-            <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>m</span>
-            <button className="btn !h-6 mono text-[10.5px]" disabled={disabled} onClick={() => void taperSeries()}
+          {outcome('diameter')}
+          <Disclosure title="More options" open={diaMore} setOpen={setDiaMore} summary={diaSummary}>
+            <Slider label="Section thickness" value={thicknessMm} min={5} max={100} step={5} unit="mm" onChange={setThicknessMm}
+              hint="The thickness of the slice across the stem the jaws read." />
+            <Slider label="Search radius" value={radiusMm} min={50} max={1500} step={25} unit="mm" onChange={setRadiusMm}
+              hint="How far from the stem's axis points are taken: wider than the stem, narrower than the branches around it." />
+            <Slider label="Ignore outermost" value={trimPct} min={0} max={10} step={0.5} unit="%" onChange={setTrimPct}
+              hint="The share of points let outside each jaw: loose bark, noise." />
+          </Disclosure>
+          <div className="h-px" style={{ background: 'var(--line)' }} />
+          <div className="flex items-center gap-1.5 flex-wrap text-[12px]" style={{ color: 'var(--text)' }}>
+            <span>Taper series from</span>
+            <input type="number" min={0.1} step={0.1} value={seriesFrom} aria-label="Taper series from (m)"
+              onChange={(e) => setSeriesFrom(Math.max(0.1, parseFloat(e.target.value) || 0.5))}
+              className={`${NUM_INPUT} w-[3.6rem]`} style={NUM_STYLE} />
+            <span>m every</span>
+            <input type="number" min={0.1} step={0.1} value={seriesStep} aria-label="Taper series step (m)"
+              onChange={(e) => setSeriesStep(Math.max(0.1, parseFloat(e.target.value) || 1))}
+              className={`${NUM_INPUT} w-[3.6rem]`} style={NUM_STYLE} />
+            <span>m</span>
+            <span className="flex-1" />
+            <button className={B} disabled={disabled} onClick={() => void taperSeries()}
               title="Read the stem at every step up to a metre below the top, the jaws closed on the points, each saved at its height">Read series</button>
           </div>
-        </div>
+          <Note>A reading every step up to a metre below the top, the jaws closed on the points, each saved at its height.</Note>
+          {outcome('series')}
+        </Section>
       )}
 
       {/* 3 · Height and length */}
       {stemTree !== null && (
-        <div className="rounded-md p-2 flex flex-col gap-1.5" style={BOX_STYLE}>
-          <div className="mono text-[10.5px]" style={{ color: 'var(--text)' }}>3 · Height and length</div>
-          <div className="flex flex-wrap gap-1">
-            <button className="btn !h-6 mono text-[10.5px]" disabled={disabled} onClick={() => void measureHeight()}
+        <Section title="3 · Height and length">
+          <div className="flex flex-wrap gap-1.5">
+            <button className={B} disabled={disabled} onClick={() => void measureHeight()}
               title="From the ground to the highest point of the points measured on (the whole tree: the tree's height)">Tree height</button>
-            <button className="btn !h-6 mono text-[10.5px]" disabled={disabled} onClick={() => void followStem()}
+            <button className={B} disabled={disabled} onClick={() => void followStem()}
               title="From the foot along the points to the farthest one — on stem-labelled or cut stem points, the stem's length">Follow the stem</button>
-            <button className="btn !h-6 mono text-[10.5px]" disabled={disabled} onClick={startManual} style={picking === 'path' ? ACTIVE_BTN : undefined}>
+            <button className={B} disabled={disabled} onClick={startManual} style={picking === 'path' ? ACTIVE_BTN : undefined}
+              title="Click points up the stem in the view">
               {picking === 'path' ? 'Pause (to turn the view)' : draft?.method === 'manual' && draft.nodes.length > 0 ? 'Go on clicking' : 'Click along the stem'}
             </button>
             {draft?.method === 'manual' && draft.nodes.length > 0 && (
-              <button className="btn !h-6 mono text-[10.5px]" onClick={() => setDraft({ method: 'manual', nodes: [], length: 0 })}>clear</button>
+              <button className={B} onClick={() => setDraft({ method: 'manual', nodes: [], length: 0 })}>Clear</button>
             )}
           </div>
-          <Slider label="Path cell" value={cellMm} min={10} max={200} step={10} unit="mm" onChange={setCellMm} />
           {draft && <LengthDraftView draft={draft} primaryLabel={draft.method === 'height' ? 'Save as tree height' : 'Save as stem length'} onSave={saveLength} />}
-        </div>
+          {outcome('length')}
+          <Disclosure title="More options" open={lenMore} setOpen={setLenMore} summary={cellMm !== 50 ? `path cell ${cellMm} mm` : 'as recommended'}>
+            <Slider label="Path cell" value={cellMm} min={10} max={200} step={10} unit="mm" onChange={setCellMm}
+              hint="The grid Follow the stem walks along the points." />
+          </Disclosure>
+        </Section>
       )}
 
       {stem && (
@@ -522,11 +566,19 @@ export default function StemPanel() {
 
       {/* Stems measured */}
       <div className="rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }}>
-        <div className="px-2 py-1 mono text-[10px]" style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
-          Stems ({stems.length})
+        <div className="px-2.5 py-1.5 flex items-center justify-between gap-2" style={{ background: 'var(--wash-1)', borderBottom: '1px solid var(--line)' }}>
+          <span className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>Stems measured ({stems.length})</span>
+          {stems.length > 0 && (
+            <div className="flex items-center gap-3">
+              <LinkBtn onClick={() => void saveCsvFile(branchSummaryCsv(onlyStems(branchFile)), 'stems.csv')}
+                title="stems.csv: one row per stem with DBH, d6, height, length">Stems CSV</LinkBtn>
+              <LinkBtn onClick={() => void saveCsvFile(measurementsCsv(onlyStems(branchFile)), 'stem-measurements.csv')}
+                title="stem-measurements.csv: one row per reading, with its height above ground — the taper">Readings CSV</LinkBtn>
+            </div>
+          )}
         </div>
         <div className="max-h-[160px] overflow-y-auto scroll-thin">
-          {stems.length === 0 && <div className="mono text-[10px] px-2 py-2" style={{ color: 'var(--text-mute)' }}>No stem measured yet.</div>}
+          {stems.length === 0 && <div className="text-[11.5px] px-2.5 py-2" style={{ color: 'var(--text-mute)' }}>No stem measured yet.</div>}
           {stems.map(b => {
             const dbh = diameterOfRole(b, 'dbh');
             const d6 = diameterOfRole(b, 'd6');
@@ -534,7 +586,7 @@ export default function StemPanel() {
             const len = primaryLength(b);
             const isCurrent = stem?.id === b.id;
             return (
-              <div key={b.id} className="flex items-center gap-1.5 px-2 py-1 mono text-[10.5px] cursor-pointer"
+              <div key={b.id} className="flex items-center gap-1.5 px-2.5 py-1 mono text-[11.5px] cursor-pointer"
                 style={{ borderBottom: '1px solid var(--line)', background: isCurrent ? 'color-mix(in oklch, var(--accent) 12%, transparent)' : undefined }}
                 onClick={() => { if (treeId === null) setPickedId(b.id); }}
                 title={treeId === null ? 'Work on this stem' : 'Isolate its tree in Tree review to work on it'}>
@@ -544,27 +596,18 @@ export default function StemPanel() {
                 <span style={{ color: d6 ? 'var(--text)' : 'var(--text-mute)', minWidth: 62 }}>{d6 ? `d6 ${(d6.diameter * 100).toFixed(1)}` : 'd6 —'}</span>
                 <span style={{ color: h ? 'var(--text)' : 'var(--text-mute)', minWidth: 52 }}>{h ? `h ${h.length.toFixed(1)}` : (len ? `L ${len.length.toFixed(1)}` : 'h —')}</span>
                 <span className="flex-1" />
-                <button className="btn !h-5 !px-1.5 mono text-[9.5px]" title={b.done ? 'Done — click to reopen' : 'Mark as done'}
+                <button className="btn !h-6 !px-2 text-[11px]" title={b.done ? 'Done — click to reopen' : 'Mark as done'}
                   style={b.done ? { color: '#67d391', borderColor: '#67d391' } : undefined}
                   onClick={(e) => { e.stopPropagation(); updateBranches(f => updateBranch(f, b.id, { done: !b.done }, nowIso())); }}>✓</button>
-                <button className="btn !h-5 !px-1.5 mono text-[9.5px]" title="Frame the camera on it" onClick={(e) => { e.stopPropagation(); frame(b); }}>⌖</button>
-                <button className="btn !h-5 !px-1.5 mono text-[9.5px]" title="Delete the stem record (its points stay)" onClick={(e) => { e.stopPropagation(); removeStem(b); }}>✕</button>
+                <button className="btn !h-6 !px-2 text-[11px]" title="Frame the camera on it" onClick={(e) => { e.stopPropagation(); frame(b); }}>⌖</button>
+                <button className="btn !h-6 !px-2 text-[11px]" title="Delete the stem record (its points stay)" onClick={(e) => { e.stopPropagation(); removeStem(b); }}>✕</button>
               </div>
             );
           })}
         </div>
-        <div className="px-2 py-1 mono text-[9.5px]" style={{ color: 'var(--text-mute)', borderTop: '1px solid var(--line)' }}>DBH and d6 in cm, heights in m.</div>
+        <div className="px-2.5 py-1 text-[11px]" style={{ color: 'var(--text-mute)', borderTop: '1px solid var(--line)' }}>DBH and d6 in cm, heights in m.</div>
       </div>
-
-      <div className="flex flex-wrap gap-1 items-center">
-        <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Export</span>
-        <button className="btn !h-6 mono text-[10.5px]" disabled={stems.length === 0}
-          onClick={() => void saveCsvFile(branchSummaryCsv(onlyStems(branchFile)), 'stems.csv')}
-          title="One row per stem: DBH, d6, height, length">Stems CSV</button>
-        <button className="btn !h-6 mono text-[10.5px]" disabled={stems.length === 0}
-          onClick={() => void saveCsvFile(measurementsCsv(onlyStems(branchFile)), 'stem-measurements.csv')}
-          title="One row per reading, with its height above ground — the taper">Readings CSV</button>
-      </div>
+      {outcome('list')}
     </div>
   );
 }

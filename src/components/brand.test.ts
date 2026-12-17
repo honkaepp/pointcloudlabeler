@@ -91,8 +91,9 @@ describe('the application calls itself what the manifest calls it', () => {
       new URL('./shell/ActivityBar.tsx', import.meta.url), 'utf8'));
     expect(bar, 'the activity rail hardcodes a monogram again')
       .not.toMatch(/>\s*[A-Z]·[A-Z]/);
-    expect(bar, 'the activity rail does not derive its monogram')
-      .toContain('brandMonogram()');
+    // The rail no longer shows a monogram (the tab bar names the
+    // product); if it shows one again, it derives it.
+    if (/·/.test(bar)) expect(bar, 'the activity rail does not derive its monogram').toContain('brandMonogram()');
     // The scan has to still recognise the shape it forbids.
     expect('<div>T·R</div>').toMatch(/>\s*[A-Z]·[A-Z]/);
   });

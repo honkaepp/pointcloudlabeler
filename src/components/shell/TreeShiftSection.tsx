@@ -192,10 +192,10 @@ export default function TreeShiftSection({
   };
 
   return (
-    <div className="flex flex-col gap-1 pl-1 pt-1" style={{ borderTop: '1px dashed var(--line)' }}>
+    <div className="flex flex-col gap-1.5 pl-1 pt-1.5" style={{ borderTop: '1px dashed var(--line)' }}>
       <div className="flex items-center justify-between">
         <span
-          className="mono text-[10.5px]"
+          className="text-[12px]"
           style={{ color: 'var(--text)' }}
           title="Draw the chosen neighbours aside from the isolated tree, so interleaved branches come apart. Only the picture moves: the points keep their real coordinates."
         >
@@ -203,14 +203,14 @@ export default function TreeShiftSection({
         </span>
         <div className="flex items-center gap-1">
           <button
-            className="mono text-[9.5px] px-1 rounded"
+            className="text-[11px] px-1 rounded"
             style={{ color: 'var(--text-dim)' }}
             disabled={candidates.length === 0}
             onClick={moveAll}
             title="Move every neighbour on screen aside"
           >all</button>
           <button
-            className="mono text-[9.5px] px-1 rounded"
+            className="text-[11px] px-1 rounded"
             style={{ color: moved.length > 0 ? 'var(--accent)' : 'var(--text-mute)' }}
             disabled={moved.length === 0}
             onClick={reset}
@@ -219,7 +219,7 @@ export default function TreeShiftSection({
         </div>
       </div>
       {chips.length === 0 ? (
-        <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
+        <div className="text-[11px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
           Show a neighbour above first — the trees that can move are the ones on screen.
         </div>
       ) : (
@@ -231,7 +231,7 @@ export default function TreeShiftSection({
             return (
               <button
                 key={id}
-                className="mono text-[9.5px] px-1 py-0.5 rounded inline-flex items-center gap-1"
+                className="mono text-[11px] px-1 py-0.5 rounded inline-flex items-center gap-1"
                 style={{
                   border: `1px solid ${on ? 'var(--accent)' : 'var(--line)'}`,
                   background: on ? 'var(--wash-3)' : 'transparent',
@@ -250,8 +250,8 @@ export default function TreeShiftSection({
       )}
       <div className="flex items-center gap-1 flex-wrap">
         <input
-          className="mono text-[10.5px] py-0.5 px-1 rounded-md tnum"
-          style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none', width: 44 }}
+          className="mono text-[11.5px] py-0.5 px-1 rounded-md tnum"
+          style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none', width: 48 }}
           inputMode="decimal"
           value={distanceText}
           onChange={(e) => onDistance(e.target.value)}
@@ -259,11 +259,11 @@ export default function TreeShiftSection({
           title="How far the moved trees are drawn from their place, metres"
           aria-label="Pull-apart distance in metres"
         />
-        <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>m</span>
+        <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>m</span>
         {(['away', 'N', 'E', 'S', 'W'] as ShiftDirection[]).map((d) => (
           <button
             key={d}
-            className="mono text-[9.5px] px-1 rounded"
+            className="text-[11px] px-1.5 rounded"
             style={{
               color: direction === d ? 'var(--accent)' : 'var(--text-dim)',
               border: `1px solid ${direction === d ? 'var(--line-strong)' : 'transparent'}`,
@@ -273,7 +273,7 @@ export default function TreeShiftSection({
           >{d}</button>
         ))}
         <button
-          className="btn !h-6 !px-1.5 mono text-[10px] ml-auto"
+          className="btn !h-7 !px-2 text-[11.5px] ml-auto"
           style={dragOn ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
           disabled={moved.length === 0}
           onClick={() => setDragOn((v) => !v)}
@@ -283,7 +283,7 @@ export default function TreeShiftSection({
         >{dragOn ? '✥ dragging…' : '✥ drag'}</button>
       </div>
       {moved.length > 0 && (
-        <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
+        <div className="text-[11px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
           Only the picture moves — the points keep their real coordinates. Lasso, set id, split and trim work on what you
           see and save to the real points; a point whose id changes is drawn where its new tree is.
         </div>

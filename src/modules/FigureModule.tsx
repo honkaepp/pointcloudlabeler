@@ -56,6 +56,7 @@ import {
 } from '../figures/recipes';
 import { readSession, writeSession, HEIGHT_CHOICES, type FigureSession, type HeightChoice, type HeldFrame } from '../figures/figureSession';
 import { keySuffix, useKeybindings } from '../state/keybindings';
+import { Btn, Check, Choice, Disclosure, Err, Lead, LinkBtn, Note, Ok, RunButton, Section, Warn } from '../components/shell/panelUi';
 
 interface Desktop {
   browseForFolder?: (title?: string) => Promise<string | null>;
@@ -77,7 +78,9 @@ interface Desktop {
 const DEFAULT_HIDDEN: FlagCode[] = ['qsm-coverage', 'qsm-completeness', 'qsm-volume', 'no-dbh'];
 const ALL_CODES = Object.keys(FLAG_LABEL) as FlagCode[];
 
-type Phase = { text: string; kind: 'info' | 'ok' | 'warn' | 'err' };
+/** A line of the log; `run` is the run it came from, so the lines of
+ *  the last run can be shown under the button that started it. */
+type Phase = { text: string; kind: 'info' | 'ok' | 'warn' | 'err'; run?: number };
 
 /** One image taken this session, kept so it can be composed with the
  *  others without being written and read back. */
@@ -176,8 +179,17 @@ export default function FigureModule() {
   // restart between the two frames does not lose it.
   const [held, setHeld] = useState<HeldFrame | null>(saved.held);
 
+  // The run in progress, and the last one started — its log lines are
+  // shown under its own button, where the user is looking.
+  const runRef = useRef<number | null>(null);
+  const runSeq = useRef(0);
+  const [lastRun, setLastRun] = useState<{ what: string; id: number } | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
+  const [moreLook, setMoreLook] = useState(false);
+
   const say = useCallback((text: string, kind: Phase['kind'] = 'info') => {
-    setLog((l) => [...l.slice(-200), { text, kind }]);
+    const run = runRef.current ?? undefined;
+    setLog((l) => [...l.slice(-200), { text, kind, run }]);
   }, []);
 
   /** A step of a run: what it is, how long it took, and a bound. A
@@ -720,305 +732,325 @@ export default function FigureModule() {
   }, [desktop, say]);
 
   const run = useCallback((what: string, fn: () => Promise<unknown>) => {
-    if (!folder) { say('Choose a folder for the images first.', 'err'); return; }
+    const id = ++runSeq.current;
+    runRef.current = id;
+    setLastRun({ what, id });
+    if (!folder) { say('Choose a folder for the images first.', 'err'); runRef.current = null; return; }
     setBusy(what);
     void (async () => {
       try { await fn(); }
       catch (e) { say(e instanceof Error ? e.message : String(e), 'err'); }
-      finally { setBusy(null); }
+      finally { setBusy(null); runRef.current = null; }
     })();
   }, [folder, say]);
 
   const canRun = !!folder && !busy && list.length > 0;
   const busyLabel = (what: string, idle: string) => (busy === what ? (stage ? `${stage}…` : 'Working…') : idle);
   const tone: Record<Phase['kind'], string> = {
-    info: 'var(--text-mute)', ok: 'var(--accent)', warn: '#e6c068', err: '#e0506b',
+    info: 'var(--text-mute)', ok: 'var(--accent)', warn: 'var(--warn)', err: 'var(--danger, #e0506b)',
+  };
+  /** What the last run said, under the button of the section that
+   *  started it. */
+  const runLog = (whats: string[]) => {
+    if (!lastRun || !whats.includes(lastRun.what)) return null;
+    const lines = log.filter((l) => l.run === lastRun.id);
+    if (lines.length === 0) return null;
+    return (
+      <div className="flex flex-col gap-1">
+        {lines.slice(-8).map((l, i) => (
+          l.kind === 'ok' ? <Ok key={i}>{l.text}</Ok>
+            : l.kind === 'err' ? <Err key={i}>{l.text}</Err>
+              : l.kind === 'warn' ? <Warn key={i}>{l.text}</Warn>
+                : <Note key={i}>{l.text}</Note>
+        ))}
+      </div>
+    );
   };
   const shotTotalWidth = useMemo(() => margin * 2 + (shots.slice(0, cols).reduce((a, s) => a + s.width, 0)) + gutter * Math.max(0, Math.min(cols, shots.length) - 1), [shots, cols, gutter, margin]);
 
   return (
     <div className="absolute inset-0 overflow-auto" style={{ paddingTop: 64, background: 'var(--bg)' }}>
       {canvasDir && <FigureCanvas dir={canvasDir} onReady={onCanvasReady} onError={onCanvasError} />}
-      <div className="mx-auto px-6 pb-10 flex flex-col gap-3" style={{ maxWidth: 1180 }}>
-        <div>
-          <h1 className="mono text-[15px]" style={{ color: 'var(--text)' }}>Figures</h1>
-          <p className="mono text-[10.5px] mt-1" style={{ color: 'var(--text-mute)', lineHeight: 1.6, maxWidth: 800 }}>
-            Publication-quality images of what is in the project. A viewport frame is rendered at its own pixel size
-            and at the full node budget for the view, not at whatever detail is on screen; a panel is laid out at a
-            width you choose and rasterised at a pixel ratio you choose, which is the only way to raise printed type
-            size and dpi at once. Cameras are derived from the data and held between shots, so a pair registers to
-            the pixel. Every image gets a specification beside it that takes it again.
-          </p>
+      <div className="mx-auto px-6 pb-10 flex flex-col gap-3" style={{ maxWidth: 980 }}>
+        <div className="flex flex-col gap-1.5">
+          <h1 className="text-[16px] font-semibold" style={{ color: 'var(--text)' }}>Figures</h1>
+          <Lead>
+            Images for print, rendered from the data rather than cropped off the screen: a frame of the cloud at the
+            pixel size you choose with every point its view needs, cameras derived from the data and held between
+            shots so a pair lines up to the pixel, and beside every image a specification that takes it again.
+            Choose a folder first, then take the kind of image you need below. Nothing here changes a dataset.
+          </Lead>
+          <div className="text-[11.5px] flex items-baseline gap-1.5 flex-wrap" style={{ color: 'var(--text-mute)' }}>
+            <span>Taking an earlier image again?</span>
+            <LinkBtn title="Put a saved image's own settings back into these controls"
+              onClick={() => { if (desktop?.openFileDialog && !busy) run('rerun', rerun); }}>Load a specification…</LinkBtn>
+          </div>
+          {runLog(['rerun'])}
         </div>
 
         <Section title="Where the images go">
-          <Row label="Folder">
-            <button className="btn !h-7 mono text-[11px] px-2" disabled={!desktop?.browseForFolder} onClick={() => void pickFolder()}>Choose…</button>
-            <span className="mono text-[10px] flex-1 truncate" style={{ color: folder ? 'var(--text-dim)' : '#e6c068' }}>
-              {folder || 'no folder chosen — nothing can be written'}
-            </span>
-          </Row>
-          <Row label="Name">
+          <Field label="Folder">
+            <Btn disabled={!desktop?.browseForFolder} onClick={() => void pickFolder()}>Choose…</Btn>
+            {folder
+              ? <span className="mono text-[11.5px] min-w-0 truncate" style={{ color: 'var(--text-dim)', flex: '1 1 200px' }} title={folder}>{folder}</span>
+              : <span className="text-[11.5px]" style={{ color: 'var(--text-mute)' }}>none chosen yet</span>}
+          </Field>
+          <Field label="Name">
             <input value={name} onChange={(e) => setName(e.target.value.replace(/[\\/:*?"<>|\s]+/g, '_'))}
-              className="mono text-[10.5px] rounded-md px-1.5 py-1"
-              style={{ width: 200, background: 'var(--wash)', border: '1px solid var(--line)', color: 'var(--text)' }} />
-            <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-              every file this session starts with it — {name}_oblique.png, {name}_qc_panel.svg, {name}_composed.png
-            </span>
-          </Row>
-          <Row label="Rendered on">
-            <Toggle on={!dark} label="white" onClick={() => setDark(false)} />
-            <Toggle on={dark} label="dark" onClick={() => setDark(true)} />
-            <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>white is the usual choice for print</span>
-          </Row>
-          <Row label="Frame size">
+              aria-label="Name" spellCheck={false}
+              className="mono text-[12px] rounded-md px-2 py-1"
+              style={{ width: 200, background: 'var(--wash-2)', border: '1px solid var(--line)', color: 'var(--text)' }} />
+            <Hint>Every file starts with it: {name}_oblique.png, {name}_qc_panel.svg, {name}_composed.png.</Hint>
+          </Field>
+          {!folder && <Warn>Choose a folder first: the buttons below wait for one.</Warn>}
+          {list.length === 0 && <Err>No datasets in this project yet. Open data in the Editor first.</Err>}
+        </Section>
+
+        <Section title="How the frames look" sub="every view of the cloud below">
+          <Field label="Background">
+            <Seg value={dark ? 'dark' : 'white'} onChange={(v) => setDark(v === 'dark')} label="Background" options={[
+              { v: 'white', label: 'White' }, { v: 'dark', label: 'Dark' },
+            ]} />
+            <Hint>White is the usual choice for print.</Hint>
+          </Field>
+          <Field label="Size">
             <Num value={figW} min={400} max={12000} step={100} onChange={setFigW} unit="px wide" />
             <Num value={figH} min={300} max={12000} step={100} onChange={setFigH} unit="px tall" />
-            <Num value={Math.round(pointBudget / 1e6)} min={1} max={400} step={1} onChange={(v) => setPointBudget(v * 1e6)} unit="M points" />
-          </Row>
-          <Row label="Points coloured">
-            <Toggle on={colorMode === 'tree_id'} label="by tree" onClick={() => setColorMode('tree_id')} />
-            <Toggle on={colorMode === 'semantic'} label="by class" onClick={() => setColorMode('semantic')} />
-          </Row>
-          <Row label="Unlabelled in">
+          </Field>
+          <Field label="Colour by">
+            <Seg value={colorMode} onChange={setColorMode} label="Colour points by" options={[
+              { v: 'tree_id' as FigureColorMode, label: 'Tree', title: 'Each tree in its own colour, as in the editor' },
+              { v: 'semantic' as FigureColorMode, label: 'Class', title: 'Stem, branch, leaf …' },
+            ]} />
+          </Field>
+          <Field label="Unlabelled">
             {UNCLASSIFIED_SWATCHES.map((c) => (
               <Swatch key={c.hex} hex={c.hex} label={c.label} on={unclassifiedColor.toLowerCase() === c.hex}
                 onClick={() => setUnclassifiedColor(c.hex)} />
             ))}
-            <label className="mono text-[10px] flex items-center gap-1.5" style={{ color: 'var(--text-dim)' }} title="Any colour, as #rrggbb">
+            <label className="text-[11.5px] flex items-center gap-1.5" style={{ color: 'var(--text-dim)' }} title="Any colour, as #rrggbb">
               <input type="color" value={unclassifiedColor} onChange={(e) => setUnclassifiedColor(e.target.value)}
-                style={{ width: 28, height: 20, padding: 0, border: '1px solid var(--line)', borderRadius: 4, background: 'transparent' }} />
-              <span className="tnum">{unclassifiedColor}</span>
+                style={{ width: 28, height: 22, padding: 0, border: '1px solid var(--line)', borderRadius: 4, background: 'transparent' }} />
+              <span className="mono tnum">{unclassifiedColor}</span>
             </label>
-            <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-              wherever a frame shows the unlabelled points — grey is the viewer's, a darker tone often reads better on white
-            </span>
-          </Row>
-          <Row label="Heights">
-            {HEIGHT_CHOICES.map((h) => (
-              <Toggle key={h.id} on={heights === h.id} label={h.label} title={h.hint} onClick={() => setHeights(h.id)} />
-            ))}
-          </Row>
-          <Verdict>
-            Two clouds only stand in the same place if their heights mean the same thing. Matched takes them as they
-            are when both are in elevation or both are normalised, and draws the elevation one at its height above the
-            ground under each point when they differ — a single ground level per cloud is not enough, because it
-            leaves the terrain in one of them and not the other. The first frame that needs a cloud's ground surface
-            builds it in one pass over the whole cloud — minutes on a plot of hundreds of millions of points — and
-            keeps it on disk, so every frame after that starts at once. The button says which cloud it is on.
-          </Verdict>
+            <Hint>The colour of points with no label, wherever a frame shows them. Grey is the viewer's; a darker tone often reads better on white.</Hint>
+          </Field>
+          <Field label="Heights">
+            <Seg value={heights} onChange={setHeights} label="Heights" options={HEIGHT_CHOICES.map((h) => ({ v: h.id, label: h.label, title: h.hint }))} />
+            <Hint>
+              {HEIGHT_CHOICES.find((h) => h.id === heights)?.hint} The first frame that needs a cloud's ground surface
+              builds it in one pass over the cloud — minutes on a large plot — and keeps it on disk; the button says
+              which cloud it is on.
+            </Hint>
+          </Field>
+          <Disclosure title="More options" open={moreLook} setOpen={setMoreLook} summary={`${Math.round(pointBudget / 1e6)} M points per frame`}>
+            <Field label="Points">
+              <Num value={Math.round(pointBudget / 1e6)} min={1} max={400} step={1} onChange={(v) => setPointBudget(v * 1e6)} unit="M points at most per frame" />
+            </Field>
+          </Disclosure>
         </Section>
 
-        <Section title="A single frame">
-          <p className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-            One dataset from a derived camera. Hide the unlabelled points when their grey would stand in front of what
-            the frame is about, show them when the grey is the evidence.
-          </p>
-          <Row label="Dataset"><Picker value={frameDir} onChange={setFrameDir} list={list} /></Row>
-          <Row label="Direction">
-            {VIEWS.map((v) => (
-              <Toggle key={v.id} on={viewNameOf(direction) === v.id} label={v.label} title={v.hint}
-                onClick={() => setDirection(directionOf(v.id))} />
-            ))}
-          </Row>
-          <Row label="…or any other">
+        <Section title="A single frame" sub="one dataset, one view">
+          <Note>
+            One dataset from a camera derived from its extent. Hide the unlabelled points when their colour would stand in
+            front of what the frame is about; show them when they are the evidence.
+          </Note>
+          <Field label="Dataset"><DatasetPick value={frameDir} onChange={setFrameDir} list={list} /></Field>
+          <Field label="View">
+            <Seg value={viewNameOf(direction)} onChange={(id) => setDirection(directionOf(id))} label="View"
+              options={VIEWS.map((v) => ({ v: v.id, label: v.label, title: v.hint }))} />
+          </Field>
+          <Field label="Or bearing">
             <Num value={direction.azimuth} min={0} max={359} step={5}
               onChange={(v) => setDirection({ ...direction, azimuth: v })} unit={`° bearing (${compass(direction.azimuth)})`} />
             <Num value={direction.elevation} min={-90} max={90} step={5}
               onChange={(v) => setDirection({ ...direction, elevation: v })} unit="° above the horizon" />
-            <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-              where the camera stands: 0° is north of the subject, 90° east, 180° south
-            </span>
-          </Row>
-          <Row label="Unlabelled">
-            <Toggle on={unclassified === 'grey'} label="shown" title="In the colour chosen above" onClick={() => setUnclassified('grey')} />
-            <Toggle on={unclassified === 'hidden'} label="hidden" onClick={() => setUnclassified('hidden')} />
-          </Row>
-          <Row label="One tree only">
-            <label className="mono text-[10px] flex items-center gap-1.5" style={{ color: 'var(--text-dim)' }}>
-              <input type="checkbox" checked={isolate} onChange={(e) => setIsolate(e.target.checked)} />
-              isolate
-            </label>
+            <Hint>Where the camera stands: 0° is north of the subject, 90° east, 180° south.</Hint>
+          </Field>
+          <Field label="Unlabelled">
+            <Seg value={unclassified} onChange={setUnclassified} label="Unlabelled points" options={[
+              { v: 'grey' as Unclassified, label: 'Shown', title: 'In the colour chosen above' },
+              { v: 'hidden' as Unclassified, label: 'Hidden' },
+            ]} />
+          </Field>
+          <Field label="Tree">
+            <Check checked={isolate} onChange={setIsolate}>Only one tree</Check>
             {isolate && <Num value={treeId} min={1} max={100000} step={1} onChange={setTreeId} unit="tree id" />}
             {isolate && <Num value={isolateMargin} min={0} max={500} step={0.5} onChange={setIsolateMargin} unit="m margin" />}
-          </Row>
-          <button className="btn !h-7 mono text-[11px] justify-center" disabled={!canRun}
-            onClick={() => run('frame', takeFrame)}>{busyLabel('frame', 'Take the frame')}</button>
+          </Field>
+          <div style={{ maxWidth: 420 }}>
+            <RunButton busy={busy === 'frame'} disabled={!canRun} onClick={() => run('frame', takeFrame)}
+              label="Take the frame" busyLabel={busyLabel('frame', 'Take the frame')}
+              title="Render this view, write it as a PNG with its specification, and add it to the list below" />
+          </div>
+          {runLog(['frame'])}
         </Section>
 
         <Section title="A pair from one camera — before and after an edit">
-          <p className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-            Uses the settings above. Take &ldquo;before&rdquo;, make the edit in the Editor, come back and take
-            &ldquo;after&rdquo;: the first shot&rsquo;s camera is held, so the two register, and the pair is composed
-            straight away — and the held frame outlives the module, so switching to the Editor, or closing the
-            application altogether, does not lose it.
-          </p>
-          <div className="mono text-[9.5px] px-2 py-1.5 rounded-md" style={{ color: 'var(--text)', background: 'color-mix(in oklch, var(--warn) 10%, transparent)', border: '1px solid color-mix(in oklch, var(--warn) 35%, transparent)', lineHeight: 1.5 }}>
-            Save the edit before taking &ldquo;after&rdquo;. Every frame here is rendered from the dataset as it is
-            <b style={{ color: 'var(--text)' }}> on disk</b>, so an edit still sitting in the Editor&rsquo;s undo
-            history is not in it: press <b style={{ color: 'var(--text)' }}>Save edits</b>{keySuffix(saveKey)} in the
-            Editor first, or the second frame comes back identical to the first.
-          </div>
+          <Note>
+            Uses the settings of the single frame above. Take &ldquo;before&rdquo;, make the edit in the Editor, come back
+            and take &ldquo;after&rdquo;: the first shot&rsquo;s camera is held — also across a restart — so the two
+            register, and the pair is composed straight away.
+          </Note>
+          <Warn>
+            Save the edit before taking &ldquo;after&rdquo;. Every frame is rendered from the dataset as it is <b>on disk</b>:
+            press <b>Save edits</b>{keySuffix(saveKey)} in the Editor first, or the second frame comes back identical to the first.
+          </Warn>
           {held && (
-            <div className="mono text-[9.5px] flex items-center gap-2" style={{ color: 'var(--accent)' }}>
-              <span className="flex-1">Holding {held.file} — {held.width} × {held.height} px, {describeDirection(directionFromCamera(held.camera)).text}.</span>
-              <button className="btn !h-5 !px-1.5 mono text-[9px]" onClick={() => { setHeld(null); setBeforeShot(null); }}>forget it</button>
+            <div className="flex items-baseline gap-3 flex-wrap">
+              <Ok>Holding {held.file} — {held.width} × {held.height} px, {describeDirection(directionFromCamera(held.camera)).text}.</Ok>
+              <LinkBtn onClick={() => { setHeld(null); setBeforeShot(null); }} title="Drop the held frame and its camera">Forget it</LinkBtn>
             </div>
           )}
-          <div className="flex gap-1.5">
-            <button className="btn !h-7 mono text-[11px] justify-center flex-1" disabled={!canRun}
-              onClick={() => run('before', () => takePair('before'))}>{busyLabel('before', '1 · Take “before”')}</button>
-            <button className="btn !h-7 mono text-[11px] justify-center flex-1" disabled={!canRun || !held}
-              title={held ? `The same camera as ${held.file}` : 'Take the before frame first'}
-              onClick={() => run('after', () => takePair('after'))}>{busyLabel('after', '2 · Take “after” + compose')}</button>
+          <div className="grid grid-cols-2 gap-2" style={{ maxWidth: 560 }}>
+            <RunButton busy={busy === 'before'} disabled={!canRun} onClick={() => run('before', () => takePair('before'))}
+              label="1 · Take “before”" busyLabel={busyLabel('before', '1 · Take “before”')} secondary />
+            <RunButton busy={busy === 'after'} disabled={!canRun || !held} onClick={() => run('after', () => takePair('after'))}
+              label="2 · Take “after” + compose" busyLabel={busyLabel('after', '2 · Take “after” + compose')} secondary
+              title={held ? `The same camera as ${held.file}` : 'Take the before frame first'} />
           </div>
+          {runLog(['before', 'after'])}
         </Section>
 
         <Section title="Two datasets, one camera per row">
-          <p className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-            The same camera on both sides of each row, derived from the box the two clouds share and from their
-            ground levels when they are in different height frames — so an object is in the same place in both
-            columns, and an id that was inherited is the same colour on both sides. The distance sets how far the
-            camera stands from that box.
-          </p>
-          <Row label="Left"><Picker value={sourceDir} onChange={setSourceDir} list={list} /></Row>
-          <Row label="Right"><Picker value={targetDir} onChange={setTargetDir} list={list} /></Row>
+          <Note>
+            Both columns of a row share one camera, derived from the box the two clouds share and from their ground
+            levels when their heights differ — so an object stands in the same place on both sides, and an inherited
+            tree id has the same colour.
+          </Note>
+          <Field label="Left"><DatasetPick value={sourceDir} onChange={setSourceDir} list={list} /></Field>
+          <Field label="Right"><DatasetPick value={targetDir} onChange={setTargetDir} list={list} /></Field>
           <RowDirection label="Row 1" value={rowA} onChange={setRowA} />
-          <Row label="Row 2">
-            <label className="mono text-[10px] flex items-center gap-1.5" style={{ color: 'var(--text-dim)' }}>
-              <input type="checkbox" checked={rowB !== null}
-                onChange={(e) => setRowB(e.target.checked ? { direction: directionOf('oblique'), unclassified: 'grey' } : null)} />
-              second row
-            </label>
-          </Row>
+          <Field label="Row 2">
+            <Check checked={rowB !== null}
+              onChange={(on) => setRowB(on ? { direction: directionOf('oblique'), unclassified: 'grey' } : null)}>
+              A second row
+            </Check>
+          </Field>
           {rowB && <RowDirection label="" value={rowB} onChange={(v) => setRowB(v)} />}
-          <Row label="One tree only">
-            <label className="mono text-[10px] flex items-center gap-1.5" style={{ color: 'var(--text-dim)' }}
-              title="Isolate the same id in both columns. Each cloud is cut to its own copy of the tree — they differ, which is the point — while the camera still comes from the box the two share, so the columns register.">
-              <input type="checkbox" checked={cmpIsolate} onChange={(e) => setCmpIsolate(e.target.checked)} />
-              isolate, in both columns
-            </label>
+          <Field label="Tree" title="Isolate the same id in both columns. Each cloud is cut to its own copy of the tree — they differ, which is the point — while the camera still comes from the box the two share, so the columns register.">
+            <Check checked={cmpIsolate} onChange={setCmpIsolate}>Only one tree, in both columns</Check>
             {cmpIsolate && <Num value={cmpTreeId} min={1} max={100000} step={1} onChange={setCmpTreeId} unit="tree id" />}
             {cmpIsolate && <Num value={cmpIsolateMargin} min={0} max={500} step={0.5} onChange={setCmpIsolateMargin} unit="m margin" />}
-          </Row>
-          <Row label="Distance">
+          </Field>
+          <Field label="Distance">
             <Num value={cmpDistance} min={0.2} max={10} step={0.1} onChange={setCmpDistance} unit="× the fitted distance" />
-            <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
+            <Hint>
               1 fills the frame with what the two clouds share{cmpIsolate ? ', the tree and its margin' : ''}; 2 stands twice as far,
               0.5 twice as close. The camera moves along its own line of sight, so the columns still register.
-            </span>
-          </Row>
-          <button className="btn !h-7 mono text-[11px] justify-center" disabled={!canRun}
-            onClick={() => run('comparison', takeComparison)}>
-            {busyLabel('comparison', `Take the ${rowB ? '2 × 2' : '1 × 2'} comparison`)}
-          </button>
+            </Hint>
+          </Field>
+          <div style={{ maxWidth: 420 }}>
+            <RunButton busy={busy === 'comparison'} disabled={!canRun} onClick={() => run('comparison', takeComparison)}
+              label={`Take the ${rowB ? '2 × 2' : '1 × 2'} comparison`} busyLabel={busyLabel('comparison', 'Take the comparison')} secondary />
+          </div>
+          {runLog(['comparison'])}
         </Section>
 
-        <Section title="A panel">
-          <p className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-            The quality-control list, drawn from its data at a layout width you choose and rendered at a pixel ratio
-            you choose: the width sets the printed type size, the ratio sets the dpi, and neither alone is enough.
-            The header counters, the severity chips, the check chips and the sort state are all in the image, and no
-            text is cut off — a reason or a hint takes another line instead.
-          </p>
-          <Row label="Dataset"><Picker value={panelDir} onChange={setPanelDir} list={list} /></Row>
-          <Row label="Checks">
-            <div className="flex flex-wrap gap-1 flex-1">
+        <Section title="A panel" sub="the QC list as a figure">
+          <Note>
+            The quality-control list drawn from its data at a layout width you choose and rendered at a pixel ratio you
+            choose: the width sets the printed type size, the ratio the dpi, and neither alone is enough. No text is cut
+            off — a long reason takes another line.
+          </Note>
+          <Field label="Dataset"><DatasetPick value={panelDir} onChange={setPanelDir} list={list} /></Field>
+          <Field label="Checks">
+            <div className="flex flex-wrap gap-1 basis-full">
               {ALL_CODES.map((code) => {
                 const on = !hiddenCodes.includes(code);
                 const n = flagCounts?.get(code);
                 return (
                   <button key={code}
                     onClick={() => setHiddenCodes((h) => (h.includes(code) ? h.filter((c) => c !== code) : [...h, code]))}
-                    className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm"
+                    className="text-[11.5px] px-2 py-0.5 rounded-md"
                     style={{
-                      color: on ? 'var(--text-dim)' : 'var(--text-mute)',
-                      background: on ? 'var(--wash-strong)' : 'transparent',
-                      border: `1px solid ${on ? 'var(--line-strong)' : 'var(--line)'}`,
+                      color: on ? 'var(--text)' : 'var(--text-mute)',
+                      background: on ? 'color-mix(in oklch, var(--accent) 14%, transparent)' : 'transparent',
+                      border: `1px solid ${on ? 'color-mix(in oklch, var(--accent) 45%, transparent)' : 'var(--line)'}`,
                     }}
-                    title={on ? `Leave the "${FLAG_LABEL[code]}" check in the figure` : `Keep the "${FLAG_LABEL[code]}" check out`}>
-                    {FLAG_LABEL[code]}{n != null && <span className="tnum" style={{ color: 'var(--text-mute)' }}> {n}</span>}
+                    aria-pressed={on}
+                    title={on ? `In the figure — click to leave the "${FLAG_LABEL[code]}" check out` : `Left out — click to put the "${FLAG_LABEL[code]}" check in`}>
+                    {FLAG_LABEL[code]}{n != null && <span className="mono tnum" style={{ color: 'var(--text-mute)' }}> {n}</span>}
                   </button>
                 );
               })}
             </div>
-          </Row>
-          <Row label="">
-            <button className="btn !h-5 !px-1.5 mono text-[10px]" disabled={!!busy}
-              onClick={() => run('flags', async () => { await readFlags(); })}>
-              {busyLabel('flags', 'Read the counts')}
-            </button>
-            <button className="btn !h-5 !px-1.5 mono text-[10px]" onClick={() => setHiddenCodes([])}>all checks</button>
-            <button className="btn !h-5 !px-1.5 mono text-[10px]" onClick={() => setHiddenCodes(DEFAULT_HIDDEN)}>reset</button>
-          </Row>
-          <Row label="Layout">
-            <Num value={layoutWidth} min={320} max={900} step={10} onChange={setLayoutWidth} unit="CSS px" />
-            <Num value={dpr} min={1} max={6} step={1} onChange={setDpr} unit="× ratio" />
+            <div className="basis-full flex gap-3 items-baseline flex-wrap">
+              <LinkBtn title="Count how many trees each check flags on this dataset"
+                onClick={() => { if (!busy) run('flags', async () => { await readFlags(); }); }}>
+                {busyLabel('flags', 'Read the counts')}
+              </LinkBtn>
+              <LinkBtn onClick={() => setHiddenCodes([])} title="Put every check in the figure">All checks</LinkBtn>
+              <LinkBtn onClick={() => setHiddenCodes(DEFAULT_HIDDEN)} title="Leave out the three QSM checks and the missing-DBH one, as at the start">Reset</LinkBtn>
+            </div>
+            <Hint>The three QSM checks and the missing-DBH one start left out: on airborne data they fire on nearly every tree.</Hint>
+          </Field>
+          <Field label="Layout">
+            <Num value={layoutWidth} min={320} max={900} step={10} onChange={setLayoutWidth} unit="CSS px wide" />
+            <Num value={dpr} min={1} max={6} step={1} onChange={setDpr} unit="× pixel ratio" />
             <Num value={panelPrintedCm} min={4} max={19} step={0.5} onChange={setPanelPrintedCm} unit="cm printed" />
             <Num value={rowCount} min={1} max={60} step={1} onChange={setRowCount} unit="rows" />
-          </Row>
-          <Verdict>{describePanel(layoutWidth, dpr, panelPrintedCm)}</Verdict>
-          <button className="btn !h-7 mono text-[11px] justify-center" disabled={!canRun}
-            onClick={() => run('panel', takePanel)}>{busyLabel('panel', 'Take the panel')}</button>
+            <Hint>{describePanel(layoutWidth, dpr, panelPrintedCm)}</Hint>
+          </Field>
+          <div style={{ maxWidth: 420 }}>
+            <RunButton busy={busy === 'panel'} disabled={!canRun} onClick={() => run('panel', takePanel)}
+              label="Take the panel" busyLabel={busyLabel('panel', 'Take the panel')} secondary
+              title="Write the panel as a PNG and an SVG, with its specification, and add it to the list below" />
+          </div>
+          {runLog(['panel', 'flags'])}
         </Section>
 
         <Section title="Compose what has been taken">
-          <Row label="Grid">
+          <Note>Every frame and panel taken this session joins this list. Compose them into one image, in a grid.</Note>
+          <div className="flex flex-col gap-1">
+            {shots.length === 0
+              ? <Note>Nothing taken this session yet.</Note>
+              : shots.map((s, i) => (
+                <div key={s.id} className="text-[12px] flex items-baseline gap-2.5" style={{ color: 'var(--text-dim)' }}>
+                  <span className="mono" style={{ color: 'var(--text-mute)', width: 22 }}>{i + 1}.</span>
+                  <span className="flex-1 truncate">{s.label}</span>
+                  <span className="mono tnum text-[11.5px]" style={{ color: 'var(--text-mute)' }}>{s.width} × {s.height}</span>
+                  <LinkBtn onClick={() => setShots((p) => p.filter((x) => x.id !== s.id))} title="Take this image off the list (its file stays)">Remove</LinkBtn>
+                </div>
+              ))}
+          </div>
+          <Field label="Grid">
             <Num value={cols} min={1} max={6} step={1} onChange={setCols} unit="columns" />
             <Num value={gutter} min={0} max={400} step={10} onChange={setGutter} unit="px gutter" />
             <Num value={margin} min={0} max={400} step={10} onChange={setMargin} unit="px margin" />
             <Num value={composedCm} min={4} max={19} step={0.5} onChange={setComposedCm} unit="cm printed" />
-          </Row>
-          <Row label="Shared crop">
-            <label className="mono text-[10px] flex items-center gap-1.5" style={{ color: 'var(--text-dim)' }}
-              title="One rectangle, in source pixels, applied to every rendered frame — so registration survives the crop. Panels are never cropped.">
-              <input type="checkbox" checked={crop !== null}
-                onChange={(e) => setCrop(e.target.checked ? { x: 0, y: 0, width: Math.round(figW * 0.8), height: Math.round(figH * 0.8) } : null)} />
-              crop every rendered frame with one rectangle
-            </label>
+          </Field>
+          <Field label="Crop" title="One rectangle, in source pixels, applied to every rendered frame — so registration survives the crop. Panels are never cropped.">
+            <Check checked={crop !== null}
+              onChange={(on) => setCrop(on ? { x: 0, y: 0, width: Math.round(figW * 0.8), height: Math.round(figH * 0.8) } : null)}>
+              Crop every rendered frame with one rectangle
+            </Check>
             {crop && <><Num value={crop.x} min={0} max={figW} step={10} onChange={(v) => setCrop({ ...crop, x: v })} unit="x" />
               <Num value={crop.y} min={0} max={figH} step={10} onChange={(v) => setCrop({ ...crop, y: v })} unit="y" />
               <Num value={crop.width} min={10} max={figW} step={10} onChange={(v) => setCrop({ ...crop, width: v })} unit="w" />
               <Num value={crop.height} min={10} max={figH} step={10} onChange={(v) => setCrop({ ...crop, height: v })} unit="h" /></>}
-          </Row>
-          <div className="flex flex-col gap-0.5">
-            {shots.length === 0
-              ? <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>Nothing taken this session yet. Every frame and panel above joins this list.</span>
-              : shots.map((s, i) => (
-                <div key={s.id} className="mono text-[9.5px] flex items-center gap-2" style={{ color: 'var(--text-dim)' }}>
-                  <span style={{ color: 'var(--text-mute)', width: 24 }}>{i + 1}.</span>
-                  <span className="flex-1 truncate">{s.label}</span>
-                  <span className="tnum" style={{ color: 'var(--text-mute)' }}>{s.width} × {s.height}</span>
-                  <button className="btn !h-4 !px-1 mono text-[9px]" onClick={() => setShots((p) => p.filter((x) => x.id !== s.id))}>remove</button>
-                </div>
+          </Field>
+          {shots.length > 0 && <Note>{`${shots.length} image(s), ${Math.ceil(shots.length / cols)} × ${cols} — ${checkDpi(shotTotalWidth, composedCm, 'halftone').message}`}</Note>}
+          <div className="flex items-center gap-4 flex-wrap">
+            <div style={{ width: 420, maxWidth: '100%' }}>
+              <RunButton busy={busy === 'compose'} disabled={!canRun || shots.length === 0} onClick={() => run('compose', composeShots)}
+                label="Compose them" busyLabel={busyLabel('compose', 'Compose them')} secondary />
+            </div>
+            {shots.length > 0 && !busy && <LinkBtn onClick={() => setShots([])}>Clear the list</LinkBtn>}
+          </div>
+          {runLog(['compose'])}
+        </Section>
+
+        <Disclosure title="Log" open={logOpen} setOpen={setLogOpen}
+          summary={log.length === 0 ? 'nothing yet' : `${log.length} line${log.length === 1 ? '' : 's'} — every step, how long it took, what was written`}>
+          <div className="rounded-md px-2.5 py-2 flex flex-col gap-0.5" style={{ border: '1px solid var(--line)', background: 'var(--wash-1)' }}>
+            {log.length === 0
+              ? <span className="text-[11.5px]" style={{ color: 'var(--text-mute)' }}>Nothing taken yet.</span>
+              : log.map((l, i) => (
+                <span key={i} className="text-[11.5px]" style={{ color: tone[l.kind], lineHeight: 1.5 }}>{l.text}</span>
               ))}
           </div>
-          {shots.length > 0 && <Verdict>{`${shots.length} image(s), ${Math.ceil(shots.length / cols)} × ${cols} — ${checkDpi(shotTotalWidth, composedCm, 'halftone').message}`}</Verdict>}
-          <div className="flex gap-1.5">
-            <button className="btn !h-7 mono text-[11px] justify-center flex-1" disabled={!canRun || shots.length === 0}
-              onClick={() => run('compose', composeShots)}>{busyLabel('compose', 'Compose them')}</button>
-            <button className="btn !h-7 mono text-[11px] justify-center" disabled={shots.length === 0 || !!busy}
-              onClick={() => setShots([])}>Clear the list</button>
-          </div>
-        </Section>
-
-        <Section title="A saved specification">
-          <Row label="Take it again">
-            <button className="btn !h-7 mono text-[11px] px-2" disabled={!desktop?.openFileDialog || !!busy}
-              onClick={() => run('rerun', rerun)}>Load a specification…</button>
-            <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
-              puts that image&rsquo;s own settings back into these controls
-            </span>
-          </Row>
-        </Section>
-
-        <div className="rounded-md px-2.5 py-2 flex flex-col gap-0.5" style={{ border: '1px solid var(--line)', minHeight: 90, background: 'var(--wash)' }}>
-          {log.length === 0
-            ? <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>Nothing taken yet.</span>
-            : log.map((l, i) => (
-              <span key={i} className="mono text-[10px]" style={{ color: tone[l.kind], lineHeight: 1.5 }}>{l.text}</span>
-            ))}
-        </div>
+        </Disclosure>
       </div>
     </div>
   );
@@ -1059,20 +1091,42 @@ function describePanel(width: number, dpr: number, printedCm: number): string {
 
 // --- Small pieces, so the module reads as a form rather than a wall. ---
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/** One setting: its name on the left, its controls on the right — the
+ *  panels' Row, with a label column wide enough for this page's names. */
+function Field({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-md px-3 py-2.5 flex flex-col gap-2" style={{ border: '1px solid var(--line)', background: 'var(--wash)' }}>
-      <div className="mono text-[11px]" style={{ color: 'var(--text)' }}>{title}</div>
-      {children}
+    <div className="flex gap-3 items-start" title={title}>
+      <div className="text-[11px] uppercase tracking-wider pt-1.5 shrink-0" style={{ width: 96, color: 'var(--text-mute)' }}>{label}</div>
+      <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1.5">{children}</div>
     </div>
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+/** A line under a setting's controls, on a row of its own. */
+function Hint({ children }: { children: React.ReactNode }) {
+  return <div className="basis-full text-[11px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>{children}</div>;
+}
+
+/** A few exclusive choices, sized to their labels. Unlike the panels'
+ *  Segmented it allows none to be on — a camera typed in by bearing is
+ *  none of the named views. */
+function Seg<T extends string>({ value, options, onChange, label }: {
+  value: T | null; options: { v: T; label: string; title?: string }[]; onChange: (v: T) => void; label?: string;
+}) {
   return (
-    <div className="flex items-center gap-2 flex-wrap">
-      <span className="mono text-[10px]" style={{ color: 'var(--text-dim)', width: 128 }}>{label}</span>
-      {children}
+    <div className="inline-flex rounded-md overflow-hidden" style={{ border: '1px solid var(--line)' }} role="radiogroup" aria-label={label}>
+      {options.map((o, i) => {
+        const on = value === o.v;
+        return (
+          <button key={o.v} type="button" role="radio" aria-checked={on} title={o.title} onClick={() => onChange(o.v)}
+            className="px-3 py-1 text-[12px] whitespace-nowrap"
+            style={{
+              borderLeft: i > 0 ? '1px solid var(--line)' : undefined,
+              background: on ? 'color-mix(in oklch, var(--accent) 20%, transparent)' : 'transparent',
+              color: on ? 'var(--text)' : 'var(--text-dim)', fontWeight: on ? 600 : 400,
+            }}>{o.label}</button>
+        );
+      })}
     </div>
   );
 }
@@ -1083,18 +1137,18 @@ function RowDirection({ label, value, onChange }: {
   onChange: (v: { direction: Direction; unclassified: Unclassified }) => void;
 }) {
   return (
-    <Row label={label}>
-      {VIEWS.map((v) => (
-        <Toggle key={v.id} on={viewNameOf(value.direction) === v.id} label={v.label} title={v.hint}
-          onClick={() => onChange({ ...value, direction: directionOf(v.id) })} />
-      ))}
+    <Field label={label}>
+      <Seg value={viewNameOf(value.direction)} onChange={(id) => onChange({ ...value, direction: directionOf(id) })} label={`${label || 'Row 2'} view`}
+        options={VIEWS.map((v) => ({ v: v.id, label: v.label, title: v.hint }))} />
       <Num value={value.direction.azimuth} min={0} max={359} step={5}
         onChange={(a) => onChange({ ...value, direction: { ...value.direction, azimuth: a } })} unit={`° ${compass(value.direction.azimuth)}`} />
       <Num value={value.direction.elevation} min={-90} max={90} step={5}
         onChange={(e) => onChange({ ...value, direction: { ...value.direction, elevation: e } })} unit="° up" />
-      <Toggle on={value.unclassified === 'hidden'} label="unlabelled hidden"
-        onClick={() => onChange({ ...value, unclassified: value.unclassified === 'hidden' ? 'grey' : 'hidden' })} />
-    </Row>
+      <Check checked={value.unclassified === 'hidden'}
+        onChange={() => onChange({ ...value, unclassified: value.unclassified === 'hidden' ? 'grey' : 'hidden' })}>
+        Hide unlabelled
+      </Check>
+    </Field>
   );
 }
 
@@ -1111,9 +1165,9 @@ const UNCLASSIFIED_SWATCHES: { hex: string; label: string }[] = [
 function Swatch({ hex, label, on, onClick }: { hex: string; label: string; on: boolean; onClick: () => void }) {
   return (
     <button onClick={onClick} title={`${label} — ${hex}`}
-      className="mono text-[10px] flex items-center gap-1.5 px-1.5 py-0.5 rounded-md whitespace-nowrap"
+      className="text-[11.5px] flex items-center gap-1.5 px-2 py-0.5 rounded-md whitespace-nowrap"
       style={{
-        color: on ? 'var(--accent)' : 'var(--text-dim)',
+        color: on ? 'var(--text)' : 'var(--text-dim)',
         border: `1px solid ${on ? 'var(--accent)' : 'var(--line)'}`,
         background: on ? 'color-mix(in oklch, var(--accent) 12%, transparent)' : 'transparent',
       }}>
@@ -1123,47 +1177,60 @@ function Swatch({ hex, label, on, onClick }: { hex: string; label: string; on: b
   );
 }
 
-function Verdict({ children }: { children: React.ReactNode }) {
-  return <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>{children}</div>;
-}
-
+/** A number with its unit after it. The TEXT is the state and the
+ *  number is committed only once it parses and lies in range, clamped
+ *  on blur — the version that clamped on every keystroke could not be
+ *  typed into: clearing "2400" to type "3000" read the "3" as 3, below
+ *  the 400 px minimum, and put 400 back under the cursor. */
 function Num({ value, min, max, step, onChange, unit }: {
   value: number; min: number; max: number; step: number; onChange: (v: number) => void; unit: string;
 }) {
+  const [text, setText] = useState(String(value));
+  const committed = useRef(value);
+  useEffect(() => {
+    if (value !== committed.current) { committed.current = value; setText(String(value)); }
+  }, [value]);
+  const put = (v: number) => {
+    const next = Math.min(max, Math.max(min, v));
+    committed.current = next;
+    setText(String(next));
+    if (next !== value) onChange(next);
+  };
+  const commit = (t: string) => {
+    setText(t);
+    const v = Number(t.trim());
+    if (t.trim() === '' || !Number.isFinite(v) || v < min || v > max) return;
+    committed.current = v;
+    onChange(v);
+  };
+  const clamp = () => {
+    const v = Number(text.trim());
+    put(Number.isFinite(v) && text.trim() !== '' ? v : value);
+  };
   return (
-    <span className="flex items-center gap-1">
+    <span className="inline-flex items-center gap-1.5">
       <input
-        type="number" value={value} min={min} max={max} step={step}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          if (Number.isFinite(v)) onChange(Math.min(max, Math.max(min, v)));
+        type="text" inputMode="decimal" value={text} spellCheck={false} aria-label={unit}
+        onChange={(e) => commit(e.target.value)}
+        onBlur={clamp}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowUp') { e.preventDefault(); put(Math.round((value + step) * 1e6) / 1e6); }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); put(Math.round((value - step) * 1e6) / 1e6); }
+          else if (e.key === 'Enter') clamp();
         }}
-        className="mono text-[10.5px] rounded-md px-1.5 py-0.5"
-        style={{ width: 82, background: 'var(--wash)', border: '1px solid var(--line)', color: 'var(--text)' }}
+        className="mono text-[12px] rounded-md px-1.5 py-1 text-right"
+        style={{ width: 76, background: 'var(--wash-2)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' }}
       />
-      <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>{unit}</span>
+      <span className="text-[11.5px] whitespace-nowrap" style={{ color: 'var(--text-mute)' }}>{unit}</span>
     </span>
   );
 }
 
-function Toggle({ on, label, onClick, title }: { on: boolean; label: string; onClick: () => void; title?: string }) {
+function DatasetPick({ value, onChange, list }: { value: string; onChange: (v: string) => void; list: OctreeListEntry[] }) {
+  if (list.length === 0) return <span className="text-[11.5px]" style={{ color: 'var(--text-mute)' }}>no datasets in this project</span>;
   return (
-    <button onClick={onClick} title={title} className="rounded-md px-2 py-0.5 mono text-[10.5px] whitespace-nowrap"
-      style={{
-        border: `1px solid ${on ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
-        background: on ? 'color-mix(in oklch, var(--accent) 10%, transparent)' : 'transparent',
-        color: on ? 'var(--text)' : 'var(--text-dim)',
-      }}>{label}</button>
-  );
-}
-
-function Picker({ value, onChange, list }: { value: string; onChange: (v: string) => void; list: OctreeListEntry[] }) {
-  return (
-    <select value={value} onChange={(e) => onChange(e.target.value)}
-      className="mono text-[10.5px] rounded-md px-1.5 py-1 flex-1"
-      style={{ background: 'var(--wash)', border: '1px solid var(--line)', color: 'var(--text)', maxWidth: 520 }}>
-      {list.length === 0 && <option value="">no datasets in this project</option>}
-      {list.map((e) => <option key={e.dir} value={e.dir}>{e.name}</option>)}
-    </select>
+    <div style={{ width: 420, maxWidth: '100%' }}>
+      <Choice value={value} onChange={onChange} options={list.map((e) => [e.dir, e.name] as [string, string])} />
+    </div>
   );
 }

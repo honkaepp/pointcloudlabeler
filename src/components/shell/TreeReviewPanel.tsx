@@ -25,6 +25,7 @@ import { forestNotes, useForestStore } from './forestStore';
 import TreeShiftSection from './TreeShiftSection'; // Pull apart, view only
 import { useKeybindings, keySuffix, formatChord } from '../../state/keybindings';
 import { useActionKeys, KEY_LAYER } from '../../state/keyLayers';
+import { Disclosure, Err, Lead, LinkBtn, Note, Ok, RunButton, Section, Warn } from './panelUi';
 
 type SortMode = 'id' | 'count';
 /** Per-tree QA status: absent = unreviewed. Persisted to review.json. */
@@ -45,13 +46,19 @@ interface Desktop {
 const METRIC_PARAMS = DEFAULT_METRIC_PARAMS;
 
 export default function TreeReviewPanel() {
-  const { octree, api, tools, filters, setFilters, setTools, display, setDisplay, selectedCount, setWorldPicker } = useOctreeShell();
+  const { octree, api, tools, filters, setFilters, setTools, display, setDisplay, selectedCount, setWorldPicker, togglePanel, visiblePanels } = useOctreeShell();
   const forest = useForestStore(); // The forest pass's flags
   /** Result line for the absorb (select-grey → assign) action. */
   const [absorbNote, setAbsorbNote] = useState<string | null>(null);
   const [trees, setTrees] = useState<TreeSummaryEntry[] | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setErrorText] = useState<string | null>(null);
+  // Which step the error belongs under: the scan, a merge, a split or
+  // the metrics pass.
+  const [errorAt, setErrorAt] = useState<'scan' | 'merge' | 'split' | 'metrics'>('scan');
+  const setError = useCallback((msg: string | null, at: 'scan' | 'merge' | 'split' | 'metrics' = 'scan') => {
+    setErrorAt(at); setErrorText(msg);
+  }, []);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [sort, setSort] = useState<SortMode>('id');
 
@@ -62,6 +69,10 @@ export default function TreeReviewPanel() {
   // "step through every low-count tree and fix each" is the workflow.
   const [showTf, setShowTf] = useState(false);
   const [showMap, setShowMap] = useState(false);
+  // The folded parts: bulk species for the listed trees, and the rarer
+  // view settings round the isolated tree.
+  const [showBulk, setShowBulk] = useState(false);
+  const [showIsoMore, setShowIsoMore] = useState(false);
   const [fMinPts, setFMinPts] = useState<number | null>(null);
   const [fMaxPts, setFMaxPts] = useState<number | null>(null);
   const [fMinH, setFMinH] = useState<number | null>(null);
@@ -489,14 +500,14 @@ export default function TreeReviewPanel() {
     } finally {
       setScanning(false);
     }
-  }, [desktop, octree, api]);
+  }, [desktop, octree, api, setError]);
 
   // Compute per-tree metrics (read-only native pass) and cache by tree_id.
   // Same command + defaults as the Metrics module, so the numbers agree.
   const computeMetrics = useCallback(async () => {
     if (!desktop?.octreeTreeMetrics || !octree) return;
     setComputingMetrics(true); setMetricsPct(0);
-    setError(null);
+    setError(null, 'metrics');
     try {
       await api?.save(); // so unsaved edits / merges are reflected
       // force — see QcPanel: an explicit compute button has to compute.
@@ -506,17 +517,17 @@ export default function TreeReviewPanel() {
       setMetrics(m);
       setMetricsAt(Date.now());
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e instanceof Error ? e.message : String(e), 'metrics');
     } finally {
       setComputingMetrics(false);
     }
-  }, [desktop, octree, api]);
+  }, [desktop, octree, api, setError]);
 
   // A fresh dataset invalidates any previous scan + merge selection + metrics.
   useEffect(() => {
     setTrees(null); setSelectedId(null); setError(null); setMetrics(null);
     setMergeMode(false); setMergeSel(new Set());
-  }, [octree?.dir]);
+  }, [octree?.dir, setError]);
 
   // Mirror the viewer's current merge overlay once the api is live.
   useEffect(() => { setMerges(api?.getMerges() ?? []); }, [api]);
@@ -660,11 +671,11 @@ export default function TreeReviewPanel() {
       // Re-scan so counts + the list reflect the fold.
       await scan();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e instanceof Error ? e.message : String(e), 'merge');
     } finally {
       setMerging(false);
     }
-  }, [api, sourcesToMerge, target, scan, filters.isolateTreeId, setFilters]);
+  }, [api, sourcesToMerge, target, scan, filters.isolateTreeId, setFilters, setError]);
 
   const removeMerge = useCallback(async (fromId: number) => {
     if (!api) return;
@@ -698,11 +709,11 @@ export default function TreeReviewPanel() {
     if (!api) return;
     const sel = api.countSelected();
     if (sel <= 0) {
-      setError('Lasso the portion of the active tree to split off, then click again.');
+      setError('Lasso the part of the tree to split off first, then press the button again.', 'split');
       return;
     }
     if (filters.isolateTreeId == null) {
-      setError('Isolate a tree first (the lasso then touches only its points).');
+      setError('Isolate a tree first (the lasso then touches only its points).', 'split');
       return;
     }
     setSplitting(true);
@@ -710,7 +721,7 @@ export default function TreeReviewPanel() {
       const newId = api.maxTreeId() + 1;
       const written = api.applyToSelection({ treeId: newId });
       if (written === 0) {
-        setError('No points changed — the selection didn\'t cover any points of the isolated tree.');
+        setError('No points changed — the selection didn\'t cover any points of the isolated tree.', 'split');
         return;
       }
       await api.save();
@@ -722,11 +733,11 @@ export default function TreeReviewPanel() {
       const fresh = trees?.find(t => t.treeId === newId);
       if (fresh) focusTree(fresh); // isolate + anchor + frame the split-off tree
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e instanceof Error ? e.message : String(e), 'split');
     } finally {
       setSplitting(false);
     }
-  }, [api, filters.isolateTreeId, scan, focusTree, trees]);
+  }, [api, filters.isolateTreeId, scan, focusTree, trees, setError]);
 
   // The panel's keys while it is open (not in merge mode, where a click
   // picks trees): step through the list, and the sweep keys that mark the
@@ -769,195 +780,53 @@ export default function TreeReviewPanel() {
   // `min-w-0` is what lets the rows below shrink their <select>s instead
   // of pushing the frame out: a flex item's minimum width is its content
   // width, and a species dropdown's content is its longest option.
+  //
+  // The panel reads in the order the work is done: 1 scan, 2 go through
+  // the list (marking each tree), 3 what is known of the selected tree,
+  // 4 what is shown around it, 5 fixing it.
+  const hasSelectedTree = selectedId != null && selectedId > 0;
+  const errorUnder = (at: typeof errorAt) => error && errorAt === at && <Err>{error}</Err>;
+  const metricsBar = computingMetrics && (
+    <div className="w-full rounded-full overflow-hidden" style={{ height: 4, background: 'var(--wash-3)' }}>
+      <div style={{ width: `${Math.round(metricsPct * 100)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.2s' }} />
+    </div>
+  );
   return (
     <div className="flex flex-col gap-2.5 w-full min-w-0">
-      {!canScan && (
-        <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          Tree review needs the desktop build (it scans the whole cloud natively).
-        </div>
-      )}
+      <Lead>
+        Goes through the segmented trees one at a time: pick a tree, see it with its surroundings, fix it with Tools, mark
+        it reviewed and go on.
+      </Lead>
+      {!canScan && <Err>Open a dataset first: the scan reads the whole cloud.</Err>}
 
-      <div className="flex items-center gap-1.5">
-        <button
-          className="btn btn-primary !h-7 flex-1 justify-center mono text-[11px]"
-          disabled={!canScan || scanning}
-          onClick={scan}
-          title="Scan the whole cloud for every tree id (counts + footprints)"
-        >
-          {scanning ? `Scanning… ${Math.round(scanPct * 100)}%` : trees ? 'Re-scan trees' : 'Scan trees'}
-        </button>
-        {isolating && (
-          <button
-            className="btn !h-7 !px-2 justify-center mono text-[11px]"
-            onClick={showAll}
-            title="Stop isolating — show every tree again"
-          >
-            Show all
-          </button>
+      <Section title="1 · Scan the trees" sub={trees ? `${totalTrees} tree${totalTrees === 1 ? '' : 's'}` : undefined}>
+        <RunButton busy={scanning} disabled={!canScan} onClick={() => void scan()} pct={scanPct} secondary={!!trees}
+          label={trees ? 'Re-scan trees' : 'Scan trees'} busyLabel="Scanning…"
+          title="Save the edits, then count every tree id in the whole cloud (points and footprints)" />
+        {!trees && !scanning && canScan && (
+          <Note>
+            Saves your edits, then lists every tree in the cloud with its points and footprint — all of them, not only
+            what is loaded. Re-scan after editing many trees.
+          </Note>
         )}
-      </div>
-      {scanning && (
-        <div className="w-full rounded-full overflow-hidden" style={{ height: 4, background: 'var(--wash-3)' }}>
-          <div style={{ width: `${Math.round(scanPct * 100)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.2s' }} />
-        </div>
-      )}
-
-      {/* While isolating, optionally keep nearby points visible: the
-          unassigned (id ≤ 0) background and/or the neighbouring trees'
-          assigned points — both clipped to the same margin ring + height
-          band so the view stays focused on the tree being fixed. */}
-      {isolating && (
-        <div className="flex flex-col gap-1.5 p-2 rounded-md" style={{ background: 'rgba(0,0,0,0.2)', border: '1px solid var(--line)' }}>
-          <label className="flex items-center justify-between cursor-pointer">
-            <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>Show unassigned (id 0) nearby</span>
-            <Toggle
-              on={filters.isolateShowUnassigned}
-              onChange={(v) => setFilters({ isolateShowUnassigned: v })}
-            />
-          </label>
-          <label className="flex items-center justify-between cursor-pointer">
-            <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>Show other trees nearby</span>
-            <Toggle
-              on={filters.isolateShowOthers}
-              onChange={(v) => setFilters({ isolateShowOthers: v })}
-            />
-          </label>
-          {/* A stray ten metres off is a pixel or two at 1 px points */}
-          <label className="flex items-center justify-between cursor-pointer"
-            title="This tree's points beyond the margin ring (horizontally) drawn large and yellow, so stray points far from the tree show at any zoom. Widen the ring to leave a wide crown's edges out.">
-            <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>Highlight strays outside the ring</span>
-            <Toggle
-              on={filters.isolateHighlightStrays}
-              onChange={(v) => setFilters({ isolateHighlightStrays: v })}
-            />
-          </label>
-          {/* WHICH neighbours. All of them at once is the wrong default
-              in a dense plot: the one crown you are trying to separate
-              from disappears behind four others. */}
-          {filters.isolateShowOthers && (
-            <NeighbourPicker
-              neighbours={neighbours}
-              picked={filters.isolateOtherIds}
-              onChange={(ids) => setFilters({ isolateOtherIds: ids })}
-              onGo={(id) => { const t = trees?.find(x => x.treeId === id); if (t) focusTree(t); }}
-            />
-          )}
-          {/* Draw the shown neighbours aside to pull interleaved
-              crowns apart — the view only, never the coordinates */}
-          {filters.isolateShowOthers && octree && selectedEntry && selectedEntry.treeId === filters.isolateTreeId && (
-            <TreeShiftSection
-              dir={octree.dir}
-              anchor={selectedEntry}
-              candidates={filters.isolateOtherIds === null
-                ? neighbours
-                : neighbours.filter(n => filters.isolateOtherIds!.includes(n.id))}
-              trees={trees}
-              setWorldPicker={setWorldPicker}
-            />
-          )}
-          {/* Distance/height ring around the tree: how far out the
-              nearby (and forced-detail) points reach, so you can pull
-              stray points into the tree or trim ones that don't belong.
-              Per axis and without a ceiling — see MarginFields. */}
-          <MarginFields
-            value={filters.isolateMargin}
-            linked={filters.isolateMarginLinked}
-            onChange={(m) => setFilters({ isolateMargin: m })}
-            onLinkedChange={(linked) => setFilters(linked
-              ? { isolateMarginLinked: true, isolateMargin: relinkReach(filters.isolateMargin) }
-              : { isolateMarginLinked: false })}
-          />
-          {isolating && selectedEntry && farReach >= 3 && (
-            <div className="mono text-[9.5px] flex items-center gap-2" style={{ color: '#e6c068', lineHeight: 1.4 }}>
-              <span className="flex-1 min-w-0">
-                Points of tree {selectedEntry.treeId} lie up to {farReach.toFixed(0)} m outside the framed box.
-                {isoStatus?.scanRecords == null
-                  ? ' This scan predates the record list: Re-scan trees, then isolate again, to load them.'
-                  : filters.isolateHighlightStrays
-                    ? ' They are loaded and drawn large in yellow; the frame is not around them.'
-                    : ' They are loaded and shown; the frame is not around them.'}
-              </span>
-              <button
-                className="btn !h-6 mono text-[10px] shrink-0"
-                onClick={() => api?.frameBox(selectedEntry.bboxMin, selectedEntry.bboxMax)}
-                title="Frame every point of this tree, the far parts included"
-              >Frame all</button>
-            </div>
-          )}
-          {isolating && isoStatus && (
-            <div
-              className="mono text-[9px] tnum"
-              style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}
-              title="From the streamer, once a second. records: octree nodes the scan found this tree in. forced: those plus their ancestors, refined to full depth wherever they are. loaded / pending: how many of the forced nodes are resident / still on their way. points: how many points carrying this id are resident, and how many of them the current filters let through to be drawn."
-            >
-              streamer · records {isoStatus.scanRecords ?? 'none (old scan)'} · forced {isoStatus.forced}
-              {' '}· loaded {isoStatus.loaded} · pending {isoStatus.pending}
-              {' '}· points {isoStatus.residentPoints.toLocaleString()} resident, {isoStatus.drawnPoints.toLocaleString()} drawn
-            </div>
-          )}
-          {/* Height band (m above the tree base) the nearby points must
-              fall in — e.g. 0–4 m shows just the near-ground band around
-              the trunk, hiding the canopy clutter overhead. */}
-          <ZBand filters={filters} setFilters={setFilters} />
-          <label className="flex items-center justify-between cursor-pointer" title="Fade the grey unassigned points with view depth: nearer = lighter, farther = darker, so the background reads with depth instead of as a flat grey wall. The ramp is fitted to the depth the shown points actually occupy, from this camera angle, and re-fits as you orbit.">
-            <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>Depth-cue the grey background</span>
-            <Toggle
-              on={display.depthCueUnassigned}
-              onChange={(v) => setDisplay({ depthCueUnassigned: v })}
-            />
-          </label>
-          {display.depthCueUnassigned && (
-            <div className="flex items-center gap-2 pl-1">
-              <span className="mono text-[10px]" style={{ color: 'var(--text-mute)', width: 52 }}>strength</span>
-              <input
-                type="range" min={0} max={1} step={0.05} value={display.depthCueStrength}
-                onChange={(e) => setDisplay({ depthCueStrength: parseFloat(e.target.value) })}
-                className="flex-1"
-                title="0 leaves the background flat; 1 runs the full ramp from bright at the near edge to nearly black at the far one."
-              />
-              <span className="mono text-[10px] tnum" style={{ color: 'var(--text-dim)', width: 34, textAlign: 'right' }}>
-                {Math.round(display.depthCueStrength * 100)}%
-              </span>
-            </div>
-          )}
-          {display.depthCueUnassigned && display.colorMode !== 'tree_id' && (
-            <div className="mono text-[9px]" style={{ color: '#e6c068', lineHeight: 1.4 }}>
-              Inactive in the <b>{String(display.colorMode)}</b> colour mode — the cue only applies to the grey
-              unassigned points, which only exist as grey under <b>tree_id</b> colouring.
-            </div>
-          )}
-          {display.depthCueUnassigned && display.colorMode === 'tree_id' && !filters.isolateShowUnassigned && (
-            <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-              Inactive until <b>Show unassigned (id 0) nearby</b> is on — there is no grey background to cue.
-            </div>
-          )}
-          <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
-            The whole isolated tree loads in full detail at any zoom, so you can edit every point. Toggle on the nearby rings to pull stray points into the tree (set their id), trim extras (set id 0), or move points between neighbouring crowns. Edits save as usual.
-          </div>
-        </div>
-      )}
-
-      {error && (
-        <div className="mono text-[10px]" style={{ color: 'var(--danger, #e0506b)', lineHeight: 1.5 }}>
-          {error}
-        </div>
-      )}
+        {errorUnder('scan')}
+      </Section>
 
       {sorted && (
-        <>
+        <Section title="2 · Go through the trees">
           {/* Label + chips on one line, always: the label gives way (it
               truncates) before the chips wrap or the row overflows. */}
           <div className="flex items-center justify-between gap-2">
-            <span className="mono text-[10.5px] truncate min-w-0" style={{ color: 'var(--text-dim)' }}>
+            <span className="text-[11.5px] truncate min-w-0" style={{ color: 'var(--text-dim)' }}>
               {nTreeFilters > 0 || statusFilter !== 'all' ? `${realTrees} / ${totalTrees}` : realTrees} tree{realTrees === 1 ? '' : 's'}
             </span>
             <div className="flex items-center gap-1 shrink-0">
-              <SortChip label="id" active={sort === 'id'} onClick={() => setSort('id')} />
-              <SortChip label="count" active={sort === 'count'} onClick={() => setSort('count')} />
-              <SortChip label={nTreeFilters > 0 ? `filter·${nTreeFilters}` : 'filter'} active={showTf || nTreeFilters > 0} onClick={() => setShowTf(s => !s)} />
-              <SortChip label="map" active={showMap} onClick={() => setShowMap(s => !s)} />
+              <SortChip label="id" title="Sort by tree id" active={sort === 'id'} onClick={() => setSort('id')} />
+              <SortChip label="count" title="Sort by point count, largest first" active={sort === 'count'} onClick={() => setSort('count')} />
+              <SortChip label={nTreeFilters > 0 ? `filter·${nTreeFilters}` : 'filter'} title="Search filters: narrow the list to the trees worth a look" active={showTf || nTreeFilters > 0} onClick={() => setShowTf(s => !s)} />
+              <SortChip label="map" title="A plan of every tree, north up" active={showMap} onClick={() => setShowMap(s => !s)} />
               <span className="w-px h-3 mx-0.5" style={{ background: 'var(--line)' }} />
-              <SortChip label="merge" active={mergeMode} onClick={() => { setMergeMode(m => !m); setMergeSel(new Set()); }} />
+              <SortChip label="merge" title="Merge trees: click the rows to merge, then merge them into one id" active={mergeMode} onClick={() => { setMergeMode(m => !m); setMergeSel(new Set()); }} />
             </div>
           </div>
 
@@ -965,84 +834,38 @@ export default function TreeReviewPanel() {
               tree ok / flag; the filter narrows ‹ › to the ones left. */}
           {!mergeMode && (
             <div className="flex items-center justify-between gap-2">
-              <span className="mono text-[10px] truncate min-w-0" style={{ color: 'var(--text-mute)' }}>
-                reviewed <span style={{ color: 'var(--text)' }}>{reviewedCount}</span> / {totalTrees}
+              <span className="text-[11.5px] truncate min-w-0" style={{ color: 'var(--text-mute)' }}>
+                reviewed <span className="mono" style={{ color: 'var(--text)' }}>{reviewedCount}</span> / {totalTrees}
                 {flaggedCount > 0 && <> · <span style={{ color: '#e6c068' }}>{flaggedCount} flagged</span></>}
               </span>
               <div className="flex items-center gap-1 shrink-0">
-                <SortChip label="all" active={statusFilter === 'all'} onClick={() => setStatusFilter('all')} />
-                <SortChip label="todo" active={statusFilter === 'unreviewed'} onClick={() => setStatusFilter('unreviewed')} />
-                <SortChip label="⚑" active={statusFilter === 'flag'} onClick={() => setStatusFilter('flag')} />
-                <SortChip label="✓" active={statusFilter === 'ok'} onClick={() => setStatusFilter('ok')} />
+                <SortChip label="all" title="Every tree" active={statusFilter === 'all'} onClick={() => setStatusFilter('all')} />
+                <SortChip label="todo" title="The trees not reviewed yet" active={statusFilter === 'unreviewed'} onClick={() => setStatusFilter('unreviewed')} />
+                <SortChip label="⚑" title="The flagged trees" active={statusFilter === 'flag'} onClick={() => setStatusFilter('flag')} />
+                <SortChip label="✓" title="The reviewed trees" active={statusFilter === 'ok'} onClick={() => setStatusFilter('ok')} />
               </div>
-            </div>
-          )}
-
-          {/* Species-assignment progress — separate from review status;
-              a tree can be reviewed-OK and still have no species. */}
-          {!mergeMode && (
-            <div className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>
-              species <span style={{ color: 'var(--text)' }}>{speciesAssignedCount}</span> / {totalTrees} assigned
-              {speciesAssignedCount < totalTrees && (
-                <> · <span style={{ color: '#e6c068' }}>{totalTrees - speciesAssignedCount} unassigned</span></>
-              )}
-            </div>
-          )}
-
-          {/* Bulk species assignment — the point of the feature: a
-              forester assigns species to a stand or a row at once, not
-              tree by tree. Applies to whatever the list shows now (the
-              "filter" chip above narrows it); confirmed so a stray
-              click can't relabel the whole plot. */}
-          {!mergeMode && (
-            <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ background: 'var(--wash-1)', border: '1px solid var(--line)' }}>
-              {/* The dropdown gets the whole line. Beside a button it had
-                  to show "Scots pine (Pinus sylvestris)" in what was left,
-                  and a <select> does not shrink below its longest option:
-                  it pushed the button out of the frame instead, leaving
-                  "Ass" and a horizontal scrollbar. */}
-              <select
-                value={bulkSpecies}
-                onChange={(e) => setBulkSpecies(e.target.value)}
-                className="w-full min-w-0 mono text-[11px] py-1 px-1.5 rounded-md outline-none"
-                style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
-                title={SPECIES_DENSITIES.find(s => s.key === bulkSpecies)?.label}
-              >
-                {SPECIES_DENSITIES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-              </select>
-              <button
-                className="btn !h-7 w-full justify-center mono text-[11px] whitespace-nowrap"
-                disabled={realTrees === 0}
-                onClick={bulkAssignSpecies}
-                title="Assign this species to every tree currently matching the filters"
-              >
-                Assign → {realTrees} tree{realTrees === 1 ? '' : 's'}
-              </button>
-              <Hint>Bulk-assigns to whatever the list shows now ({realTrees} of {totalTrees}) — narrow with the filter chip above first.</Hint>
             </div>
           )}
 
           {/* Search filters — hunt problem trees, then step through the
               matches with ‹ › fixing each one. */}
           {showTf && (
-            <div className="rounded-md p-2 flex flex-col gap-1.5" style={{ background: 'var(--wash-1)', border: '1px solid var(--line)' }}>
+            <div className="rounded-md p-2.5 flex flex-col gap-1.5" style={{ background: 'var(--wash-1)', border: '1px solid var(--line)' }}>
               <div className="flex items-center justify-between">
-                <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>Search filters</span>
-                {nTreeFilters > 0 && (
-                  <button className="mono text-[10px]" style={{ color: 'var(--accent)' }} onClick={clearTreeFilters}>clear</button>
-                )}
+                <span className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>Search filters</span>
+                {nTreeFilters > 0 && <LinkBtn onClick={clearTreeFilters} title="Switch every filter off">clear</LinkBtn>}
               </div>
               <FilterRange label="Tree id" min={fMinId} max={fMaxId} setMin={setFMinId} setMax={setFMaxId} step={1} />
               <div className="flex items-center gap-1.5">
                 <span
-                  className="mono text-[10px] w-[88px] shrink-0"
+                  className="text-[11.5px] w-[96px] shrink-0"
                   style={{ color: 'var(--text-dim)' }}
-                  title="Narrow the list to one species — or to the trees that still have none, which is what the bulk-assign above is for."
+                  title="Narrow the list to one species — or to the trees that still have none, which is what the bulk-assign below is for."
                 >Species</span>
                 <select
                   value={fSpecies}
                   onChange={(e) => setFSpecies(e.target.value)}
-                  className="flex-1 min-w-0 mono text-[10px] py-0.5 px-1 rounded-md outline-none"
+                  className="flex-1 min-w-0 text-[11.5px] py-0.5 px-1 rounded-md outline-none"
                   style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
                 >
                   <option value="">any</option>
@@ -1054,16 +877,16 @@ export default function TreeReviewPanel() {
               <FilterRange label="Height m" min={fMinH} max={fMaxH} setMin={setFMinH} setMax={setFMaxH} step={1} />
               <FilterRange label="Footprint ⌀ m" min={fMinDiam} max={fMaxDiam} setMin={setFMinDiam} setMax={setFMaxDiam} step={1} />
               <label
-                className="flex items-center gap-1.5 mono text-[10px] cursor-pointer"
+                className="flex items-center gap-1.5 text-[11.5px] cursor-pointer"
                 style={{ color: 'var(--text-dim)', userSelect: 'none' }}
                 title="Trees whose horizontal bbox is at least double the σ-core (5σ ≈ the real crown span) and ≥ 4 m beyond it — the signature of stray points scattered off the tree. Needs a fresh Re-scan (σ comes from it)."
               >
                 <input type="checkbox" checked={fStrays} onChange={(e) => setFStrays(e.target.checked)} />
-                Strays suspected (bbox ≫ σ-core)
+                Strays suspected (box far wider than the tree)
               </label>
               <div className="flex items-center gap-1.5">
                 <span
-                  className="mono text-[10px] w-[88px] shrink-0"
+                  className="text-[11.5px] w-[96px] shrink-0"
                   style={{ color: 'var(--text-dim)' }}
                   title="Horizontal distance to the nearest OTHER tree's centre. A MAX sweeps the over-segmentation candidates — two stems 0.5 m apart are almost always one tree the segmenter split. A MIN sweeps the opposite: a cluster standing alone in a gap where no real tree should be."
                 >Neighbour m</span>
@@ -1073,19 +896,19 @@ export default function TreeReviewPanel() {
               {/* Under the inputs, not beside them: beside, it shared the
                   row's spare width equally with the two boxes and came
                   out four lines tall on a word each. */}
-              <div className="mono text-[9.5px] -mt-1" style={{ color: 'var(--text-mute)', paddingLeft: 94 }}>
+              <div className="text-[11px] -mt-1" style={{ color: 'var(--text-mute)', paddingLeft: 102 }}>
                 {nearestNeighbour.size === 0 && trees && trees.length > 2
-                  ? 'needs Re-scan'
-                  : 'max → over-seg · min → strays'}
+                  ? 'needs Re-scan trees'
+                  : 'max: one tree split in two · min: a cluster alone'}
               </div>
               <div className="flex items-center gap-1.5">
                 <span
-                  className="mono text-[10px] w-[88px] shrink-0"
+                  className="text-[11.5px] w-[96px] shrink-0"
                   style={{ color: 'var(--text-dim)' }}
                   title="Points per m³ of the tree's σ-core box. A real tree and a sparse noise cluster can carry the same point count — density separates them. Set a max to find the thin, cloud-like clusters."
                 >Density ≤ /m³</span>
                 <FNum value={fMaxDensity} placeholder="max" step={10} onChange={setFMaxDensity} />
-                <span className="mono text-[9.5px] flex-1" style={{ color: 'var(--text-mute)' }}>sparse clusters</span>
+                <span className="text-[11px] flex-1" style={{ color: 'var(--text-mute)' }}>sparse clusters</span>
               </div>
 
               {/* Metrics-based filters — need the per-tree metrics cache. */}
@@ -1094,16 +917,16 @@ export default function TreeReviewPanel() {
                 <FilterRange label="Crown ⌀ m" min={fMinCrown} max={fMaxCrown} setMin={setFMinCrown} setMax={setFMaxCrown} step={0.5} disabled={!metrics} />
                 <div className="flex items-center gap-1.5">
                   <span
-                    className="mono text-[10px] w-[88px] shrink-0"
+                    className="text-[11.5px] w-[96px] shrink-0"
                     style={{ color: 'var(--text-dim)' }}
                     title="Stem lean from vertical. The plot's leaners are the storm-damage sweep — and a segment that 'leans' 40° is usually two trees merged, not one leaning one. Trees whose lean could not be fitted (one band only) never match."
                   >Lean ≥ °</span>
                   <FNum value={fMinLean} placeholder="min" step={1} onChange={setFMinLean} disabled={!metrics} />
-                  <span className="mono text-[9.5px] flex-1" style={{ color: 'var(--text-mute)' }}>storm damage</span>
+                  <span className="text-[11px] flex-1" style={{ color: 'var(--text-mute)' }}>storm damage</span>
                 </div>
               </div>
               <label
-                className="flex items-center gap-1.5 mono text-[10px]"
+                className="flex items-center gap-1.5 text-[11.5px]"
                 style={{ color: 'var(--text-dim)', userSelect: 'none', opacity: metrics ? 1 : 0.55, cursor: metrics ? 'pointer' : 'default' }}
                 title="Trees where no stem circle could be fit at breast height (DBH = NaN, or the metrics pass skipped the tree entirely) — stemless fragments, buried stumps, fully occluded stems. The QC panel flags these as critical; this filter puts them on the ‹ › stepper."
               >
@@ -1111,7 +934,7 @@ export default function TreeReviewPanel() {
                 DBH missing (no stem fit)
               </label>
               <label
-                className="flex items-center gap-1.5 mono text-[10px]"
+                className="flex items-center gap-1.5 text-[11.5px]"
                 style={{ color: 'var(--text-dim)', userSelect: 'none', opacity: metrics ? 1 : 0.55, cursor: metrics ? 'pointer' : 'default' }}
                 title="Only trees the QC checks flagged — the same engine the QC panel runs (missing DBH fit, under- / over-segmented crown, odd slenderness, height outlier, sparse points). Sweep them with ‹ ›."
               >
@@ -1119,25 +942,18 @@ export default function TreeReviewPanel() {
                 QC-flagged only{metrics && qcFlaggedCount > 0 ? ` (${qcFlaggedCount})` : ''}
               </label>
               {!metrics && (
-                <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
-                  DBH filters need per-tree metrics —{' '}
-                  <button
-                    className="mono text-[9.5px]"
-                    style={{ color: 'var(--accent)' }}
-                    disabled={!canMetrics || computingMetrics}
-                    onClick={() => void computeMetrics()}
-                  >
-                    {computingMetrics ? 'computing…' : 'Compute metrics'}
-                  </button>
-                  {dbhFiltersSetButInert ? ' — the set DBH bounds are inactive until then.' : '.'}
-                </div>
+                <Note>
+                  The DBH, crown and lean filters need the trees measured —{' '}
+                  {computingMetrics
+                    ? <>measuring… {Math.round(metricsPct * 100)}%</>
+                    : <LinkBtn onClick={() => { if (canMetrics) void computeMetrics(); }}>Compute metrics</LinkBtn>}
+                  {dbhFiltersSetButInert ? '; the bounds set there do nothing until then.' : '.'}
+                </Note>
               )}
-
-              <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
-                Height / ⌀ read from the scan bbox — no metrics pass needed.
-                ‹ › steps through the {nTreeFilters > 0 ? 'matching' : 'whole'} list;
-                e.g. Points max 500 sweeps the fragments.
-              </div>
+              <Note>
+                Height and footprint are read from the scan, no metrics needed. ‹ › steps through the{' '}
+                {nTreeFilters > 0 ? 'matching' : 'whole'} list; Points max 500, say, sweeps the fragments.
+              </Note>
             </div>
           )}
 
@@ -1163,12 +979,12 @@ export default function TreeReviewPanel() {
                 value={jumpId}
                 onChange={(e) => setJumpId(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); jumpToId(); } }}
-                className="flex-1 mono text-[11px] py-1 px-2 rounded-md"
+                className="flex-1 min-w-0 mono text-[12px] py-1 px-2 rounded-md"
                 style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' }}
                 title="Type a tree id and press Enter to isolate + fly to it"
               />
               <button
-                className="btn !h-7 !px-2 mono text-[11px]"
+                className="btn !h-8 !px-3 text-[12px]"
                 disabled={jumpId.trim() === ''}
                 onClick={jumpToId}
                 title="Isolate + fly to this id"
@@ -1177,39 +993,18 @@ export default function TreeReviewPanel() {
               </button>
             </div>
           )}
-          {jumpError && (
-            <div className="mono text-[9.5px]" style={{ color: '#e6c068' }}>{jumpError}</div>
-          )}
+          {jumpError && <Err>{jumpError}</Err>}
 
-          {/* Prev / next stepper — review mode only */}
+          {/* Prev / next stepper and the sweep keys — review mode only */}
           {!mergeMode && (
             <div className="flex items-center gap-1.5">
-              <button className="btn !h-7 !px-2 mono text-[12px]" disabled={sorted.length === 0} onClick={() => step(-1)} title={`Previous tree${keySuffix(keys['review.prev'])}`}>‹</button>
-              <div className="flex-1 text-center mono text-[11px] flex items-center justify-center gap-1" style={{ color: selectedId != null ? 'var(--accent)' : 'var(--text-mute)' }}>
-                {selectedId != null && selectedId > 0 && reviewStatus.get(selectedId) === 'ok' && <span style={{ color: '#67d391' }}>✓</span>}
-                {selectedId != null && selectedId > 0 && reviewStatus.get(selectedId) === 'flag' && <span style={{ color: '#e6c068' }}>⚑</span>}
-                {selectedId != null ? `tree ${selectedId}` : 'none selected'}
+              <button className="btn !h-8 !px-2.5 text-[14px]" disabled={sorted.length === 0} onClick={() => step(-1)} title={`Previous tree${keySuffix(keys['review.prev'])}`}>‹</button>
+              <div className="flex-1 text-center text-[12.5px] flex items-center justify-center gap-1" style={{ color: selectedId != null ? 'var(--accent)' : 'var(--text-mute)' }}>
+                {hasSelectedTree && reviewStatus.get(selectedId!) === 'ok' && <span style={{ color: '#67d391' }}>✓</span>}
+                {hasSelectedTree && reviewStatus.get(selectedId!) === 'flag' && <span style={{ color: '#e6c068' }}>⚑</span>}
+                {selectedId != null ? <span className="mono font-semibold">tree {selectedId}</span> : 'no tree picked'}
               </div>
-              <button className="btn !h-7 !px-2 mono text-[12px]" disabled={sorted.length === 0} onClick={() => step(1)} title={`Next tree${keySuffix(keys['review.next'])}`}>›</button>
-            </div>
-          )}
-
-          {/* Species for the selected tree — feeds the biomass maths
-              (MetricsModule) and the report. Unassigned uses whatever
-              fallback species those panels have chosen instead. */}
-          {!mergeMode && selectedId != null && selectedId > 0 && (
-            <div className="flex items-center gap-1.5">
-              <span className="mono text-[10px] shrink-0" style={{ color: 'var(--text-dim)' }}>Species</span>
-              <select
-                value={speciesByTree.get(selectedId) ?? ''}
-                onChange={(e) => setTreeSpecies(selectedId, e.target.value || null)}
-                className="flex-1 min-w-0 mono text-[11px] py-1 px-1.5 rounded-md outline-none"
-                style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
-                title={`Species used by the biomass / carbon estimate for this tree${speciesByTree.get(selectedId) ? ` — ${SPECIES_DENSITIES.find(s => s.key === speciesByTree.get(selectedId))?.label ?? ''}` : ''}`}
-              >
-                <option value="">— unassigned —</option>
-                {SPECIES_DENSITIES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-              </select>
+              <button className="btn !h-8 !px-2.5 text-[14px]" disabled={sorted.length === 0} onClick={() => step(1)} title={`Next tree${keySuffix(keys['review.next'])}`}>›</button>
             </div>
           )}
 
@@ -1217,181 +1012,59 @@ export default function TreeReviewPanel() {
           {!mergeMode && (
             <div className="flex items-center gap-1.5">
               <button
-                className="btn !h-7 flex-1 justify-center gap-1 mono text-[11px]"
-                disabled={selectedId == null || selectedId <= 0}
+                className="btn !h-8 flex-1 justify-center gap-1.5 text-[12px]"
+                disabled={!hasSelectedTree}
                 onClick={() => markCurrent('ok')}
                 title={`Mark this tree reviewed-OK and jump to the next${keySuffix(keys['review.ok'])}. Click again to un-mark.`}
                 style={reviewStatus.get(selectedId ?? -1) === 'ok'
                   ? { background: 'rgba(103,211,145,0.14)', borderColor: 'color-mix(in oklch, #67d391 55%, transparent)', color: '#8fe3af' } : undefined}
               >
-                ✓ Reviewed
+                ✓ Reviewed{keys['review.ok'] && <Kbd>{formatChord(keys['review.ok'])}</Kbd>}
               </button>
               <button
-                className="btn !h-7 flex-1 justify-center gap-1 mono text-[11px]"
-                disabled={selectedId == null || selectedId <= 0}
+                className="btn !h-8 flex-1 justify-center gap-1.5 text-[12px]"
+                disabled={!hasSelectedTree}
                 onClick={() => markCurrent('flag')}
                 title={`Flag this tree to come back to and jump to the next${keySuffix(keys['review.flag'])}. Click again to un-flag.`}
                 style={reviewStatus.get(selectedId ?? -1) === 'flag'
                   ? { background: 'rgba(230,192,104,0.14)', borderColor: 'color-mix(in oklch, #e6c068 55%, transparent)', color: '#eccd85' } : undefined}
               >
-                ⚑ Flag
+                ⚑ Flag{keys['review.flag'] && <Kbd>{formatChord(keys['review.flag'])}</Kbd>}
               </button>
             </div>
           )}
-
-          {/* Crown split — inverse of merge. Visible only when a tree
-              is isolated (the lasso then implicitly stays inside it). */}
-          {!mergeMode && isolating && (
-            <div
-              className="rounded-md p-2 flex flex-col gap-1.5"
-              style={{
-                background: 'var(--wash-1)',
-                border: '1px solid var(--line)',
-              }}
-            >
-              <div className="mono text-[10px]" style={{ color: 'var(--text-dim)', lineHeight: 1.45 }}>
-                Lasso the portion of tree <span style={{ color: 'var(--accent)' }}>{filters.isolateTreeId}</span> to split off, then click below. The peeled-off subset becomes a fresh tree (id auto-picked); the original keeps its id.
-              </div>
-              <button
-                className="btn !h-7 mono text-[11px] justify-center"
-                disabled={!api || splitting}
-                onClick={() => void doSplit()}
-                title="Split off the lassoed subset into a new tree_id"
-              >
-                {splitting ? 'Splitting…' : 'Split off lassoed points → new tree'}
-              </button>
-            </div>
-          )}
-
-          {/* Absorb the visible grey ring into the isolated tree — the
-              common "stem base / strays left unlabeled" fix, without
-              lassoing by hand. Two steps on purpose: select first (they
-              light up red so you SEE what you're about to take), assign
-              second. Undo restores the selection if you misfire. */}
-          {!mergeMode && isolating && filters.isolateShowUnassigned && (
-            <div
-              className="rounded-md p-2 flex flex-col gap-1.5"
-              style={{ background: 'var(--wash-1)', border: '1px solid var(--line)' }}
-            >
-              <div className="mono text-[10px]" style={{ color: 'var(--text-dim)', lineHeight: 1.45 }}>
-                Pull the visible unassigned (grey) points into tree <span style={{ color: 'var(--accent)' }}>{filters.isolateTreeId}</span> — the margin ring + height band decide which ones are visible, so narrow those first.
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  className="btn !h-7 flex-1 mono text-[11px] justify-center"
-                  disabled={!api}
-                  onClick={() => {
-                    const n = api?.selectVisibleUnassigned() ?? 0;
-                    setAbsorbNote(n === 0 ? 'No visible unassigned points to take.' : null);
-                  }}
-                  title="Select every grey (unassigned) point currently on screen"
-                >
-                  Select visible grey
-                </button>
-                <button
-                  className="btn btn-primary !h-7 flex-1 mono text-[11px] justify-center"
-                  disabled={!api || selectedCount === 0 || filters.isolateTreeId == null}
-                  onClick={() => {
-                    const id = filters.isolateTreeId;
-                    if (id == null) return;
-                    const n = api?.applyToSelection({ treeId: id }) ?? 0;
-                    api?.clearSelection();
-                    setAbsorbNote(n > 0 ? `Assigned ${n.toLocaleString()} points to tree ${id}. Save to persist.` : null);
-                  }}
-                  title="Assign the selected points to the isolated tree"
-                >
-                  {selectedCount > 0 ? `Assign ${selectedCount.toLocaleString()} →` : 'Assign →'}
-                </button>
-              </div>
-              {absorbNote && (
-                <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>{absorbNote}</div>
-              )}
-            </div>
-          )}
-
-          {/* Per-tree metrics — compute once, then a card per selected tree.
-              Read-only native pass (same numbers as the Metrics module). */}
-          {!mergeMode && (
-            <div className="flex flex-col gap-1.5">
-              {!metrics ? (
-                <>
-                  <button
-                    className="btn !h-7 w-full justify-center gap-1.5 mono text-[11px]"
-                    disabled={!canMetrics || computingMetrics}
-                    onClick={computeMetrics}
-                    title="Compute height / DBH / basal area / crown for every tree (needs ground classified)"
-                  >
-                    📐 {computingMetrics ? `Computing metrics… ${Math.round(metricsPct * 100)}%` : 'Compute metrics'}
-                  </button>
-                  {computingMetrics && (
-                    <div className="w-full rounded-full overflow-hidden" style={{ height: 4, background: 'var(--wash-3)' }}>
-                      <div style={{ width: `${Math.round(metricsPct * 100)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.2s' }} />
-                    </div>
-                  )}
-                </>
-              ) : selectedId != null && selectedId > 0 ? (
-                <>
-                  <MetricCard m={selMetric} treeId={selectedId} onRecompute={computeMetrics} recomputing={computingMetrics} pct={metricsPct} />
-                  {/* Neighbour distance for the selected tree — the number
-                      the over-segmentation filter thresholds on. */}
-                  {nearestNeighbour.get(selectedId) !== undefined && (
-                    <div className="mono text-[9.5px] px-2" style={{ color: 'var(--text-mute)' }}>
-                      nearest tree {nearestNeighbour.get(selectedId)!.toFixed(2)} m away
-                      {nearestNeighbour.get(selectedId)! < 1.0 && <span style={{ color: '#e6c068' }}> · suspiciously close</span>}
-                    </div>
-                  )}
-                  {/* QC findings for this tree — why it's flagged + what to do */}
-                  {(qcByTree.get(selectedId) ?? []).map((f, i) => (
-                    <div
-                      key={i}
-                      className="mono text-[9.5px] px-2 py-1.5 rounded-md"
-                      style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderLeft: `3px solid ${SEV_COLOR[f.severity]}`, lineHeight: 1.45 }}
-                    >
-                      <span style={{ color: SEV_COLOR[f.severity] }}>{f.severity}</span> · {f.reason}
-                      <div style={{ color: 'var(--text-mute)' }}>→ {f.hint}</div>
-                    </div>
-                  ))}
-                  {/* What the forest pass says about this tree */}
-                  {forest.dir === octree?.dir && forestNotes(forest, selectedId).map((n, i) => (
-                    <div key={`forest-${i}`} className="mono text-[9.5px] px-2 py-1.5 rounded-md"
-                      style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderLeft: '3px solid #4ade80', lineHeight: 1.45 }}>
-                      <span style={{ color: '#4ade80' }}>forest</span> · {n.label}
-                      <div style={{ color: 'var(--text-mute)' }}>→ {n.hint}</div>
-                    </div>
-                  ))}
-                </>
-              ) : (
-                <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: 'var(--text-mute)', background: 'var(--wash-1)', lineHeight: 1.5 }}>
-                  Metrics ready — pick a tree (click a row{keys['review.prev'] || keys['review.next'] ? ` or press ${[keys['review.prev'], keys['review.next']].filter(Boolean).map(formatChord).join(' / ')}` : ''}) to see its forestry attributes.
-                  <button className="mono text-[10px] ml-1" style={{ color: 'var(--accent)' }} onClick={computeMetrics} disabled={computingMetrics}>{computingMetrics ? `recomputing… ${Math.round(metricsPct * 100)}%` : 'recompute'}</button>
-                </div>
-              )}
-            </div>
+          {!mergeMode && !hasSelectedTree && (
+            <Note>
+              Click a tree in the list{keys['review.prev'] || keys['review.next'] ? ` or press ${[keys['review.prev'], keys['review.next']].filter(Boolean).map(formatChord).join(' / ')}` : ''}:
+              it is isolated, loaded in full and framed. Marking it opens the next one.
+            </Note>
           )}
 
           {/* Merge action bar */}
           {mergeMode && (
-            <div className="flex flex-col gap-1.5 p-2 rounded-md" style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid var(--line)' }}>
+            <div className="flex flex-col gap-1.5 p-2.5 rounded-md" style={{ background: 'var(--wash-1)', border: '1px solid var(--line)' }}>
               <div className="flex items-center gap-1.5">
-                <span className="mono text-[10.5px]" style={{ color: 'var(--text-dim)' }}>Merge {sourcesToMerge.length} → tree</span>
+                <span className="text-[12px]" style={{ color: 'var(--text-dim)' }}>Merge <span className="mono">{sourcesToMerge.length}</span> into tree</span>
                 <input
                   type="number" min={1}
                   value={mergeTarget === '' ? '' : mergeTarget}
                   placeholder={String(tools.activeTreeId)}
                   onChange={(e) => { const t = e.target.value.trim(); setMergeTarget(t === '' ? '' : Math.max(1, parseInt(t, 10) || 1)); }}
                   className="w-16 mono text-[12px] py-1 px-2 rounded-md"
+                  aria-label="Merge target tree id"
                   style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' }}
                 />
               </div>
               <button
-                className="btn btn-primary !h-7 w-full justify-center mono text-[11px]"
+                className="btn btn-primary !h-8 w-full justify-center text-[12px]"
                 disabled={!api || merging || sourcesToMerge.length === 0 || target <= 0}
                 onClick={doMerge}
                 title="Fold every selected tree into the target id"
               >
                 {merging ? 'Merging…' : `Merge into tree ${target > 0 ? target : '?'}`}
               </button>
-              <Hint>Click rows to pick sources · the target keeps its id · reversible below.</Hint>
+              <Note>Click the rows of the trees to merge. The target keeps its id; every merge can be undone below.</Note>
+              {errorUnder('merge')}
             </div>
           )}
 
@@ -1427,19 +1100,19 @@ export default function TreeReviewPanel() {
                       background: picked ? 'var(--accent)' : 'transparent',
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
                     }}>
-                      {picked && <span style={{ color: '#06140d', fontSize: 9, fontWeight: 800, lineHeight: 1 }}>✓</span>}
+                      {picked && <span style={{ color: '#06140d', fontSize: 10.5, fontWeight: 800, lineHeight: 1 }}>✓</span>}
                     </span>
                   )}
                   <span style={{ width: 11, height: 11, borderRadius: 3, background: `rgb(${r},${g},${b})`, boxShadow: '0 0 0 1px rgba(255,255,255,0.15)', flexShrink: 0 }} />
                   <div className="flex-1 min-w-0">
-                    <div className="mono text-[11px] flex items-center gap-1" style={{ color: highlight ? 'var(--accent)' : 'var(--text)' }}>
+                    <div className="text-[12px] flex items-center gap-1" style={{ color: highlight ? 'var(--accent)' : 'var(--text)' }}>
                       {!unassigned && reviewStatus.get(t.treeId) === 'ok' && <span style={{ color: '#67d391', flexShrink: 0 }}>✓</span>}
                       {!unassigned && reviewStatus.get(t.treeId) === 'flag' && <span style={{ color: '#e6c068', flexShrink: 0 }}>⚑</span>}
-                      <span className="truncate">{unassigned ? 'unassigned' : `tree ${t.treeId}`}{isTarget ? ' · target' : ''}</span>
+                      <span className="truncate">{unassigned ? 'unassigned' : <span className="mono">tree {t.treeId}</span>}{isTarget ? ' · target' : ''}</span>
                       {!unassigned && speciesByTree.get(t.treeId) && (
                         <span
                           className="mono"
-                          style={{ fontSize: 8.5, color: 'var(--text-dim)', background: 'var(--wash-2)', borderRadius: 3, padding: '1px 4px', flexShrink: 0, letterSpacing: '0.02em' }}
+                          style={{ fontSize: 10.5, color: 'var(--text-dim)', background: 'var(--wash-2)', borderRadius: 3, padding: '0 4px', flexShrink: 0, letterSpacing: '0.02em' }}
                           title={SPECIES_DENSITIES.find(s => s.key === speciesByTree.get(t.treeId))?.label ?? speciesByTree.get(t.treeId)}
                         >
                           {speciesAbbrev(speciesByTree.get(t.treeId)!)}
@@ -1452,7 +1125,7 @@ export default function TreeReviewPanel() {
                         >●</span>
                       )}
                     </div>
-                    <div className="mono text-[9px] tnum" style={{ color: 'var(--text-mute)' }}>
+                    <div className="mono text-[11px] tnum" style={{ color: 'var(--text-mute)' }}>
                       {(() => {
                         const rm = metrics?.get(t.treeId);
                         if (rm && Number.isFinite(rm.height)) {
@@ -1472,33 +1145,379 @@ export default function TreeReviewPanel() {
           {merges.length > 0 && (
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between">
-                <span className="chip" style={{ margin: 0 }}>{merges.length} merge{merges.length === 1 ? '' : 's'}</span>
-                <button className="mono text-[10px]" style={{ color: 'var(--accent)' }} onClick={clearAllMerges}>clear all</button>
+                <span className="text-[12px]" style={{ color: 'var(--text-dim)' }}>{merges.length} merge{merges.length === 1 ? '' : 's'}</span>
+                <LinkBtn onClick={() => void clearAllMerges()} title="Undo every merge">clear all</LinkBtn>
               </div>
               <div className="flex flex-col gap-0.5 overflow-y-auto scroll-thin" style={{ maxHeight: 96 }}>
                 {merges.map(([from, to]) => (
-                  <div key={from} className="flex items-center justify-between px-2 py-1 rounded mono text-[10px]" style={{ background: 'var(--wash-1)', color: 'var(--text-dim)' }}>
+                  <div key={from} className="flex items-center justify-between px-2 py-1 rounded mono text-[11.5px]" style={{ background: 'var(--wash-1)', color: 'var(--text-dim)' }}>
                     <span>tree {from} → {to}</span>
-                    <button onClick={() => removeMerge(from)} title="Un-merge" style={{ color: 'var(--text-mute)' }} className="px-1 hover:text-white">✕</button>
+                    <button onClick={() => removeMerge(from)} title="Undo this merge" style={{ color: 'var(--text-mute)' }} className="px-1 text-[12px] hover:text-white">✕</button>
                   </div>
                 ))}
               </div>
             </div>
           )}
-        </>
+
+          {/* Bulk species assignment — a forester assigns species to a
+              stand or a row at once, not tree by tree. Applies to
+              whatever the list shows now (the "filter" chip above
+              narrows it); confirmed so a stray click can't relabel the
+              whole plot. */}
+          {!mergeMode && (
+            <Disclosure title="Species for the listed trees" open={showBulk} setOpen={setShowBulk}
+              summary={`${speciesAssignedCount} / ${totalTrees} have one`}>
+              {/* The dropdown gets the whole line. Beside a button it had
+                  to show "Scots pine (Pinus sylvestris)" in what was left,
+                  and a <select> does not shrink below its longest option:
+                  it pushed the button out of the frame instead, leaving
+                  "Ass" and a horizontal scrollbar. */}
+              <div className="flex flex-col gap-1.5">
+                <select
+                  value={bulkSpecies}
+                  onChange={(e) => setBulkSpecies(e.target.value)}
+                  className="w-full min-w-0 text-[12px] py-1 px-1.5 rounded-md outline-none"
+                  style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
+                  title={SPECIES_DENSITIES.find(s => s.key === bulkSpecies)?.label}
+                >
+                  {SPECIES_DENSITIES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
+                </select>
+                <button
+                  className="btn !h-8 w-full justify-center text-[12px] whitespace-nowrap"
+                  disabled={realTrees === 0}
+                  onClick={bulkAssignSpecies}
+                  title="Assign this species to every tree currently matching the filters"
+                >
+                  Assign → {realTrees} tree{realTrees === 1 ? '' : 's'}
+                </button>
+                <Hint>
+                  Gives every tree the list shows now ({realTrees} of {totalTrees}) this species, after asking. Narrow
+                  the list with the filter chip first.
+                  {speciesAssignedCount < totalTrees && <> {totalTrees - speciesAssignedCount} trees have no species yet.</>}
+                </Hint>
+              </div>
+            </Disclosure>
+          )}
+        </Section>
       )}
 
-      {!sorted && !scanning && canScan && (
-        <div className="mono text-[10px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-          Scan the cloud to list every tree, then click one (or use ←/→) to isolate it and fly the camera to its footprint.
-        </div>
+      {/* What is known of the selected tree: its species, and — once
+          computed — its metrics, the QC findings and the forest pass's
+          notes, each with what to do about it. */}
+      {sorted && !mergeMode && (
+        <Section title={hasSelectedTree ? `3 · Tree ${selectedId}` : '3 · The tree'}>
+          {/* Species for the selected tree — feeds the biomass maths
+              (MetricsModule) and the report. Unassigned uses whatever
+              fallback species those panels have chosen instead. */}
+          {hasSelectedTree && (
+            <div className="flex items-center gap-2">
+              <span className="text-[12px] shrink-0" style={{ color: 'var(--text-dim)' }}>Species</span>
+              <select
+                value={speciesByTree.get(selectedId!) ?? ''}
+                onChange={(e) => setTreeSpecies(selectedId!, e.target.value || null)}
+                className="flex-1 min-w-0 text-[12px] py-1 px-1.5 rounded-md outline-none"
+                style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
+                title={`Species used by the biomass / carbon estimate for this tree${speciesByTree.get(selectedId!) ? ` — ${SPECIES_DENSITIES.find(s => s.key === speciesByTree.get(selectedId!))?.label ?? ''}` : ''}`}
+              >
+                <option value="">— unassigned —</option>
+                {SPECIES_DENSITIES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
+              </select>
+            </div>
+          )}
+
+          {/* Per-tree metrics — compute once, then a card per selected tree.
+              Read-only native pass (same numbers as the Metrics module). */}
+          {!metrics ? (
+            <>
+              <button
+                className="btn !h-8 w-full justify-center gap-1.5 text-[12px]"
+                disabled={!canMetrics || computingMetrics}
+                onClick={computeMetrics}
+                title="Compute height / DBH / basal area / crown for every tree (needs ground classified)"
+              >
+                {computingMetrics ? `Computing metrics… ${Math.round(metricsPct * 100)}%` : 'Compute metrics'}
+              </button>
+              {metricsBar}
+              {!computingMetrics && (
+                <Note>Height, DBH, crown and more for every tree, with the checks that flag the suspect ones. Needs the ground classified.</Note>
+              )}
+            </>
+          ) : hasSelectedTree ? (
+            <>
+              <MetricCard m={selMetric} treeId={selectedId!} onRecompute={computeMetrics} recomputing={computingMetrics} pct={metricsPct} />
+              {/* Neighbour distance for the selected tree — the number
+                  the over-segmentation filter thresholds on. */}
+              {nearestNeighbour.get(selectedId!) !== undefined && (
+                <div className="text-[11.5px]" style={{ color: 'var(--text-mute)' }}>
+                  Nearest tree <span className="mono">{nearestNeighbour.get(selectedId!)!.toFixed(2)} m</span> away
+                  {nearestNeighbour.get(selectedId!)! < 1.0 && <span style={{ color: '#e6c068' }}> · suspiciously close</span>}
+                </div>
+              )}
+              {/* QC findings for this tree — why it's flagged + what to do */}
+              {(qcByTree.get(selectedId!) ?? []).map((f, i) => (
+                <div
+                  key={i}
+                  className="text-[11.5px] px-2.5 py-1.5 rounded-md"
+                  style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderLeft: `3px solid ${SEV_COLOR[f.severity]}`, lineHeight: 1.45 }}
+                >
+                  <span style={{ color: SEV_COLOR[f.severity] }}>{f.severity}</span> · {f.reason}
+                  <div className="text-[11px]" style={{ color: 'var(--text-mute)' }}>→ {f.hint}</div>
+                </div>
+              ))}
+              {/* What the forest pass says about this tree */}
+              {forest.dir === octree?.dir && forestNotes(forest, selectedId!).map((n, i) => (
+                <div key={`forest-${i}`} className="text-[11.5px] px-2.5 py-1.5 rounded-md"
+                  style={{ color: 'var(--text-dim)', background: 'var(--wash-1)', borderLeft: '3px solid #4ade80', lineHeight: 1.45 }}>
+                  <span style={{ color: '#4ade80' }}>forest pass</span> · {n.label}
+                  <div className="text-[11px]" style={{ color: 'var(--text-mute)' }}>→ {n.hint}</div>
+                </div>
+              ))}
+            </>
+          ) : (
+            <Note>
+              The metrics are ready: pick a tree to see them.{' '}
+              {computingMetrics
+                ? <>Recomputing… {Math.round(metricsPct * 100)}%</>
+                : <LinkBtn onClick={() => void computeMetrics()} title="Measure every tree again">Recompute</LinkBtn>}
+            </Note>
+          )}
+          {errorUnder('metrics')}
+        </Section>
+      )}
+
+      {/* While isolating, optionally keep nearby points visible: the
+          unassigned (id ≤ 0) background and/or the neighbouring trees'
+          assigned points — both clipped to the same margin ring + height
+          band so the view stays focused on the tree being fixed. */}
+      {isolating && (
+        <Section title={`4 · Around tree ${filters.isolateTreeId}`}>
+          <div className="flex items-start gap-2">
+            <Note>
+              Every point of the tree is loaded in full detail. Show what lies around it to pull stray points in, trim
+              extras or move points between crowns.
+            </Note>
+            <button className="btn !h-7 !px-2.5 text-[12px] shrink-0" onClick={showAll} title="Stop isolating — show every tree again">Show all</button>
+          </div>
+          <ToggleRow label="Show unassigned (id 0) nearby" title="The grey points no tree owns, round this tree">
+            <Toggle
+              on={filters.isolateShowUnassigned}
+              onChange={(v) => setFilters({ isolateShowUnassigned: v })}
+            />
+          </ToggleRow>
+          <ToggleRow label="Show other trees nearby" title="The neighbours' points in their own colours">
+            <Toggle
+              on={filters.isolateShowOthers}
+              onChange={(v) => setFilters({ isolateShowOthers: v })}
+            />
+          </ToggleRow>
+          {/* WHICH neighbours. All of them at once is the wrong default
+              in a dense plot: the one crown you are trying to separate
+              from disappears behind four others. */}
+          {filters.isolateShowOthers && (
+            <NeighbourPicker
+              neighbours={neighbours}
+              picked={filters.isolateOtherIds}
+              onChange={(ids) => setFilters({ isolateOtherIds: ids })}
+              onGo={(id) => { const t = trees?.find(x => x.treeId === id); if (t) focusTree(t); }}
+            />
+          )}
+          {/* Draw the shown neighbours aside to pull interleaved
+              crowns apart — the view only, never the coordinates */}
+          {filters.isolateShowOthers && octree && selectedEntry && selectedEntry.treeId === filters.isolateTreeId && (
+            <TreeShiftSection
+              dir={octree.dir}
+              anchor={selectedEntry}
+              candidates={filters.isolateOtherIds === null
+                ? neighbours
+                : neighbours.filter(n => filters.isolateOtherIds!.includes(n.id))}
+              trees={trees}
+              setWorldPicker={setWorldPicker}
+            />
+          )}
+          {/* A stray ten metres off is a pixel or two at 1 px points */}
+          <ToggleRow label="Highlight points apart from the tree"
+            title="This tree's points that lie apart from it — outside the margin ring, with a gap of about a metre or more between them and the rest of the tree — drawn large and yellow, so they show at any zoom. A crown that runs on past the ring keeps the tree's colour.">
+            <Toggle
+              on={filters.isolateHighlightStrays}
+              onChange={(v) => setFilters({ isolateHighlightStrays: v })}
+            />
+          </ToggleRow>
+          {isolating && selectedEntry && farReach >= 3 && (
+            <Warn>
+              <div className="flex items-start gap-2">
+                <span className="flex-1 min-w-0">
+                  Points of tree {selectedEntry.treeId} lie up to {farReach.toFixed(0)} m outside the framed box.
+                  {isoStatus?.scanRecords == null
+                    ? ' This scan predates the record list: Re-scan trees, then isolate again, to load them.'
+                    : filters.isolateHighlightStrays
+                      ? ' They are loaded; those apart from the tree are drawn large in yellow. The frame is not around them.'
+                      : ' They are loaded and shown; the frame is not around them.'}
+                </span>
+                <button
+                  className="btn !h-7 !px-2 text-[11.5px] shrink-0"
+                  onClick={() => api?.frameBox(selectedEntry.bboxMin, selectedEntry.bboxMax)}
+                  title="Frame every point of this tree, the far parts included"
+                >Frame all</button>
+              </div>
+            </Warn>
+          )}
+          {/* Distance/height ring around the tree: how far out the
+              nearby (and forced-detail) points reach, so you can pull
+              stray points into the tree or trim ones that don't belong.
+              Per axis and without a ceiling — see MarginFields. */}
+          <MarginFields
+            value={filters.isolateMargin}
+            linked={filters.isolateMarginLinked}
+            onChange={(m) => setFilters({ isolateMargin: m })}
+            onLinkedChange={(linked) => setFilters(linked
+              ? { isolateMarginLinked: true, isolateMargin: relinkReach(filters.isolateMargin) }
+              : { isolateMarginLinked: false })}
+          />
+          {/* Height band (m above the tree base) the nearby points must
+              fall in — e.g. 0–4 m shows just the near-ground band around
+              the trunk, hiding the canopy clutter overhead. */}
+          <ZBand filters={filters} setFilters={setFilters} />
+          <Disclosure title="More options" open={showIsoMore} setOpen={setShowIsoMore}
+            summary={display.depthCueUnassigned ? `depth cue ${Math.round(display.depthCueStrength * 100)} % · what is loaded` : 'depth cue off · what is loaded'}>
+            <ToggleRow label="Depth-cue the grey background" title="Fade the grey unassigned points with view depth: nearer = lighter, farther = darker, so the background reads with depth instead of as a flat grey wall. The ramp is fitted to the depth the shown points actually occupy, from this camera angle, and re-fits as you orbit.">
+              <Toggle
+                on={display.depthCueUnassigned}
+                onChange={(v) => setDisplay({ depthCueUnassigned: v })}
+              />
+            </ToggleRow>
+            {display.depthCueUnassigned && (
+              <div className="flex items-center gap-2 -mt-2">
+                <span className="text-[11.5px]" style={{ color: 'var(--text-mute)', width: 56 }}>strength</span>
+                <input
+                  type="range" min={0} max={1} step={0.05} value={display.depthCueStrength}
+                  onChange={(e) => setDisplay({ depthCueStrength: parseFloat(e.target.value) })}
+                  className="flex-1"
+                  aria-label="Depth cue strength"
+                  title="0 leaves the background flat; 1 runs the full ramp from bright at the near edge to nearly black at the far one."
+                />
+                <span className="mono text-[11.5px] tnum" style={{ color: 'var(--text-dim)', width: 40, textAlign: 'right' }}>
+                  {Math.round(display.depthCueStrength * 100)}%
+                </span>
+              </div>
+            )}
+            {display.depthCueUnassigned && display.colorMode !== 'tree_id' && (
+              <Note>
+                Does nothing in the <b>{String(display.colorMode)}</b> colour mode: the cue shades the grey unassigned
+                points, which are grey only in <b>tree_id</b> colours.
+              </Note>
+            )}
+            {display.depthCueUnassigned && display.colorMode === 'tree_id' && !filters.isolateShowUnassigned && (
+              <Note>Does nothing until <b>Show unassigned (id 0) nearby</b> is on: there is no grey background to shade.</Note>
+            )}
+            {isolating && isoStatus && (
+              <div
+                className="mono text-[11px] tnum"
+                style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}
+                title="From the streamer, once a second. records: octree nodes the scan found this tree in. forced: those plus their ancestors, refined to full depth wherever they are. loaded / pending: how many of the forced nodes are resident / still on their way. points: how many points carrying this id are resident, and how many of them the current filters let through to be drawn."
+              >
+                streamer · records {isoStatus.scanRecords ?? 'none (old scan)'} · forced {isoStatus.forced}
+                {' '}· loaded {isoStatus.loaded} · pending {isoStatus.pending}
+                {' '}· points {isoStatus.residentPoints.toLocaleString()} resident, {isoStatus.drawnPoints.toLocaleString()} drawn
+              </div>
+            )}
+          </Disclosure>
+        </Section>
+      )}
+
+      {/* Fixing the isolated tree: split a part off as a new tree, or
+          take in the grey points round it. Lassoing points into it or out
+          of it is the Tools panel's Assign / Reset. */}
+      {sorted && !mergeMode && isolating && (
+        <Section title={`5 · Fix tree ${filters.isolateTreeId}`}>
+          <Note>
+            Lasso points and press <b>Assign</b> or <b>Reset</b> in{' '}
+            <LinkBtn onClick={() => { if (!visiblePanels.has('tools')) togglePanel('tools'); }}>Tools</LinkBtn>, in Tree id
+            colours, to give them to this tree or take them away. To join two trees, use <b>merge</b> above.
+          </Note>
+
+          {/* Crown split — inverse of merge. Visible only when a tree
+              is isolated (the lasso then implicitly stays inside it). */}
+          <div className="flex flex-col gap-1.5">
+            <div className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>Split</div>
+            <Note>
+              Lasso the part of tree <span className="mono">{filters.isolateTreeId}</span> that is another tree. It gets
+              the next free id and is isolated so you can check it; the rest keeps its id.
+            </Note>
+            <button
+              className="btn !h-8 text-[12px] justify-center"
+              disabled={!api || splitting}
+              onClick={() => void doSplit()}
+              title="Split off the lassoed subset into a new tree_id"
+            >
+              {splitting ? 'Splitting…' : 'Split off lassoed points → new tree'}
+            </button>
+            {errorUnder('split')}
+          </div>
+
+          {/* Absorb the visible grey ring into the isolated tree — the
+              common "stem base / strays left unlabeled" fix, without
+              lassoing by hand. Two steps on purpose: select first (they
+              light up red so you SEE what you're about to take), assign
+              second. Undo restores the selection if you misfire. */}
+          {filters.isolateShowUnassigned && (
+            <div className="flex flex-col gap-1.5">
+              <div className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>Take in the grey points</div>
+              <Note>
+                Gives the unassigned (grey) points on screen to tree <span className="mono">{filters.isolateTreeId}</span>.
+                The margin and the height band decide which are on screen: narrow them first.
+              </Note>
+              <div className="flex items-center gap-1.5">
+                <button
+                  className="btn !h-8 flex-1 text-[12px] justify-center"
+                  disabled={!api}
+                  onClick={() => {
+                    const n = api?.selectVisibleUnassigned() ?? 0;
+                    setAbsorbNote(n === 0 ? 'No visible unassigned points to take.' : null);
+                  }}
+                  title="Select every grey (unassigned) point currently on screen"
+                >
+                  Select visible grey
+                </button>
+                <button
+                  className="btn !h-8 flex-1 text-[12px] justify-center"
+                  disabled={!api || selectedCount === 0 || filters.isolateTreeId == null}
+                  onClick={() => {
+                    const id = filters.isolateTreeId;
+                    if (id == null) return;
+                    const n = api?.applyToSelection({ treeId: id }) ?? 0;
+                    api?.clearSelection();
+                    setAbsorbNote(n > 0 ? `Assigned ${n.toLocaleString()} points to tree ${id}. Save to keep it.` : null);
+                  }}
+                  title="Assign the selected points to the isolated tree"
+                >
+                  {selectedCount > 0 ? `Assign ${selectedCount.toLocaleString()} →` : 'Assign →'}
+                </button>
+              </div>
+              {absorbNote && (absorbNote.startsWith('Assigned') ? <Ok>{absorbNote}</Ok> : <Note>{absorbNote}</Note>)}
+            </div>
+          )}
+        </Section>
       )}
     </div>
   );
 }
 
 function Hint({ children }: { children: React.ReactNode }) {
-  return <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>{children}</div>;
+  return <div className="text-[11px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>{children}</div>;
+}
+
+function Kbd({ children }: { children: React.ReactNode }) {
+  return <kbd className="kbd" style={{ fontSize: 10.5 }}>{children}</kbd>;
+}
+
+/** A switch with its name on the left. */
+function ToggleRow({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
+  return (
+    <label className="flex items-center justify-between gap-2 cursor-pointer" title={title}>
+      <span className="text-[12px]" style={{ color: 'var(--text)' }}>{label}</span>
+      {children}
+    </label>
+  );
 }
 
 /** Forestry-attribute card for the selected tree. Shows tree_id (with the
@@ -1516,8 +1535,8 @@ function MetricCard({ m, treeId, onRecompute, recomputing, pct }: {
         <span style={{ width: 13, height: 13, borderRadius: 3, background: `rgb(${r},${g},${b})`, boxShadow: '0 0 0 1px rgba(255,255,255,0.2)', flexShrink: 0 }} />
         <span className="mono text-[12px] font-semibold" style={{ color: 'var(--text)' }}>tree {treeId}</span>
         <button
-          className="mono text-[9.5px] ml-auto"
-          style={{ color: 'var(--text-mute)' }}
+          className="text-[11.5px] ml-auto"
+          style={{ color: 'var(--accent)' }}
           onClick={onRecompute}
           disabled={recomputing}
           title="Recompute every tree's metrics"
@@ -1529,9 +1548,9 @@ function MetricCard({ m, treeId, onRecompute, recomputing, pct }: {
         </div>
       )}
       {!m ? (
-        <div className="mono text-[10px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
+        <div className="text-[11.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
           No metrics for this tree — it may have too few points, or the metrics
-          predate the latest segmentation. <button className="mono text-[10px]" style={{ color: 'var(--accent)' }} onClick={onRecompute} disabled={recomputing}>recompute</button>
+          predate the latest segmentation. <button className="text-[11.5px] underline underline-offset-2" style={{ color: 'var(--accent)' }} onClick={onRecompute} disabled={recomputing}>Recompute</button>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
@@ -1553,8 +1572,8 @@ function MetricCard({ m, treeId, onRecompute, recomputing, pct }: {
 function MetricCell({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col">
-      <span className="mono text-[8.5px] uppercase" style={{ color: 'var(--text-mute)', letterSpacing: '0.05em' }}>{label}</span>
-      <span className="mono text-[12px] tnum" style={{ color: 'var(--text)' }}>{value}</span>
+      <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>{label}</span>
+      <span className="mono text-[12.5px] tnum" style={{ color: 'var(--text)' }}>{value}</span>
     </div>
   );
 }
@@ -1596,8 +1615,8 @@ function NeighbourPicker({ neighbours, picked, onChange, onGo }: {
 
   if (neighbours.length === 0) {
     return (
-      <div className="mono text-[9.5px] pl-1" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
-        No other tree reaches into this neighbourhood. Widen <b>margin</b> to look further out
+      <div className="text-[11px] pl-1" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
+        No other tree reaches into this neighbourhood. Widen the <b>Margin</b> to look further out
         {' '}— or this tree really does stand alone.
       </div>
     );
@@ -1606,20 +1625,20 @@ function NeighbourPicker({ neighbours, picked, onChange, onGo }: {
   return (
     <div className="flex flex-col gap-1 pl-1">
       <div className="flex items-center justify-between">
-        <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
+        <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>
           {neighbours.length} neighbour{neighbours.length === 1 ? '' : 's'}
           {' · '}
           {all ? 'showing all' : `showing ${shown}`}
         </span>
         <div className="flex items-center gap-1">
           <button
-            className="mono text-[9.5px] px-1 rounded"
+            className="text-[11px] px-1 rounded"
             style={{ color: all ? 'var(--accent)' : 'var(--text-dim)' }}
             onClick={() => onChange(null)}
             title="Show every neighbouring tree inside the margin box"
           >all</button>
           <button
-            className="mono text-[9.5px] px-1 rounded"
+            className="text-[11px] px-1 rounded"
             style={{ color: (!all && shown === 0) ? 'var(--accent)' : 'var(--text-dim)' }}
             onClick={() => onChange([])}
             title="Hide every neighbour — just the isolated tree and (if on) the grey background"
@@ -1637,7 +1656,7 @@ function NeighbourPicker({ neighbours, picked, onChange, onGo }: {
               style={{ border: `1px solid ${on ? 'var(--line-strong)' : 'var(--line)'}` }}
             >
               <button
-                className="mono text-[9.5px] pl-1 pr-1 py-0.5 inline-flex items-center gap-1"
+                className="mono text-[11px] pl-1 pr-1 py-0.5 inline-flex items-center gap-1"
                 style={{
                   background: on ? 'var(--wash-3)' : 'transparent',
                   color: on ? 'var(--text)' : 'var(--text-mute)',
@@ -1657,7 +1676,7 @@ function NeighbourPicker({ neighbours, picked, onChange, onGo }: {
                 <span className="tnum" style={{ color: 'var(--text-mute)' }}>{n.dist.toFixed(1)}m</span>
               </button>
               <button
-                className="mono text-[9.5px] px-1 py-0.5"
+                className="text-[11px] px-1 py-0.5"
                 style={{ color: 'var(--text-mute)', borderLeft: '1px solid var(--line)' }}
                 onClick={() => onGo(n.id)}
                 title={`Isolate tree ${n.id} instead`}
@@ -1718,7 +1737,7 @@ function ZBand({ filters, setFilters }: {
   return (
     <div className="flex flex-col gap-1">
       <label className="flex items-center justify-between cursor-pointer" title="Show points only inside this height band, measured in metres above the isolated tree's base. A low edge of exactly 0 means 'from the base up' and keeps the ground-level ring at the stump (the often-unlabelled tyvi) that a strict clip would hide; raise it above 0 for a floating slice.">
-        <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>Height band (above base)</span>
+        <span className="text-[12px]" style={{ color: 'var(--text)' }}>Height band (above base)</span>
         <Toggle
           on={on}
           onChange={(v) => setFilters({ isolateZRange: v ? [0, Math.min(4, max)] : null })}
@@ -1730,20 +1749,20 @@ function ZBand({ filters, setFilters }: {
             <input
               type="number" min={0} max={max} step={0.5} value={lo}
               onChange={(e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) setBand(v, hi); }}
-              className="w-14 mono text-[11px] py-0.5 px-1.5 rounded-md text-right"
+              className="w-14 mono text-[11.5px] py-0.5 px-1.5 rounded-md text-right"
               style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' }}
               title="Band low edge (m above the tree base)"
             />
-            <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>–</span>
+            <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>–</span>
             <input
               type="number" min={0} max={max} step={0.5} value={hi}
               onChange={(e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) setBand(lo, v); }}
-              className="w-14 mono text-[11px] py-0.5 px-1.5 rounded-md text-right"
+              className="w-14 mono text-[11.5px] py-0.5 px-1.5 rounded-md text-right"
               style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' }}
               title="Band high edge (m above the tree base)"
             />
-            <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>m</span>
-            <span className="mono text-[9.5px] tnum flex-1 text-right" style={{ color: 'var(--text-mute)' }}>
+            <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>m</span>
+            <span className="text-[11px] tnum flex-1 text-right" style={{ color: 'var(--text-mute)' }}>
               {(hi - lo).toFixed(1)} m thick
             </span>
           </div>
@@ -1761,7 +1780,7 @@ function ZBand({ filters, setFilters }: {
               return (
                 <button
                   key={pz.label}
-                  className="mono text-[9.5px] px-1.5 py-0.5 rounded"
+                  className="text-[11px] px-1.5 py-0.5 rounded"
                   style={{
                     border: `1px solid ${active ? 'var(--line-strong)' : 'var(--line)'}`,
                     background: active ? 'var(--wash-3)' : 'transparent',
@@ -1773,7 +1792,7 @@ function ZBand({ filters, setFilters }: {
               );
             })}
             <button
-              className="mono text-[9.5px] px-1.5 py-0.5 rounded"
+              className="text-[11px] px-1.5 py-0.5 rounded"
               style={{ border: '1px solid var(--line)', color: 'var(--text-mute)' }}
               title="Widen the band back to the full height"
               onClick={() => setBand(0, max)}
@@ -1783,7 +1802,7 @@ function ZBand({ filters, setFilters }: {
             className="flex items-center justify-between cursor-pointer"
             title="Also cut the ISOLATED tree at the band, not just the points around it — the band becomes a true horizontal slice through everything on screen. Only the elevation bounds apply, so a wide crown keeps its edges."
           >
-            <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>…cut the isolated tree too</span>
+            <span className="text-[11.5px]" style={{ color: 'var(--text-dim)' }}>…cut the isolated tree too</span>
             <Toggle
               on={filters.isolateZBandCutsTree}
               onChange={(v) => setFilters({ isolateZBandCutsTree: v })}
@@ -1818,9 +1837,9 @@ function FilterRange({ label, min, max, setMin, setMax, step, disabled }: {
 }) {
   return (
     <div className="flex items-center gap-1.5">
-      <span className="mono text-[10px] w-[88px] shrink-0" style={{ color: 'var(--text-dim)' }}>{label}</span>
+      <span className="text-[11.5px] w-[96px] shrink-0" style={{ color: 'var(--text-dim)' }}>{label}</span>
       <FNum value={min} placeholder="min" step={step} onChange={setMin} disabled={disabled} />
-      <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>…</span>
+      <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>to</span>
       <FNum value={max} placeholder="max" step={step} onChange={setMax} disabled={disabled} />
     </div>
   );
@@ -1855,17 +1874,17 @@ function MarginFields({ value, linked, onChange, onLinkedChange }: {
   const reach = marginReach(value);
   const field = (i: number, label: string, title: string) => (
     <label className="flex items-center gap-1 flex-1 min-w-0" title={title}>
-      <span className="mono text-[10px] shrink-0" style={{ color: 'var(--text-mute)', width: label.length > 1 ? 22 : 10, textAlign: 'center' }}>{label}</span>
+      <span className="text-[11px] shrink-0" style={{ color: 'var(--text-mute)', width: label.length > 1 ? 22 : 12, textAlign: 'center' }}>{label}</span>
       <input
         type="number" min={0} step={0.5} value={reach[i]}
         onChange={(e) => onChange(editReach(value, linked, i, parseFloat(e.target.value)))}
-        className="mono text-[10.5px] py-0.5 px-1 rounded-md tnum"
+        className="mono text-[11.5px] py-0.5 px-1 rounded-md tnum"
         style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none', width: 0, minWidth: 0, flex: 1 }}
       />
     </label>
   );
   const sameToggle = (
-    <label className="mono text-[9.5px] flex items-center gap-1 shrink-0 justify-end" style={{ color: 'var(--text-dim)' }}
+    <label className="text-[11px] flex items-center gap-1 shrink-0 justify-end" style={{ color: 'var(--text-dim)' }}
       title={linked
         ? 'One reach for every direction. Switch off to set west, east, south, north, down and up each on its own.'
         : 'Each direction has its own reach. Switch on to use one number for all six (the W value).'}>
@@ -1877,9 +1896,9 @@ function MarginFields({ value, linked, onChange, onLinkedChange }: {
   if (linked) {
     return (
       <div className="flex items-center gap-2">
-        <span className="mono text-[10px] shrink-0" style={{ color: 'var(--text-mute)', width: 52 }} title={help}>margin</span>
+        <span className="text-[12px] shrink-0" style={{ color: 'var(--text)', width: 52 }} title={help}>Margin</span>
         {field(0, 'all', 'Reach in every direction (m)')}
-        <span className="mono text-[10px] shrink-0" style={{ color: 'var(--text-mute)' }}>m</span>
+        <span className="text-[11px] shrink-0" style={{ color: 'var(--text-mute)' }}>m</span>
         {sameToggle}
       </div>
     );
@@ -1887,14 +1906,14 @@ function MarginFields({ value, linked, onChange, onLinkedChange }: {
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
-        <span className="mono text-[10px] shrink-0" style={{ color: 'var(--text-mute)', width: 52 }} title={help}>margin</span>
+        <span className="text-[12px] shrink-0" style={{ color: 'var(--text)', width: 52 }} title={help}>Margin</span>
         {field(0, DIRECTION_LABELS[0], DIRECTION_TITLES[0])}
         {field(1, DIRECTION_LABELS[1], DIRECTION_TITLES[1])}
         {field(2, DIRECTION_LABELS[2], DIRECTION_TITLES[2])}
         {field(3, DIRECTION_LABELS[3], DIRECTION_TITLES[3])}
       </div>
       <div className="flex items-center gap-2">
-        <span className="mono text-[10px] shrink-0" style={{ width: 52 }} />
+        <span className="shrink-0" style={{ width: 52 }} />
         {field(4, DIRECTION_LABELS[4], DIRECTION_TITLES[4])}
         {field(5, DIRECTION_LABELS[5], DIRECTION_TITLES[5])}
         <span className="flex-1" />
@@ -1916,17 +1935,19 @@ function FNum({ value, placeholder, step, onChange, disabled }: {
         const t = e.target.value.trim();
         onChange(t === '' ? null : Math.max(0, parseFloat(t) || 0));
       }}
-      className="flex-1 mono text-[10.5px] py-0.5 px-1.5 rounded-md"
+      className="flex-1 mono text-[11.5px] py-0.5 px-1.5 rounded-md"
       style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none', width: 0, minWidth: 0 }}
     />
   );
 }
 
-function SortChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+function SortChip({ label, title, active, onClick }: { label: string; title?: string; active: boolean; onClick: () => void }) {
   return (
     <button
       onClick={onClick}
-      className="mono text-[9.5px] px-1.5 py-0.5 rounded transition-all whitespace-nowrap"
+      title={title}
+      aria-pressed={active}
+      className="text-[11px] px-1.5 py-0.5 rounded transition-all whitespace-nowrap"
       style={{
         color: active ? 'var(--accent)' : 'var(--text-mute)',
         background: active ? 'color-mix(in oklch, var(--accent) 12%, transparent)' : 'transparent',
@@ -2053,9 +2074,9 @@ function PlotMap({ trees, matching, selectedId, reviewStatus, qcWorst, onPick }:
     ctx.moveTo(8 + barPx, cssH - 11); ctx.lineTo(8 + barPx, cssH - 5);
     ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.font = '9px ui-monospace,monospace';
+    ctx.font = '10.5px ui-monospace,monospace';
     ctx.fillText(`${nice} m`, 8 + barPx + 4, cssH - 5);
-    ctx.fillText('N ↑', cssW - 22, 12);
+    ctx.fillText('N ↑', cssW - 26, 13);
   }, [pts, matching, selectedId, reviewStatus, qcWorst, project]);
 
   const onClick = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -2077,8 +2098,8 @@ function PlotMap({ trees, matching, selectedId, reviewStatus, qcWorst, onPick }:
 
   if (pts.length === 0) {
     return (
-      <div className="mono text-[9.5px] px-2 py-2 rounded-md" style={{ color: 'var(--text-mute)', border: '1px solid var(--line)' }}>
-        No tree positions yet — run Re-scan trees.
+      <div className="text-[11.5px] px-2.5 py-2 rounded-md" style={{ color: 'var(--text-mute)', border: '1px solid var(--line)' }}>
+        No tree positions yet — press Re-scan trees.
       </div>
     );
   }

@@ -1,5 +1,6 @@
 // The Survey panel's state and arithmetic (SurveyPanel.tsx draws
-// it, three/SurveyOverlay.tsx shows it in the viewer).
+// it, three/SurveyOverlay.tsx shows it in the viewer). The messages the
+// parameter builders throw name the fields as the panel labels them.
 //
 // The panel's one piece of geometry is the line the user clicks in the
 // viewer: measured as it grows (3D and plan length, plan area when it is
@@ -343,8 +344,8 @@ export function contourParams(s: SurveyState, dir: string) {
   return {
     octreeDir: dir,
     interval: num(c.interval, 'Interval', { positive: true }),
-    indexEvery: Math.round(num(c.indexEvery, 'Index every', { min: 1 })),
-    cellSize: num(c.cellSize, 'DTM cell', { positive: true }),
+    indexEvery: Math.round(num(c.indexEvery, 'Index line every', { min: 1 })),
+    cellSize: num(c.cellSize, 'Ground model cell', { positive: true }),
     smooth: Math.round(num(c.smooth, 'Smoothing', { min: 0 })),
     minLength: num(c.minLength, 'Shortest line', { min: 0 }),
     polygon: c.useArea ? areaPolygon(s) : [],
@@ -354,7 +355,7 @@ export function contourParams(s: SurveyState, dir: string) {
 export function volumeParams(s: SurveyState, dir: string) {
   const v = s.volume;
   const polygon = v.wholeDataset ? [] : areaPolygon(s);
-  if (!v.wholeDataset && polygon.length < 3) throw new Error('Draw an area (Measure → Area, three points or more) or choose the whole dataset.');
+  if (!v.wholeDataset && polygon.length < 3) throw new Error('Draw an area (three points or more, with Area (closed) ticked) or tick Whole dataset.');
   return {
     octreeDir: dir,
     polygon,
@@ -385,12 +386,12 @@ export function orthoParams(s: SurveyState, dir: string) {
   const o = s.ortho;
   const near = o.depthNear.trim(), far = o.depthFar.trim();
   const depth = o.view === 'side' && (near !== '' || far !== '')
-    ? [near === '' ? -1e9 : num(near, 'In front'), far === '' ? 1e9 : num(far, 'Behind')]
+    ? [near === '' ? -1e9 : num(near, 'Depth from'), far === '' ? 1e9 : num(far, 'Depth to')]
     : null;
   return {
     octreeDir: dir,
     view: o.view,
-    bearingDeg: o.view === 'side' ? num(o.bearingDeg, 'Bearing') : 0,
+    bearingDeg: o.view === 'side' ? num(o.bearingDeg, 'Looking toward') : 0,
     pixelSize: num(o.pixelSize, 'Pixel', { positive: true }),
     color: o.color,
     polygon: o.useArea ? areaPolygon(s) : [],
@@ -406,7 +407,7 @@ export function geometryParams(s: SurveyState, dir: string) {
 }
 
 export function profileParams(s: SurveyState, dir: string) {
-  if (s.points.length < 2) throw new Error('Draw the section line first (Measure, two points or more).');
+  if (s.points.length < 2) throw new Error('Draw the section line first: two points or more.');
   return {
     octreeDir: dir,
     line: s.points.map((p) => [p[0], p[1]]),
@@ -419,7 +420,7 @@ export function profileParams(s: SurveyState, dir: string) {
 /** A height window typed as two optional numbers. */
 function zRange(lo: string, hi: string): [number, number] | null {
   if (lo.trim() === '' && hi.trim() === '') return null;
-  return [lo.trim() === '' ? -1e9 : num(lo, 'Lowest height'), hi.trim() === '' ? 1e9 : num(hi, 'Highest height')];
+  return [lo.trim() === '' ? -1e9 : num(lo, 'Heights from'), hi.trim() === '' ? 1e9 : num(hi, 'Heights to')];
 }
 
 export function meshParams(s: SurveyState, dir: string) {
@@ -435,7 +436,7 @@ export function meshParams(s: SurveyState, dir: string) {
     fillGaps: m.fillGaps,
     minPoints: Math.round(num(m.minPoints, 'Points per voxel', { min: 1 })),
     smooth: Math.round(num(m.smooth, 'Smoothing', { min: 0 })),
-    decimate: num(m.decimate, 'Decimation', { min: 0 }),
+    decimate: num(m.decimate, 'Decimate', { min: 0 }),
     formats: ['ply', ...(m.obj ? ['obj'] : []), ...(m.stl ? ['stl'] : []), ...(m.dxf ? ['dxf'] : [])],
     outName: outputName(s, 'mesh'),
   };
@@ -449,7 +450,7 @@ export function dxfParams(s: SurveyState, dir: string) {
     classes: parseClasses(d.classes),
     zRange: zRange(d.zLow, d.zHigh),
     every: Math.round(num(d.every, 'Every n-th point', { min: 1 })),
-    maxPoints: Math.round(num(d.maxPoints, 'Most points', { min: 1 })),
+    maxPoints: Math.round(num(d.maxPoints, 'At most', { min: 1 })),
     outName: outputName(s, 'export'),
   };
 }

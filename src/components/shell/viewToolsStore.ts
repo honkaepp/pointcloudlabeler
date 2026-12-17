@@ -39,6 +39,8 @@ export interface ViewToolsState {
   slice: { axis: 'height' | 'east' | 'north' | 'bearing'; bearingDeg: string; thickness: string; seconds: string };
   timelapse: { dirs: string[]; secondsEach: string };
   record: boolean;
+  /** The animation the panel shows the settings of (and plays). */
+  animation: AnimationKind;
   /** The dataset's saved views. */
   savedViews: SavedView[];
   playing: AnimationKind | null;
@@ -46,6 +48,8 @@ export interface ViewToolsState {
   progress: number;
   note: string | null;
   error: string | null;
+  /** Said under the X-ray switch (what it turned off). */
+  xrayNote: string | null;
 }
 
 export function initialViewTools(): ViewToolsState {
@@ -59,11 +63,13 @@ export function initialViewTools(): ViewToolsState {
     slice: { axis: 'height', bearingDeg: '0', thickness: '0.5', seconds: '15' },
     timelapse: { dirs: [], secondsEach: '3' },
     record: false,
+    animation: 'fly',
     savedViews: [],
     playing: null,
     progress: 0,
     note: null,
     error: null,
+    xrayNote: null,
   };
 }
 

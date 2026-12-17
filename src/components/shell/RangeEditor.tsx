@@ -78,7 +78,7 @@ export function autoRange(h: ColorHistogram, integer: boolean): Range {
     : { lo: tidy(h.p.p2, h.lo, h.hi), hi: tidy(h.p.p98, h.lo, h.hi) };
 }
 
-const W = 206;
+const W = 240;
 const H = 46;
 
 export interface Range { lo: number; hi: number }
@@ -168,14 +168,14 @@ export default function RangeEditor({ current, overridden, histogram, onRefresh,
           </>
         )}
         {!histogram && (
-          <text x={W / 2} y={H / 2 + 3} textAnchor="middle" fontSize={9.5} fontFamily="monospace" fill="var(--text-mute)">no histogram yet</text>
+          <text x={W / 2} y={H / 2 + 3} textAnchor="middle" fontSize={11} fill="var(--text-mute)">no histogram yet</text>
         )}
       </svg>
       <div className="flex items-center gap-1">
         <Num value={current?.lo ?? NaN} onCommit={(v) => current && v < current.hi && onChange({ lo: v, hi: current.hi })} title={`Ramp start${unit ? ` (${unit})` : ''}`} />
-        <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>…</span>
+        <span className="mono text-[11px]" style={{ color: 'var(--text-mute)' }}>…</span>
         <Num value={current?.hi ?? NaN} onCommit={(v) => current && v > current.lo && onChange({ lo: current.lo, hi: v })} title={`Ramp end${unit ? ` (${unit})` : ''}`} />
-        <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>{unit}</span>
+        <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>{unit}</span>
       </div>
       <div className="flex items-center gap-1 flex-wrap">
         <Chip disabled={!histogram} title="Cut the weakest and strongest 2 % of the values: the ramp spans what most points have"
@@ -185,7 +185,7 @@ export default function RangeEditor({ current, overridden, histogram, onRefresh,
         <Chip disabled={!histogram} title="Every loaded value, end to end" onClick={() => histogram && onChange({ lo: histogram.lo, hi: histogram.hi })}>Full</Chip>
         <Chip disabled={!overridden} title="The cloud's own range" onClick={() => onChange(null)}>Reset</Chip>
         <Chip title="Read the histogram again from what is loaded now" onClick={onRefresh}>↻</Chip>
-        {histogram && <span className="mono text-[9px] ml-auto" style={{ color: 'var(--text-mute)' }} title="The loaded points: an even sample of the cloud">{fmtCount(histogram.samples)} pts</span>}
+        {histogram && <span className="mono text-[10.5px] ml-auto" style={{ color: 'var(--text-mute)' }} title="The loaded points: an even sample of the cloud">{fmtCount(histogram.samples)} pts</span>}
       </div>
       {current && <span className="sr-only">{fmt(current.lo)}–{fmt(current.hi)}</span>}
     </div>
@@ -199,7 +199,7 @@ function fmtCount(n: number): string {
 function Chip({ children, onClick, disabled, title }: { children: React.ReactNode; onClick: () => void; disabled?: boolean; title?: string }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled} title={title}
-      className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm"
+      className="text-[11px] px-1.5 py-0.5 rounded"
       style={{ color: disabled ? 'var(--text-mute)' : 'var(--text-dim)', border: '1px solid var(--line)', background: 'none', cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1 }}>
       {children}
     </button>
@@ -221,7 +221,7 @@ function Num({ value, onCommit, title }: { value: number; onCommit: (v: number) 
   return (
     <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} title={title}
       onKeyDown={(e) => { if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur(); }}
-      className="mono text-[10px] py-0.5 px-1.5 rounded-sm text-right outline-none"
-      style={{ width: 78, background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }} />
+      className="mono text-[11.5px] py-0.5 px-1.5 rounded text-right outline-none"
+      style={{ width: 84, background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }} />
   );
 }

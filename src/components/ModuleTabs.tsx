@@ -1,6 +1,7 @@
 // Module tab strip pinned to the top of the window. The user switches
-// between Editor / Inventory / Metrics; module state persists while not
-// active so flipping tabs is cheap.
+// between Editor / Data / Inventory / Metrics / Figures; module state
+// persists while not active so flipping tabs is cheap. Under each name,
+// a few words of what the tab is for.
 //
 // Styling matches the editor shell: a flat, hairline-bordered, glass
 // strip that reads as part of the same product as the TopBar (rather
@@ -28,9 +29,9 @@ const TABS: Array<{ id: ModuleId; label: string; sub: string }> = [
   { id: 'editor',        label: 'Editor',        sub: 'cloud · segment · save' },
   // where all data comes in
   { id: 'preprocessing', label: 'Data',          sub: preprocessingTabSub(EDITION) },
-  { id: 'inventory',     label: 'Inventory',     sub: 'stands · plots · trees' },
-  { id: 'metrics',       label: 'Metrics',       sub: 'plugins · DBH · height' },
-  { id: 'figures',       label: 'Figures',       sub: 'panels · views · compose' },
+  { id: 'inventory',     label: 'Inventory',     sub: 'stand figures · map' },
+  { id: 'metrics',       label: 'Metrics',       sub: 'every tree · volume · CSV' },
+  { id: 'figures',       label: 'Figures',       sub: 'images for print' },
 ];
 
 const HEIGHT = 52;
@@ -62,7 +63,7 @@ export default function ModuleTabs({ active, onChange, project, onRenameProject 
           title={`${project.folder}\nClick to rename the project (its folder too)`}
           aria-label={`Project ${project.meta.name}. Rename project…`}
         >
-          <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>project</span>
+          <span className="text-[10.5px]" style={{ color: 'var(--text-mute)' }}>project</span>
           <span className="flex items-center gap-1.5 w-full min-w-0">
             <span className="text-[12px] truncate" style={{ color: 'var(--text)' }}>{project.meta.name}</span>
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
@@ -114,7 +115,7 @@ function TabButton({ label, sub, active, onClick }: {
       >
         {label}
       </span>
-      <span className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>
+      <span className="text-[10.5px] whitespace-nowrap" style={{ color: 'var(--text-mute)' }}>
         {sub}
       </span>
       {/* Active indicator — a thin accent rule along the bottom that

@@ -11,6 +11,7 @@ import { cancelStage, canCancel } from '../../ui/cancelStage';
 import { useOctreeShell } from './OctreeShellContext';
 import DualRangeSlider from './DualRangeSlider';
 import { classOptionsFor } from './FiltersPanel';
+import { Disclosure, Err, Labeled, Lead, LinkBtn, NextStep, Note, Ok, RunButton, Section } from './panelUi';
 
 /** The classes Subset shows a chip for: the Filters panel's list as the
  *  dataset names them, with ASPRS class 1 (unclassified) added, which
@@ -60,7 +61,7 @@ function toRange(r: RangeState): [number, number] | undefined {
 }
 
 export default function SubsetPanel() {
-  const { octree, refreshDatasets, setSubsetPreview } = useOctreeShell();
+  const { octree, refreshDatasets, setSubsetPreview, togglePanel, visiblePanels } = useOctreeShell();
   const desktop = (window as unknown as { desktop?: Desktop }).desktop;
   const canRun = !!desktop?.octreeSubset && !!octree;
 
@@ -137,7 +138,7 @@ export default function SubsetPanel() {
         srcDir: octree.dir, outDir, name: finalName,
         scannerType: octree.meta.scannerType, filter,
       });
-      setResult(`${res.pointCount.toLocaleString()} pts → "${finalName}"`);
+      setResult(`${res.pointCount.toLocaleString()} points in the new dataset "${finalName}"`);
       await refreshDatasets?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -147,61 +148,66 @@ export default function SubsetPanel() {
     }
   };
 
+  // The ranges under "More ranges", named when set, for its summary line.
+  const isSet = (r: RangeState) => r.min.trim() !== '' || r.max.trim() !== '';
+  const moreSet = [
+    isSet(intensity) ? 'intensity' : null,
+    isSet(treeId) ? 'tree id' : null,
+    ...extras.filter(e => isSet(extraRanges[e.name] ?? EMPTY)).map(e => e.name),
+  ].filter((x): x is string => x !== null);
+  const [more, setMore] = useState(false);
+
   return (
-    <div className="flex flex-col gap-2.5" style={{ width: 256 }}>
-      <div className="mono text-[10px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-        Keep only points inside these ranges and save them as a new dataset. Leave a bound empty for open-ended. Edits, deletions and merges on the active cloud are applied first.
-      </div>
+    <div className="flex flex-col gap-3">
+      <Lead>
+        Makes a new dataset from the points inside the ranges you set. Your edits, deleted points and merges are applied
+        first, as in an export; the cloud you have open stays as it is.
+      </Lead>
+      {!canRun && <Err>Open a dataset first.</Err>}
 
-      {!canRun && (
-        <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>
-          Subset needs the desktop build and an open cloud.
-        </div>
-      )}
-
-      <Section label="Spatial (world units)">
+      <Section title="1 · Area" sub="in the dataset's coordinates">
         <Range label="X" range={x} onChange={setX} loPh={bbMin?.[0]} hiPh={bbMax?.[0]} />
         <Range label="Y" range={y} onChange={setY} loPh={bbMin?.[1]} hiPh={bbMax?.[1]} />
         <Range label="Z" range={z} onChange={setZ} loPh={bbMin?.[2]} hiPh={bbMax?.[2]} />
+        <Note>An empty field is open on that side. The view shows the box while you set it.</Note>
       </Section>
 
-      <Section label="Attributes">
-        <Range label="Intensity" range={intensity} onChange={setIntensity} />
-        <Range label="tree_id" range={treeId} onChange={setTreeId} integer />
-      </Section>
-
-      <Section label="Classification">
+      <Section title="2 · Which points">
+        <div className="text-[12px]" style={{ color: 'var(--text-dim)' }}>Classes</div>
         <div className="flex flex-wrap gap-1">
           {classOptions.map(opt => {
             const on = !dropClasses.includes(opt.code);
             return (
               <button
                 key={opt.code}
+                type="button"
                 onClick={() => toggleClass(opt.code)}
                 disabled={running}
-                className="mono text-[9.5px] px-1.5 py-0.5 rounded-sm flex items-center gap-1"
+                aria-pressed={on}
+                className="text-[11.5px] px-2 py-0.5 rounded-md flex items-center gap-1.5"
                 style={{
-                  border: `1px solid ${on ? 'var(--accent)' : 'var(--line)'}`,
+                  border: `1px solid ${on ? 'color-mix(in oklch, var(--accent) 55%, transparent)' : 'var(--line)'}`,
                   color: on ? 'var(--text)' : 'var(--text-mute)',
-                  opacity: on ? 1 : 0.55,
+                  opacity: on ? 1 : 0.6,
+                  textDecoration: on ? undefined : 'line-through',
                 }}
-                title={`Class ${opt.code} — ${opt.label}`}
+                title={`Class ${opt.code} — ${opt.label}: click to ${on ? 'leave it out' : 'keep it'}`}
               >
-                <span style={{ width: 7, height: 7, borderRadius: 2, background: opt.swatch, display: 'inline-block' }} />
+                <span style={{ width: 8, height: 8, borderRadius: 2, background: opt.swatch, display: 'inline-block' }} />
                 {opt.label}
               </button>
             );
           })}
         </div>
-        <div className="mono text-[9px] mt-1" style={{ color: 'var(--text-mute)' }}>
+        <Note>
           {dropClasses.length === 0
-            ? 'All classes kept — no constraint is sent.'
-            : `Dropping class ${dropClasses.join(', ')}; every other class is kept.`}
-        </div>
-      </Section>
-
-      {extras.length > 0 && (
-        <Section label="Extras">
+            ? 'Every class is kept. Click a class to leave it out.'
+            : `Leaving out class ${dropClasses.join(', ')}; every other class is kept.`}
+        </Note>
+        <Disclosure title="More ranges" open={more} setOpen={setMore}
+          summary={moreSet.length === 0 ? 'intensity, tree id, other columns' : moreSet.join(' · ')}>
+          <Range label="Intensity" range={intensity} onChange={setIntensity} />
+          <Range label="Tree id" range={treeId} onChange={setTreeId} integer />
           {extras.map(e => (
             <Range
               key={e.name}
@@ -211,56 +217,49 @@ export default function SubsetPanel() {
               loPh={e.min} hiPh={e.max}
             />
           ))}
-        </Section>
-      )}
-
-      <Section label="New dataset name">
-        <input
-          value={name}
-          placeholder={defaultName}
-          onChange={(e) => setName(e.target.value)}
-          className="w-full mono text-[12px] py-1.5 px-2 rounded-md"
-          style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' }}
-        />
+          <Note>
+            Intensity is the raw value the file carries.{extras.length > 0 ? ' The other columns are those the dataset has, such as reflectance or height above ground.' : ''}
+          </Note>
+        </Disclosure>
       </Section>
 
-      <div className="flex gap-1.5">
-        <button
-          className="btn btn-primary !h-8 flex-1 justify-center mono text-[11.5px]"
-          disabled={!canRun || running}
-          onClick={run}
-          title="Build a new dataset from the points passing these ranges"
-        >
-          {running ? `Extracting… ${Math.round(pct * 100)}%` : 'Create subset cloud'}
-        </button>
-        {running && (
-          <button className="btn !h-8 mono text-[11px] !px-3" onClick={() => cancelStage('subset')} disabled={!canCancel()}
-            title="Stop — the partial dataset is removed">Cancel</button>
+      <Section title="3 · New dataset">
+        <Labeled label="Name">
+          <input
+            value={name}
+            placeholder={defaultName}
+            onChange={(e) => setName(e.target.value)}
+            spellCheck={false}
+            className="w-full text-[12px] py-1.5 px-2 rounded-md"
+            style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)', outline: 'none' }}
+          />
+        </Labeled>
+        {/* The run button, with its own Cancel: a stopped subset removes
+            the partial dataset, which the shared button's tooltip does
+            not say. */}
+        <div className="flex gap-1.5">
+          <div className="flex-1 min-w-0">
+            <RunButton busy={running} disabled={!canRun} onClick={() => void run()} pct={pct}
+              label="Make the new dataset" busyLabel="Extracting…"
+              title="Build a new dataset from the points inside these ranges" />
+          </div>
+          {running && (
+            <button className="btn !h-9 text-[12px] !px-3" onClick={() => cancelStage('subset')} disabled={!canCancel()}
+              title="Stop — the partial dataset is removed">Cancel</button>
+          )}
+        </div>
+        {result && !running && (
+          <>
+            <Ok>{result}</Ok>
+            <NextStep>
+              Next: open it from{' '}
+              <LinkBtn onClick={() => { if (!visiblePanels.has('layers')) togglePanel('layers'); }}>Layers</LinkBtn>
+              {' '}→ Datasets.
+            </NextStep>
+          </>
         )}
-      </div>
-
-      {running && (
-        <div className="w-full rounded-full overflow-hidden" style={{ height: 4, background: 'var(--wash-3)' }}>
-          <div style={{ width: `${Math.round(pct * 100)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.2s' }} />
-        </div>
-      )}
-      {result && !running && (
-        <div className="mono text-[10.5px]" style={{ color: 'var(--accent)', lineHeight: 1.5 }}>
-          ✓ {result} · open it from the Layers panel.
-        </div>
-      )}
-      {error && (
-        <div className="mono text-[10px]" style={{ color: 'var(--danger, #e0506b)', lineHeight: 1.5 }}>{error}</div>
-      )}
-    </div>
-  );
-}
-
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="chip mb-1.5">{label}</div>
-      <div className="flex flex-col gap-1.5">{children}</div>
+        {error && <Err>{error}</Err>}
+      </Section>
     </div>
   );
 }
@@ -281,28 +280,30 @@ function Range({ label, range, onChange, loPh, hiPh, integer }: {
   const hasBounds = loPh !== undefined && hiPh !== undefined && hiPh > loPh;
   const toNum = (s: string, fallback: number) => { const v = parseFloat(s); return Number.isFinite(v) ? v : fallback; };
   const round = (v: number) => integer ? Math.round(v) : Math.round(v * 1000) / 1000;
+  // X, Y and Z need no more than a letter's room; the named ranges more.
+  const labelWidth = label.length <= 2 ? 20 : 64;
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-1.5">
-        <span className="mono text-[10.5px] shrink-0" style={{ width: 64, color: active ? 'var(--text)' : 'var(--text-dim)' }}>{label}</span>
+        <span className="text-[12px] shrink-0 truncate" title={label} style={{ width: labelWidth, color: active ? 'var(--text)' : 'var(--text-dim)' }}>{label}</span>
         <input
           type="number" step={integer ? 1 : 'any'} value={range.min}
           placeholder={fmt(loPh) || 'min'}
           onChange={(e) => onChange({ ...range, min: e.target.value })}
-          className="flex-1 min-w-0 mono text-[11.5px] py-1 px-1.5 rounded-md"
+          className="flex-1 min-w-0 mono text-[12px] py-1 px-1.5 rounded-md"
           style={{ background: 'rgba(0,0,0,0.3)', border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 40%, transparent)' : 'var(--line)'}`, color: 'var(--text)', outline: 'none' }}
         />
-        <span className="mono text-[10px]" style={{ color: 'var(--text-mute)' }}>…</span>
+        <span className="text-[11px]" style={{ color: 'var(--text-mute)' }}>to</span>
         <input
           type="number" step={integer ? 1 : 'any'} value={range.max}
           placeholder={fmt(hiPh) || 'max'}
           onChange={(e) => onChange({ ...range, max: e.target.value })}
-          className="flex-1 min-w-0 mono text-[11.5px] py-1 px-1.5 rounded-md"
+          className="flex-1 min-w-0 mono text-[12px] py-1 px-1.5 rounded-md"
           style={{ background: 'rgba(0,0,0,0.3)', border: `1px solid ${active ? 'color-mix(in oklch, var(--accent) 40%, transparent)' : 'var(--line)'}`, color: 'var(--text)', outline: 'none' }}
         />
       </div>
       {hasBounds && (
-        <div className="pl-[70px]">
+        <div style={{ paddingLeft: labelWidth + 6 }}>
           <DualRangeSlider
             min={loPh as number}
             max={hiPh as number}

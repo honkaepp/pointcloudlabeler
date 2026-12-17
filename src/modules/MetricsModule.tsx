@@ -1,15 +1,17 @@
 // Metrics module — native per-tree forestry metrics over the project's
-// octree datasets. Pick a dataset, tune the parameters, compute, and the
-// table fills with height / DBH / basal area / crown area + diameter for
-// every segmented tree, plus summary cards and a CSV export. Styled to
-// match the editor shell (glass panels, chip labels, accent, mono nums).
+// octree datasets. Pick a dataset and measure, and the table fills with
+// height / DBH / basal area / crown area + diameter for every segmented
+// tree, plus summary cards and a CSV export. The left rail reads like
+// the editor's reworked panels: what it does in a sentence, the steps
+// numbered in the order the work is done (measure, refine the
+// diameters, stem volume, biomass), each step's settings folded under
+// "More options" and its outcome under its own button.
 //
 // This replaces the legacy in-memory plugin runner: metrics now come from
 // the same out-of-core octree the editor works on, so they reflect the
 // classification + segmentation + edits already done there.
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { cancelStage, canCancel } from '../ui/cancelStage';
 import { useProject } from '../context/ProjectContext';
 import { mergeStemFits } from '../metrics/plotStats';
 import { loadStemFits } from '../metrics/loadMetrics';
@@ -27,6 +29,7 @@ import { csvNum, csvText } from '../io/csv';
 import { mean as statMean } from '../metrics/stats';
 import { TQSM_COLUMNS, tqsmRow } from '../metrics/qsmAttributesCsv';
 import { exportQsmFiles, openQsmFile, showQsmTubes } from '../components/shell/qsmFiles';
+import { Check, Choice, Disclosure, Err, Lead, LinkBtn, Note, NextStep, Num, Ok, RunButton, Section, Segmented, Warn, changedSummary } from '../components/shell/panelUi';
 
 interface Desktop {
   octreeTreeMetrics?: (dir: string, params: { crownCell: number; bhLow: number; bhHigh: number; dtmCell: number }) => Promise<TreeMetric[]>;
@@ -46,6 +49,12 @@ type SortKey = 'treeId' | 'height' | 'dbh' | 'basalArea' | 'crownArea' | 'crownD
 interface Params { crownCell: number; bhLow: number; bhHigh: number; dtmCell: number }
 const DEFAULT_PARAMS: Params = DEFAULT_METRIC_PARAMS;
 
+/** The step of the rail a result or an error belongs under. */
+type Step = 'measure' | 'fit' | 'qsm' | 'files' | 'csv';
+
+/** The stem model's settings as they start, for the "More options" line. */
+const DEFAULT_QSM = { sliceHeight: 0.25, minPoints: 15, minHeight: 3.0, branchVoxel: 0.10 };
+
 export default function MetricsModule() {
   const { project, activeModule } = useProject();
   const shown = activeModule === 'metrics';
@@ -60,6 +69,13 @@ export default function MetricsModule() {
   const [pct, setPct] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  // Which step the status and the error above came from, so each is
+  // shown under the button that produced it.
+  const [where, setWhere] = useState<Step>('measure');
+  const [moreMeasure, setMoreMeasure] = useState(false);
+  const [moreFit, setMoreFit] = useState(false);
+  const [moreQsm, setMoreQsm] = useState(false);
+  const [moreBiomass, setMoreBiomass] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'treeId', dir: 1 });
 
   // RANSAC stem fit — refines DBH + (optionally) labels stem points. Keyed
@@ -166,7 +182,7 @@ export default function MetricsModule() {
 
   const runFit = useCallback(async () => {
     if (!desktop?.octreeFitStems || !dir) return;
-    setFitting(true); setFitPct(0); setError(null); setStatus(null);
+    setFitting(true); setFitPct(0); setError(null); setStatus(null); setWhere('fit');
     let unlisten: (() => void) | null = null;
     try {
       unlisten = await onOctreeProgress((stage, p) => { if (stage === 'stemfit') setFitPct(p); });
@@ -186,7 +202,7 @@ export default function MetricsModule() {
 
   const runQsm = useCallback(async () => {
     if (!desktop?.octreeTreeQsm || !dir) return;
-    setQsmRunning(true); setQsmPct(0); setError(null); setStatus(null);
+    setQsmRunning(true); setQsmPct(0); setError(null); setStatus(null); setWhere('qsm');
     let unlisten: (() => void) | null = null;
     try {
       unlisten = await onOctreeProgress((stage, p) => { if (stage === 'qsm') setQsmPct(p); });
@@ -202,10 +218,11 @@ export default function MetricsModule() {
       setQsm(new Map(res.trees.map(t => [t.treeId, t])));
       setQsmTotal(res.totalStemVolume);
       setQsmTotalStd(res.totalStemVolumeStd);
-      const ci = res.totalStemVolumeStd > 0 ? ` ± ${(1.96 * res.totalStemVolumeStd).toFixed(3)}` : '';
-      // The leaves the forest pass labelled are left out of the fit
+      // The volume itself is shown under the button from qsmTotal; the
+      // run adds what only it knows. The leaves the forest pass
+      // labelled are left out of the fit.
       const leaves = res.leafPoints ? ` · ${res.leafPoints.toLocaleString()} leaf points left out` : '';
-      setStatus(`QSM: ${res.trees.length} trees · Σ stem volume ${res.totalStemVolume.toFixed(3)}${ci} m³${leaves}`);
+      setStatus(`${res.trees.length.toLocaleString()} trees modelled${leaves}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -257,7 +274,7 @@ export default function MetricsModule() {
 
   const run = useCallback(async () => {
     if (!desktop?.octreeTreeMetrics || !dir) return;
-    setRunning(true); setPct(0); setError(null); setStatus(null);
+    setRunning(true); setPct(0); setError(null); setStatus(null); setWhere('measure');
     let unlisten: (() => void) | null = null;
     try {
       unlisten = await onOctreeProgress((stage, p) => { if (stage === 'metrics') setPct(p); });
@@ -393,6 +410,7 @@ export default function MetricsModule() {
     const name = (list.find(l => l.dir === dir)?.name ?? 'metrics').replace(/[\\/:*?"<>|]+/g, '_');
     const path = await desktop.saveCsvDialog(`${name}_tree_metrics.csv`);
     if (!path) return;
+    setWhere('csv'); setError(null); setStatus(null);
     const baseHeader = ['tree_id', 'points', 'height_m', 'dbh_m', 'dbh_method', 'basal_area_m2', 'crown_area_m2', 'crown_diameter_m', 'stem_inliers', 'stem_rmse_m', 'base_x', 'base_y', 'base_z', 'lean_deg'];
     const qsmHeader = qsm
       ? [
@@ -463,356 +481,256 @@ export default function MetricsModule() {
   if (!project) {
     return (
       <Page>
-        <div className="flex-1 flex items-center justify-center mono text-[12px]" style={{ color: 'var(--text-mute)' }}>
-          Open a project to compute metrics.
+        <div className="flex-1 flex items-center justify-center text-[12.5px]" style={{ color: 'var(--text-mute)' }}>
+          Open a project to measure its trees.
         </div>
       </Page>
     );
   }
 
+  // A step's result and error, under the button that produced them.
+  const outcome = (at: Step) => where === at && (
+    <>
+      {status && <Ok>{status}</Ok>}
+      {error && <Err>{error}</Err>}
+    </>
+  );
+  const fallbackLabel = SPECIES_DENSITIES.find(s => s.key === fallbackSpeciesKey)?.label ?? fallbackSpeciesKey;
+  const branchTotals = (() => {
+    if (!qsm) return null;
+    let bv = 0, bc = 0;
+    for (const t of qsm.values()) { bv += t.branchVolume ?? 0; bc += t.branchCount ?? 0; }
+    return bc > 0 ? { volume: bv, count: bc } : null;
+  })();
+  const qsmLabel = qsmEnableBranches
+    ? (qsmBranchMethod === 'treeqsm' ? 'Model stems and branches (TreeQSM)' : 'Model stems and branches')
+    : 'Model the stems';
+  const measureSummary = changedSummary(params, DEFAULT_PARAMS,
+    { bhLow: 'band from', bhHigh: 'to', crownCell: 'crown cell', dtmCell: 'ground cell' },
+    { bhLow: 'm', bhHigh: 'm', crownCell: 'm', dtmCell: 'm' });
+  const fitSummary = changedSummary(stemParams, DEFAULT_STEM,
+    { bandLow: 'band from', bandHigh: 'to', inlierTol: 'tolerance', iterations: 'tries', minInliers: 'min. bark points' },
+    { bandLow: 'm', bandHigh: 'm', inlierTol: 'm' });
+  const qsmSummary = changedSummary(
+    { sliceHeight: qsmSliceHeight, minPoints: qsmMinPoints, minHeight: qsmMinHeight, branchVoxel: qsmBranchVoxel }, DEFAULT_QSM,
+    { sliceHeight: 'slice', minPoints: 'min. points', minHeight: 'min. height', ...(qsmEnableBranches && qsmBranchMethod === 'simple' ? { branchVoxel: 'voxel' } : {}) },
+    { sliceHeight: 'm', minHeight: 'm', branchVoxel: 'm' });
+  const branchUncPct = Math.round(biomassParams.branchUncFraction * 1000) / 10;
+  const biomassSummary = `${biomassParams.density} ± ${biomassParams.densityStd} kg/m³ · carbon ${biomassParams.carbonFraction} · branches ± ${branchUncPct} %`;
+  const tableHint = qsm ? 'Click a heading to sort, a row to see its stem taper.' : 'Click a heading to sort.';
+
   return (
     <Page>
       <div className="flex flex-1 min-h-0">
-        {/* Left rail — dataset + parameters + run. */}
-        <aside className="shrink-0 flex flex-col gap-4 p-4 overflow-y-auto scroll-thin hairline-r" style={{ width: 296, background: 'var(--wash-1)' }}>
+        {/* Left rail — what the tab does, the dataset, and the steps in
+            the order they are done. */}
+        <aside className="shrink-0 flex flex-col gap-3 p-4 overflow-y-auto scroll-thin hairline-r" style={{ width: 340, background: 'var(--wash-1)' }}>
           <div className="flex items-center gap-2">
-            <div className="rounded-md flex items-center justify-center" style={{ width: 28, height: 28, background: 'color-mix(in oklch, var(--accent) 18%, transparent)', border: '1px solid color-mix(in oklch, var(--accent) 45%, transparent)' }}>
+            <div className="rounded-md flex items-center justify-center shrink-0" style={{ width: 28, height: 28, background: 'color-mix(in oklch, var(--accent) 18%, transparent)', border: '1px solid color-mix(in oklch, var(--accent) 45%, transparent)' }}>
               <MetricsIcon />
             </div>
-            <div>
-              <div className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>Per-tree metrics</div>
-              <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)' }}>height · DBH · basal · crown</div>
-            </div>
+            <div className="text-[15px] font-semibold" style={{ color: 'var(--text)' }}>Per-tree metrics</div>
           </div>
+          <Lead>
+            Every segmented tree of a dataset measured — height, diameter, basal area, crown — and, when you ask,
+            its stem volume, biomass and carbon. Pick a dataset and press <b>Measure the trees</b>.
+          </Lead>
 
-          <Field label="Dataset">
+          <label className="flex flex-col gap-1">
+            <span className="text-[12px]" style={{ color: 'var(--text-dim)' }}>Dataset</span>
             {list.length === 0 ? (
               listError
-                ? <div className="mono text-[10.5px]" style={{ color: '#e0506b' }}>Could not read this project's datasets: {listError}</div>
-                : <div className="mono text-[10.5px]" style={{ color: 'var(--text-mute)' }}>No datasets in this project yet.</div>
+                ? <Err>Could not read this project's datasets: {listError}</Err>
+                : <Note>No datasets in this project yet. Open data in the Editor first.</Note>
             ) : (
-              <select
-                value={dir ?? ''}
-                onChange={(e) => setDir(e.target.value || null)}
-                className="w-full px-2.5 py-2 mono text-[12px] rounded-md outline-none"
-                style={inputStyle}
-              >
-                {list.map(l => (
-                  <option key={l.dir} value={l.dir}>{l.name} · {formatPts(l.pointCount)} pts</option>
-                ))}
-              </select>
+              <Choice value={dir ?? ''} onChange={(v) => setDir(v || null)}
+                options={list.map(l => [l.dir, `${l.name} · ${formatPts(l.pointCount)} points`] as [string, string])} />
             )}
-          </Field>
+          </label>
 
-          <Field label="Parameters">
-            <div className="flex flex-col gap-2.5">
-              <Num label="Crown cell" unit="m" value={params.crownCell} min={0.1} step={0.05} onChange={(v) => set({ crownCell: v })} hint="Crown footprint resolution." />
-              <Num label="DTM cell" unit="m" value={params.dtmCell} min={0.1} step={0.05} onChange={(v) => set({ dtmCell: v })} hint="Ground resolution (height is above this)." />
-              <div className="flex items-end gap-2">
-                <Num label="Breast band" unit="m" value={params.bhLow} min={0.1} step={0.1} onChange={(v) => set({ bhLow: v })} compact />
-                <span className="mono text-[11px] pb-1.5" style={{ color: 'var(--text-mute)' }}>…</span>
-                <Num label="" unit="m" value={params.bhHigh} min={0.2} step={0.1} onChange={(v) => set({ bhHigh: v })} compact />
-              </div>
-              <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>DBH is fit to stem points in this height band around 1.3 m.</div>
-            </div>
-          </Field>
+          <Section title="1 · Measure every tree">
+            <Note>Height above the ground, diameter at breast height (DBH), basal area and crown. Needs the ground classified and the trees segmented in the Editor, with the edits saved.</Note>
+            <Disclosure title="More options" open={moreMeasure} setOpen={setMoreMeasure} summary={measureSummary}>
+              <Num label="Breast band from" unit="m" value={params.bhLow} min={0.1} step={0.1} onChange={(v) => set({ bhLow: v })} />
+              <Num label="Breast band to" unit="m" value={params.bhHigh} min={0.2} step={0.1} onChange={(v) => set({ bhHigh: v })}
+                hint="The DBH circle is fitted to the stem in this band around 1.3 m. Other panels always use 1.2–1.4 m." />
+              <Num label="Crown cell" unit="m" value={params.crownCell} min={0.1} step={0.05} onChange={(v) => set({ crownCell: v })}
+                hint="The grid the crown footprint is counted on: finer is closer, slower." />
+              <Num label="DTM cell" unit="m" value={params.dtmCell} min={0.1} step={0.05} onChange={(v) => set({ dtmCell: v })}
+                hint="The ground model heights are measured from." />
+            </Disclosure>
+            <RunButton busy={running} disabled={!canRun || running} onClick={() => void run()}
+              label="Measure the trees" busyLabel="Measuring…" pct={pct} cancelStages={['metrics']}
+              title="Measure every segmented tree in one pass over the cloud" />
+            {!canRun && !running && list.length > 0 && <Note>Needs the desktop build.</Note>}
+            {outcome('measure')}
+          </Section>
 
-          <div className="flex gap-1.5">
-            <button
-              className="btn btn-primary !h-9 flex-1 justify-center mono text-[12px]"
-              disabled={!canRun || running}
-              onClick={run}
-              title="Compute metrics for every segmented tree"
-            >
-              {running ? `Computing… ${Math.round(pct * 100)}%` : 'Compute metrics'}
-            </button>
-            {running && (
-              <button className="btn !h-9 mono text-[11px] !px-3" onClick={() => cancelStage('metrics')} disabled={!canCancel()}
-                title="Stop the measurement — nothing is written">Cancel</button>
+          {/* RANSAC stem fit — refines DBH + optionally labels stem
+              points. Enriches the table after the trees are measured. */}
+          <Section title="2 · Refine the diameters" sub="optional">
+            <Note>Fits circles in thin slices along each stem's own axis and reads the DBH at 1.3 m (RANSAC stem fit). Better where branches, a neighbour or undergrowth pull the first circle off.</Note>
+            <Disclosure title="More options" open={moreFit} setOpen={setMoreFit} summary={fitSummary}>
+              <Num label="Stem band from" unit="m" value={stemParams.bandLow} min={0.1} step={0.1} onChange={(v) => setStem({ bandLow: v })} />
+              <Num label="Stem band to" unit="m" value={stemParams.bandHigh} min={0.5} step={0.1} onChange={(v) => setStem({ bandHigh: v })}
+                hint="The heights above the ground the slices are cut from." />
+              <Num label="Inlier tol." unit="m" value={stemParams.inlierTol} min={0.005} step={0.005} onChange={(v) => setStem({ inlierTol: v })}
+                hint="How far from the circle a point may lie and still count as bark." />
+              <Num label="Iterations" unit="" value={stemParams.iterations} min={50} step={50} onChange={(v) => setStem({ iterations: Math.round(v) })}
+                hint="Tries per tree." />
+              <Num label="Min inliers" unit="" value={stemParams.minInliers} min={4} step={1} onChange={(v) => setStem({ minInliers: Math.round(v) })}
+                hint="With fewer bark points a tree keeps its first diameter." />
+            </Disclosure>
+            <Check checked={stemParams.writeSemantic} onChange={(b) => setStem({ writeSemantic: b })}>
+              Label stem points (semantic = stem)
+            </Check>
+            {stemParams.writeSemantic && (
+              <Warn>Writes the stem label into the dataset on disk. Reopen it in the Editor to see the labels.</Warn>
             )}
-          </div>
-          {running && (
-            <div className="w-full rounded-full overflow-hidden -mt-2" style={{ height: 4, background: 'var(--wash-3)' }}>
-              <div style={{ width: `${Math.round(pct * 100)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.2s' }} />
-            </div>
-          )}
-          {!canRun && !running && (
-            <div className="mono text-[9.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.5 }}>
-              Metrics need the desktop build and a dataset with ground classified + trees segmented.
-            </div>
-          )}
-
-          {/* RANSAC stem fit — refines DBH + optionally labels stem points.
-              Enriches the table after metrics are computed. */}
-          <div className="pt-1" style={{ borderTop: '1px solid var(--line)' }}>
-            <details>
-              <summary className="chip cursor-pointer" style={{ width: 'fit-content' }}>Stem fit · RANSAC</summary>
-              <div className="flex flex-col gap-2.5 mt-2">
-                <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
-                  Fits each stem in slices along its own axis and refines DBH (overrides the algebraic estimate in the table). Compute metrics first.
-                </div>
-                <div className="flex items-end gap-2">
-                  <Num label="Stem band" unit="m" value={stemParams.bandLow} min={0.1} step={0.1} onChange={(v) => setStem({ bandLow: v })} compact />
-                  <span className="mono text-[11px] pb-1.5" style={{ color: 'var(--text-mute)' }}>…</span>
-                  <Num label="" unit="m" value={stemParams.bandHigh} min={0.5} step={0.1} onChange={(v) => setStem({ bandHigh: v })} compact />
-                </div>
-                <Num label="Inlier tol." unit="m" value={stemParams.inlierTol} min={0.005} step={0.005} onChange={(v) => setStem({ inlierTol: v })} hint="Radial distance a point can sit from the cylinder." />
-                <Num label="Iterations" unit="" value={stemParams.iterations} min={50} step={50} onChange={(v) => setStem({ iterations: Math.round(v) })} hint="RANSAC samples per tree." />
-                <Num label="Min inliers" unit="" value={stemParams.minInliers} min={4} step={1} onChange={(v) => setStem({ minInliers: Math.round(v) })} hint="Below this, the tree's DBH stays unfit (—)." />
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <Checkbox checked={stemParams.writeSemantic} onChange={(b) => setStem({ writeSemantic: b })} />
-                  <span className="mono text-[10.5px]" style={{ color: 'var(--text)' }}>Label stem points (semantic = stem)</span>
-                </label>
-                {stemParams.writeSemantic && (
-                  <div className="mono text-[8.5px]" style={{ color: '#e0b84a', lineHeight: 1.4 }}>
-                    Writes semantic=1 into the dataset on disk. Reopen / reload it in the Editor to see the labels.
-                  </div>
-                )}
-                <div className="flex gap-1.5">
-                  <button
-                    className="btn !h-8 flex-1 justify-center mono text-[11.5px]"
-                    disabled={!desktop?.octreeFitStems || !dir || !rows || fitting || running}
-                    onClick={runFit}
-                    title="Run RANSAC stem fitting and refine DBH"
-                  >
-                    {fitting ? `Fitting… ${Math.round(fitPct * 100)}%` : (rows ? 'Refine DBH (RANSAC)' : 'Compute metrics first')}
-                  </button>
-                  {fitting && (
-                    <button className="btn !h-8 mono text-[11px] !px-3" onClick={() => cancelStage('stemfit')} disabled={!canCancel()}
-                      title="Stop the fit — stem labels are written only at the end, so a stopped run changes nothing">Cancel</button>
-                  )}
-                </div>
-                {fitting && (
-                  <div className="w-full rounded-full overflow-hidden -mt-1.5" style={{ height: 4, background: 'var(--wash-3)' }}>
-                    <div style={{ width: `${Math.round(fitPct * 100)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.2s' }} />
-                  </div>
-                )}
-              </div>
-            </details>
-          </div>
+            {!rows && !fitting && <Note>Measure the trees first (step 1).</Note>}
+            <RunButton busy={fitting} disabled={!desktop?.octreeFitStems || !dir || !rows || fitting || running} onClick={() => void runFit()}
+              label="Refine the diameters" busyLabel="Fitting stems…" pct={fitPct} cancelStages={['stemfit']} secondary
+              title="Fit each stem with RANSAC and replace its DBH where the fit holds" />
+            {outcome('fit')}
+          </Section>
 
           {/* Stem QSM — taper as a cylinder stack + frustum-sum stem
               volume + occlusion-aware confidence per slice. Cached to
-              qsm.json so reopens skip the recompute. Branches (full
-              TreeQSM) are deferred to v2. */}
-          <div className="pt-1" style={{ borderTop: '1px solid var(--line)' }}>
-            <details>
-              <summary className="chip cursor-pointer" style={{ width: 'fit-content' }}>Stem QSM · taper + volume</summary>
-              <div className="flex flex-col gap-2.5 mt-2">
-                <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
-                  Slices the stem into horizontal bands, fits a circle per band, integrates frustum volumes. Each slice carries an angular coverage (0..1) — the per-tree confidence reflects how completely the stem was seen.
-                </div>
-                <Num label="Slice height" unit="m" value={qsmSliceHeight} min={0.10} step={0.05} onChange={setQsmSliceHeight} hint="Smaller = finer taper, more sensitive to noise. 0.25 m is the sweet spot for TLS." />
-                <Num label="Min points / slice" unit="" value={qsmMinPoints} min={5} step={1} onChange={(v) => setQsmMinPoints(Math.round(v))} hint="Below this, the slice is skipped (counted as rejected)." />
-                <Num label="Min tree height" unit="m" value={qsmMinHeight} min={0.5} step={0.5} onChange={setQsmMinHeight} hint="Trees shorter than this are skipped entirely (shrubs / regen)." />
-                <label className="flex items-center gap-2 mono text-[10.5px] py-0.5 cursor-pointer select-none" style={{ color: 'var(--text-dim)' }}>
-                  <input
-                    type="checkbox"
-                    checked={qsmEnableBranches}
-                    onChange={(e) => setQsmEnableBranches(e.target.checked)}
-                    style={{ accentColor: 'var(--accent)' }}
-                  />
-                  <span>Fit branches</span>
-                </label>
-                {qsmEnableBranches && (
-                  <>
-                    <div className="flex flex-col gap-1">
-                      <span className="chip" style={{ width: 'fit-content', margin: 0 }}>Method</span>
-                      <label className="flex items-start gap-2 mono text-[10.5px] cursor-pointer select-none" style={{ color: 'var(--text-dim)' }}>
-                        <input
-                          type="radio"
-                          checked={qsmBranchMethod === 'simple'}
-                          onChange={() => { setQsmBranchMethod('simple'); setQsmBranchVoxel(0.10); }}
-                          style={{ accentColor: 'var(--accent)', marginTop: 2 }}
-                        />
-                        <div>
-                          <div style={{ color: 'var(--text)' }}>Simple (one cylinder / component)</div>
-                          <div style={{ color: 'var(--text-mute)', lineHeight: 1.4, fontSize: '0.9em' }}>Fast. No hierarchy.</div>
-                        </div>
-                      </label>
-                      <label className="flex items-start gap-2 mono text-[10.5px] cursor-pointer select-none" style={{ color: 'var(--text-dim)' }}>
-                        <input
-                          type="radio"
-                          checked={qsmBranchMethod === 'treeqsm'}
-                          onChange={() => setQsmBranchMethod('treeqsm')}
-                          style={{ accentColor: 'var(--accent)', marginTop: 2 }}
-                        />
-                        <div>
-                          <div style={{ color: 'var(--text)' }}>TreeQSM (Raumonen 2013)</div>
-                          <div style={{ color: 'var(--text-mute)', lineHeight: 1.4, fontSize: '0.9em' }}>Overlapping-ball cover sets, segment hierarchy, cylinder chains, parent-child + branch order.</div>
-                        </div>
-                      </label>
-                    </div>
-                    {qsmBranchMethod === 'treeqsm' ? (
-                      <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
-                        No cover size to set. TreeQSM does not fit one
-                        model — create_input.m sweeps eight, over
-                        PatchDiam1 [0.08 0.12], PatchDiam2Min [0.02 0.03]
-                        and PatchDiam2Max [0.07 0.10], and select_optimum
-                        keeps the one whose cylinders sit closest to the
-                        cloud. That sweep is the method; a single cover
-                        size chosen in advance is what it exists to
-                        replace. A voxel control used to sit here and had
-                        no effect on this path at all.
-                      </div>
-                    ) : (
-                      <Num
-                        label="Branch voxel"
-                        unit="m" value={qsmBranchVoxel} min={0.005} step={0.005} onChange={setQsmBranchVoxel}
-                        hint="Voxel size for branch clustering. Smaller captures thinner branches but costs memory; 0.10 m is the sweet spot."
-                      />
-                    )}
-                  </>
+              qsm.json so reopens skip the recompute. */}
+          <Section title="3 · Stem volume" sub="optional · QSM">
+            <Note>Each stem as a stack of fitted circles: its taper, and its volume with a 95 % interval (a quantitative structure model, QSM). Each tree's confidence says how completely its stem was seen.</Note>
+            <Check checked={qsmEnableBranches} onChange={setQsmEnableBranches}>Fit branches</Check>
+            {qsmEnableBranches && (
+              <>
+                <Segmented value={qsmBranchMethod} label="Branch method"
+                  onChange={(v) => { setQsmBranchMethod(v); if (v === 'simple') setQsmBranchVoxel(0.10); }}
+                  options={[
+                    { v: 'simple', label: 'Simple', title: 'Simple (one cylinder / component): fast, no hierarchy' },
+                    { v: 'treeqsm', label: 'TreeQSM', title: 'TreeQSM (Raumonen 2013): cover sets, a branch hierarchy and cylinder chains' },
+                  ]} />
+                {qsmBranchMethod === 'treeqsm' ? (
+                  <Note>
+                    TreeQSM (Raumonen 2013): cover sets, a branch hierarchy and cylinder chains, with each branch's order and parent.
+                    It has no cover size to set: like the original, whose create_input.m sweeps eight models over the patch
+                    diameters, it fits eight and keeps the one whose cylinders sit closest to the cloud.
+                  </Note>
+                ) : (
+                  <Note>Simple (one cylinder / component): fast, with no hierarchy.</Note>
                 )}
-                <button
-                  className="btn !h-8 w-full justify-center mono text-[11.5px]"
-                  disabled={!desktop?.octreeTreeQsm || !dir || qsmRunning || running}
-                  onClick={runQsm}
-                  title={qsmEnableBranches
-                    ? (qsmBranchMethod === 'treeqsm'
-                        ? 'Slice the stem, then run Raumonen-style TreeQSM on branches (overlapping balls, segment hierarchy, cylinder chains)'
-                        : 'Slice the stem, then fit one PCA cylinder per branch component')
-                    : 'Slice every segmented tree, fit circles, sum frustum volumes'}
-                >
-                  {qsmRunning
-                    ? `Running QSM… ${Math.round(qsmPct * 100)}%`
-                    : `Compute QSM${qsmEnableBranches ? (qsmBranchMethod === 'treeqsm' ? ' (TreeQSM)' : ' (stem + branches)') : ' (stem)'}`}
-                </button>
-                {qsmRunning && (
-                  <button className="btn !h-7 w-full justify-center mono text-[11px] -mt-1" onClick={() => cancelStage('qsm')} disabled={!canCancel()}
-                    title="Stop the QSM — nothing is written until every tree is done">Cancel QSM</button>
+              </>
+            )}
+            <Disclosure title="More options" open={moreQsm} setOpen={setMoreQsm} summary={qsmSummary}>
+              <Num label="Slice height" unit="m" value={qsmSliceHeight} min={0.10} step={0.05} onChange={setQsmSliceHeight}
+                hint="Thinner follows the taper more finely and is noisier. 0.25 m suits a terrestrial scan." />
+              <Num label="Min points / slice" unit="" value={qsmMinPoints} min={5} step={1} onChange={(v) => setQsmMinPoints(Math.round(v))}
+                hint="A slice with fewer is skipped (counted as rejected)." />
+              <Num label="Min tree height" unit="m" value={qsmMinHeight} min={0.5} step={0.5} onChange={setQsmMinHeight}
+                hint="Shorter trees (shrubs, regrowth) are skipped." />
+              {qsmEnableBranches && qsmBranchMethod === 'simple' && (
+                <Num label="Branch voxel" unit="m" value={qsmBranchVoxel} min={0.005} step={0.005} onChange={setQsmBranchVoxel}
+                  hint="The cell branches are clustered on: smaller catches thinner branches and takes more memory." />
+              )}
+            </Disclosure>
+            <RunButton busy={qsmRunning} disabled={!desktop?.octreeTreeQsm || !dir || qsmRunning || running} onClick={() => void runQsm()}
+              label={qsmLabel} busyLabel="Modelling…" pct={qsmPct} cancelStages={['qsm']} secondary
+              title={qsmEnableBranches
+                ? (qsmBranchMethod === 'treeqsm'
+                    ? 'Slice the stem, then model the branches with TreeQSM (cover sets, segment hierarchy, cylinder chains); nothing is written until every tree is done'
+                    : 'Slice the stem, then fit one cylinder per branch component; nothing is written until every tree is done')
+                : 'Slice every segmented tree, fit circles and sum the volumes; nothing is written until every tree is done'} />
+            {qsmTotal != null && !qsmRunning && (
+              <Ok>
+                Stem volume <span className="mono">{qsmTotal.toFixed(3)} m³</span>
+                {qsmTotalStd != null && qsmTotalStd > 0 && <> ± <span className="mono">{(1.96 * qsmTotalStd).toFixed(3)}</span> (95 %)</>}
+                {' '}over {qsm?.size ?? 0} trees
+                {branchTotals && (
+                  <> · branches <span className="mono">{branchTotals.volume.toFixed(3)} m³</span> ({branchTotals.count} branches),
+                    total <span className="mono">{(qsmTotal + branchTotals.volume).toFixed(3)} m³</span></>
                 )}
-                {/* The QSM as files, as tubes in the view, and
-                    a QSM from other software beside it */}
-                <div className="flex gap-1">
-                  <button className="btn !h-7 flex-1 justify-center mono text-[10.5px]" disabled={!qsm || !dir || qsmRunning}
-                    title="Draw every tree's cylinders in the editor's view as tubes, coloured by how each was measured (green all round, yellow from one side, orange corrected, red a gap bridged)"
-                    onClick={() => { if (dir) void showQsmTubes(dir).then(r => setStatus(`QSM tubes of ${r.trees} trees added to the view (Survey → meshes)`)).catch(e => setError(e instanceof Error ? e.message : String(e))); }}>
+              </Ok>
+            )}
+            {where === 'qsm' && status && !qsmRunning && <Note>{status}</Note>}
+            {where === 'qsm' && error && <Err>{error}</Err>}
+            {/* The QSM as tubes in the view, as files, and a QSM from
+                other software beside it. */}
+            <div className="flex flex-wrap gap-x-3 gap-y-1">
+              {qsm && dir && !qsmRunning && (
+                <>
+                  <LinkBtn title="Draw every tree's cylinders in the editor's view as tubes, coloured by how each was measured (green all round, yellow from one side, orange corrected, red a gap bridged)"
+                    onClick={() => { if (dir) { setWhere('files'); setError(null); void showQsmTubes(dir).then(r => setStatus(`QSM tubes of ${r.trees} trees added to the view (Survey → meshes)`)).catch(e => setError(e instanceof Error ? e.message : String(e))); } }}>
                     Show tubes
-                  </button>
-                  <button className="btn !h-7 flex-1 justify-center mono text-[10.5px]" disabled={!qsm || !dir || qsmRunning}
-                    title="Write the QSM as open .qsm files with a .qsf manifest (read by other QSM software), an OBJ with one object per tree (Blender) and a PLY in world coordinates, into the dataset's qsm/ folder"
-                    onClick={() => { if (dir) void exportQsmFiles(dir).then(r => setStatus(`QSM written: ${r.trees} trees, ${r.files} files${r.qsf ? ` (${r.qsf})` : ''}${r.obj ? ` · OBJ relative to ${r.origin.map(v => v.toFixed(0)).join(' ')}` : ''}`)).catch(e => setError(e instanceof Error ? e.message : String(e))); }}>
+                  </LinkBtn>
+                  <LinkBtn title="Write the QSM as open .qsm files with a .qsf manifest (read by other QSM software), an OBJ with one object per tree (Blender) and a PLY in world coordinates, into the dataset's qsm/ folder"
+                    onClick={() => { if (dir) { setWhere('files'); setError(null); void exportQsmFiles(dir).then(r => setStatus(`QSM written: ${r.trees} trees, ${r.files} files${r.qsf ? ` (${r.qsf})` : ''}${r.obj ? ` · OBJ relative to ${r.origin.map(v => v.toFixed(0)).join(' ')}` : ''}`)).catch(e => setError(e instanceof Error ? e.message : String(e))); } }}>
                     Export .qsm
-                  </button>
-                  <button className="btn !h-7 flex-1 justify-center mono text-[10.5px]" disabled={qsmRunning}
-                    title="Open a .qsm or a .qsf from other QSM software (Arbor's among them) and draw it as tubes beside the cloud, coloured by its quality levels"
-                    onClick={() => { void openQsmFile().then(r => { if (r) setStatus(`Opened ${r.trees} trees (${r.edges} cylinders) as tubes${r.messages.length ? ` · ${r.messages.length} log messages` : ''}`); }).catch(e => setError(e instanceof Error ? e.message : String(e))); }}>
-                    Open .qsm…
-                  </button>
-                </div>
-                {qsmRunning && (
-                  <div className="w-full rounded-full overflow-hidden -mt-1.5" style={{ height: 4, background: 'var(--wash-3)' }}>
-                    <div style={{ width: `${Math.round(qsmPct * 100)}%`, height: '100%', background: 'var(--accent)', transition: 'width 0.2s' }} />
-                  </div>
-                )}
-                {qsmTotal != null && !qsmRunning && (
-                  <div className="mono text-[10px]" style={{ color: 'var(--text-dim)', lineHeight: 1.45 }}>
-                    Σ stem volume <span style={{ color: 'var(--accent)' }}>{qsmTotal.toFixed(3)} m³</span>
-                    {qsmTotalStd != null && qsmTotalStd > 0 && (
-                      <> ± <span style={{ color: 'var(--text)' }}>{(1.96 * qsmTotalStd).toFixed(3)}</span> <span style={{ color: 'var(--text-mute)' }}>(95 % CI)</span></>
-                    )}
-                    {' · '}{qsm?.size ?? 0} trees
-                    {qsm && (() => {
-                      let bv = 0, bc = 0;
-                      for (const t of qsm.values()) { bv += t.branchVolume ?? 0; bc += t.branchCount ?? 0; }
-                      if (bc === 0) return null;
-                      return (
-                        <div style={{ color: 'var(--text-mute)' }}>
-                          Σ branch volume <span style={{ color: 'var(--accent)' }}>{bv.toFixed(3)} m³</span> · {bc} branches
-                          {' · total '}<span style={{ color: 'var(--accent)' }}>{(qsmTotal + bv).toFixed(3)} m³</span>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
-              </div>
-            </details>
-          </div>
+                  </LinkBtn>
+                </>
+              )}
+              {!qsmRunning && (
+                <LinkBtn title="Open a .qsm or a .qsf from other QSM software (Arbor's among them) and draw it as tubes beside the cloud, coloured by its quality levels"
+                  onClick={() => { setWhere('files'); setError(null); void openQsmFile().then(r => { if (r) setStatus(`Opened ${r.trees} trees (${r.edges} cylinders) as tubes${r.messages.length ? ` · ${r.messages.length} log messages` : ''}`); }).catch(e => setError(e instanceof Error ? e.message : String(e))); }}>
+                  Open .qsm…
+                </LinkBtn>
+              )}
+            </div>
+            {outcome('files')}
+          </Section>
 
           {/* Biomass + carbon — derived live from the QSM volumes.
               Only meaningful once a QSM has been computed. */}
-          {qsm && (
-            <div className="pt-1" style={{ borderTop: '1px solid var(--line)' }}>
-              <details open>
-                <summary className="chip cursor-pointer" style={{ width: 'fit-content' }}>Biomass &amp; carbon</summary>
-                <div className="flex flex-col gap-2.5 mt-2">
-                  <div className="mono text-[9px]" style={{ color: 'var(--text-mute)', lineHeight: 1.45 }}>
-                    Woody biomass = each tree's species density × its (stem + branch) volume; carbon = biomass × carbon fraction; CO₂e = carbon × 44/12. Assign species per tree in Tree Review — anything unassigned uses the fallback below. Uncertainty combines the QSM volume CI with each tree's own density + carbon-fraction errors.
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <span className="chip" style={{ width: 'fit-content', margin: 0 }}>Fallback species</span>
-                    <select
-                      className="mono text-[11px] py-1 px-1.5 rounded-md outline-none"
-                      style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--line)', color: 'var(--text)' }}
-                      value={fallbackSpeciesKey}
-                      onChange={(e) => applyFallbackSpecies(e.target.value)}
-                    >
-                      {SPECIES_DENSITIES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-                      <option value="custom">Custom…</option>
-                    </select>
-                    {fallbackSpeciesKey !== 'custom' && (
-                      <span className="mono text-[8.5px]" style={{ color: 'var(--text-mute)' }}>
-                        {SPECIES_DENSITIES.find(s => s.key === fallbackSpeciesKey)?.source}
-                      </span>
-                    )}
-                    <span className="mono text-[8.5px]" style={{ color: 'var(--text-mute)', lineHeight: 1.4 }}>
-                      Used only for trees with no species assignment.
-                    </span>
-                  </div>
-                  <Num label="Wood density" unit="kg/m³" value={biomassParams.density} min={100} step={5}
-                       onChange={(v) => { setFallbackSpeciesKey('custom'); setBiomassParams(p => ({ ...p, density: v })); }}
-                       hint="Basic density: oven-dry mass / green volume. Fallback only — assigned trees use their own species." />
-                  <Num label="Density ±1σ" unit="kg/m³" value={biomassParams.densityStd} min={0} step={5}
-                       onChange={(v) => setBiomassParams(p => ({ ...p, densityStd: v }))}
-                       hint="Natural variation in density — feeds the fallback's biomass CI." />
-                  <Num label="Carbon fraction" unit="" value={biomassParams.carbonFraction} min={0.3} step={0.01}
-                       onChange={(v) => { setFallbackSpeciesKey('custom'); setBiomassParams(p => ({ ...p, carbonFraction: v })); }}
-                       hint="Carbon per oven-dry mass, fallback only. Boreal stemwood ≈ 0.50; IPCC 2006 default 0.47." />
-                  <Num label="Branch vol. ±" unit="%" value={biomassParams.branchUncFraction * 100} min={0} step={5}
-                       onChange={(v) => setBiomassParams(p => ({ ...p, branchUncFraction: v / 100 }))}
-                       hint="Relative uncertainty on branch volume, every tree regardless of species (branch QSM is noisier than the slice stem)." />
-                  {speciesMix.length > 0 && (
-                    <div className="flex flex-col gap-1">
-                      <span className="chip" style={{ width: 'fit-content', margin: 0 }}>Species mix</span>
-                      <div className="mono text-[10px] flex flex-col gap-0.5" style={{ color: 'var(--text-dim)' }}>
-                        {speciesMix.map(s => (
-                          <div key={s.key} className="flex items-center justify-between">
-                            <span>{s.label}</span>
-                            <span className="tnum" style={{ color: 'var(--text)' }}>{s.count}</span>
-                          </div>
-                        ))}
-                      </div>
+          {qsm ? (
+            <Section title="4 · Biomass and carbon">
+              <Note>Biomass is each tree's wood density × its stem and branch volume; carbon is a fraction of it, CO₂e carbon × 44/12. A tree with a species set in Tree review uses its own density; the rest use the fallback. Every number updates as you change it.</Note>
+              <label className="flex flex-col gap-1">
+                <span className="text-[12px]" style={{ color: 'var(--text-dim)' }}>Fallback species</span>
+                <Choice value={fallbackSpeciesKey} onChange={applyFallbackSpecies}
+                  options={[...SPECIES_DENSITIES.map(s => [s.key, s.label] as [string, string]), ['custom', 'Custom…']]} />
+              </label>
+              {fallbackSpeciesKey !== 'custom' && (
+                <Note>{SPECIES_DENSITIES.find(s => s.key === fallbackSpeciesKey)?.source}. Used only for trees with no species set.</Note>
+              )}
+              <Disclosure title="More options" open={moreBiomass} setOpen={setMoreBiomass} summary={biomassSummary}>
+                <Num label="Wood density" unit="kg/m³" value={biomassParams.density} min={100} step={5}
+                  onChange={(v) => { setFallbackSpeciesKey('custom'); setBiomassParams(p => ({ ...p, density: v })); }}
+                  hint="Basic density (oven-dry mass per green volume) of the fallback. Editing it switches to Custom." />
+                <Num label="Density ±1σ" unit="kg/m³" value={biomassParams.densityStd} min={0} step={5}
+                  onChange={(v) => setBiomassParams(p => ({ ...p, densityStd: v }))}
+                  hint="Natural variation in density, for the fallback's interval." />
+                <Num label="Carbon fraction" unit="" value={biomassParams.carbonFraction} min={0.3} step={0.01}
+                  onChange={(v) => { setFallbackSpeciesKey('custom'); setBiomassParams(p => ({ ...p, carbonFraction: v })); }}
+                  hint="Carbon per oven-dry mass, fallback only. Boreal stemwood ≈ 0.50; IPCC 2006 default 0.47." />
+                <Num label="Branch vol. ±" unit="%" value={branchUncPct} min={0} step={5}
+                  onChange={(v) => setBiomassParams(p => ({ ...p, branchUncFraction: v / 100 }))}
+                  hint="Uncertainty of branch volume, for every tree: a branch model is noisier than the stem." />
+              </Disclosure>
+              {speciesMix.length > 0 && (
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[12px]" style={{ color: 'var(--text-dim)' }}>Species mix</span>
+                  {speciesMix.map(s => (
+                    <div key={s.key} className="flex items-center justify-between text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
+                      <span>{s.label}</span>
+                      <span className="mono tnum" style={{ color: 'var(--text)' }}>{s.count}</span>
                     </div>
-                  )}
-                  {speciesBiomass && speciesBiomass.fallbackCount > 0 && (
-                    <div
-                      className="mono text-[10px] px-2 py-1.5 rounded-md"
-                      style={{ color: '#e6c068', background: 'rgba(230,192,104,0.10)', border: '1px solid color-mix(in oklch, #e6c068 45%, transparent)', lineHeight: 1.5 }}
-                    >
-                      ⚑ {speciesBiomass.fallbackCount} of {qsm.size} tree{qsm.size === 1 ? '' : 's'} {speciesBiomass.fallbackCount === 1 ? 'has' : 'have'} no species assigned — using the {SPECIES_DENSITIES.find(s => s.key === fallbackSpeciesKey)?.label ?? fallbackSpeciesKey} fallback density. Assign species in Tree Review for a fully species-aware estimate.
-                    </div>
-                  )}
-                  {biomassTotals && (
-                    <div className="mono text-[10px] mt-0.5 flex flex-col gap-0.5" style={{ color: 'var(--text-dim)', lineHeight: 1.5 }}>
-                      <div>Σ biomass <span style={{ color: 'var(--accent)' }}>{fmtMass(biomassTotals.biomass)}</span> ± {fmtMass(1.96 * biomassTotals.biomassStd)}</div>
-                      <div>Σ carbon <span style={{ color: 'var(--accent)' }}>{fmtMass(biomassTotals.carbon)}</span> ± {fmtMass(1.96 * biomassTotals.carbonStd)}</div>
-                      <div>Σ CO₂e <span style={{ color: 'var(--accent)' }}>{fmtMass(biomassTotals.co2e)}</span> ± {fmtMass(1.96 * biomassTotals.co2eStd)} <span style={{ color: 'var(--text-mute)' }}>(95 % CI)</span></div>
-                    </div>
-                  )}
+                  ))}
                 </div>
-              </details>
-            </div>
-          )}
-          {error && (
-            <div className="mono text-[10px] px-2 py-1.5 rounded-md" style={{ color: 'var(--danger, #e0506b)', background: 'rgba(224,80,107,0.10)', border: '1px solid color-mix(in oklch, var(--danger, #e0506b) 45%, transparent)', lineHeight: 1.5 }}>
-              {error}
-            </div>
+              )}
+              {speciesBiomass && speciesBiomass.fallbackCount > 0 && (
+                <Warn>
+                  {speciesBiomass.fallbackCount} of {qsm.size} tree{qsm.size === 1 ? '' : 's'} {speciesBiomass.fallbackCount === 1 ? 'has' : 'have'} no
+                  species and {speciesBiomass.fallbackCount === 1 ? 'uses' : 'use'} the {fallbackLabel} density. Set the species in Tree review for a species-aware estimate.
+                </Warn>
+              )}
+              <NextStep>The totals are in the cards on the right; the settings are shared with the Report panel.</NextStep>
+            </Section>
+          ) : (
+            <Section title="4 · Biomass and carbon">
+              <Note>Appears once the stems are modelled (step 3).</Note>
+            </Section>
           )}
         </aside>
 
         {/* Right — summary + table. */}
-        <main className="flex-1 min-w-0 flex flex-col p-4 gap-4 overflow-hidden">
+        <main className="flex-1 min-w-0 flex flex-col p-4 gap-3 overflow-hidden">
           {summary && (
             <div className="grid grid-cols-5 gap-2.5 shrink-0">
               <Stat label="Trees" value={summary.n.toLocaleString()} />
@@ -843,33 +761,34 @@ export default function MetricsModule() {
           )}
 
           <div className="flex-1 min-h-0 panel rounded-xl overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between px-4 py-2.5 hairline-b shrink-0">
-              <span className="chip" style={{ margin: 0 }}>{sorted ? `${sorted.length} trees` : 'Results'}</span>
-              <div className="flex items-center gap-2 min-w-0">
-                {status && !running && <span className="mono text-[10px] truncate" style={{ color: 'var(--accent)', maxWidth: 360 }} title={status}>✓ {status}</span>}
-                <button
-                  className="btn !h-7 !px-3 mono text-[11px] shrink-0"
-                  disabled={!sorted || sorted.length === 0 || !desktop?.saveCsvDialog}
-                  onClick={exportCsv}
-                  title="Export the table to a CSV file"
-                >
-                  Export CSV
-                </button>
-              </div>
+            <div className="flex items-center gap-3 px-4 py-2.5 hairline-b shrink-0">
+              <span className="text-[12.5px] font-semibold shrink-0" style={{ color: 'var(--text)' }}>{sorted ? `${sorted.length.toLocaleString()} trees` : 'Trees'}</span>
+              {sorted && sorted.length > 0 && <span className="text-[11px] truncate" style={{ color: 'var(--text-mute)' }}>{tableHint}</span>}
+              <div className="flex-1" />
+              {where === 'csv' && status && <span className="text-[11.5px] truncate min-w-0" style={{ color: 'var(--accent)', maxWidth: 420 }} title={status}>✓ {status}</span>}
+              {where === 'csv' && error && <span className="text-[11.5px] truncate min-w-0" style={{ color: 'var(--danger, #e0506b)', maxWidth: 420 }} title={error}>{error}</span>}
+              <button
+                className="btn !h-8 !px-3 text-[12px] shrink-0"
+                disabled={!sorted || sorted.length === 0 || !desktop?.saveCsvDialog}
+                onClick={exportCsv}
+                title="Write the table, in its current order, one row per tree, to a CSV file"
+              >
+                Export CSV…
+              </button>
             </div>
 
             {!sorted ? (
-              <div className="flex-1 flex items-center justify-center mono text-[11.5px] px-6 text-center" style={{ color: 'var(--text-mute)', lineHeight: 1.6 }}>
-                {running ? 'Measuring every tree…' : 'Pick a dataset and compute to see per-tree height, DBH, basal area and crown size. Classify ground + segment trees in the Editor first.'}
+              <div className="flex-1 flex items-center justify-center text-[12.5px] px-6 text-center" style={{ color: 'var(--text-mute)', lineHeight: 1.6 }}>
+                {running ? 'Measuring every tree…' : 'Pick a dataset and press Measure the trees: every tree\'s height, DBH, basal area and crown appear here. Classify the ground and segment the trees in the Editor first.'}
               </div>
             ) : sorted.length === 0 ? (
-              <div className="flex-1 flex items-center justify-center mono text-[11.5px] px-6 text-center" style={{ color: 'var(--text-mute)' }}>
-                No segmented trees found — segment trees in the Editor's Tree Review panel first.
+              <div className="flex-1 flex items-center justify-center text-[12.5px] px-6 text-center" style={{ color: 'var(--text-mute)' }}>
+                No segmented trees found. Segment the trees in the Editor (Auto-segment, Tree review) first.
               </div>
             ) : (
               <div className="flex-1 min-h-0 overflow-auto scroll-thin">
                 <table className="w-full border-collapse">
-                  <thead className="sticky top-0 z-10" style={{ background: 'rgba(12,18,15,0.96)', backdropFilter: 'blur(6px)' }}>
+                  <thead className="sticky top-0 z-10" style={{ background: 'var(--bg)' }}>
                     <tr>
                       <Th label="Tree" k="treeId" sort={sort} onSort={toggleSort} left />
                       <Th label="Height" unit="m" k="height" sort={sort} onSort={toggleSort} />
@@ -878,38 +797,20 @@ export default function MetricsModule() {
                       <Th label="Crown" unit="m²" k="crownArea" sort={sort} onSort={toggleSort} />
                       <Th label="Crown ⌀" unit="m" k="crownDiameter" sort={sort} onSort={toggleSort} />
                       <Th label="Points" k="count" sort={sort} onSort={toggleSort} />
-                      {stems && (
-                        <th className="px-3 py-2 text-right" style={{ borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap' }}>
-                          <span className="mono text-[10px] uppercase" style={{ color: 'var(--text-mute)', letterSpacing: '0.04em' }}>Stem inliers</span>
-                        </th>
-                      )}
+                      {stems && <PlainTh label="Stem inliers" title="Bark points the refined stem fit rests on" />}
                       {qsm && (
                         <>
-                          <th className="px-3 py-2 text-right" style={{ borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap' }}>
-                            <span className="mono text-[10px] uppercase" style={{ color: 'var(--text-mute)', letterSpacing: '0.04em' }}>Stem vol m³</span>
-                          </th>
-                          <th className="px-3 py-2 text-right" style={{ borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap' }}>
-                            <span className="mono text-[10px] uppercase" style={{ color: 'var(--text-mute)', letterSpacing: '0.04em' }} title="95 % confidence half-width on stem volume (= 1.96·σ from per-slice RMSE / √n).">± 95 % CI</span>
-                          </th>
+                          <PlainTh label="Stem vol m³" />
+                          <PlainTh label="± 95 % CI" title="95 % confidence half-width on stem volume (= 1.96·σ from per-slice RMSE / √n)." />
                           {hasBranches && (
                             <>
-                              <th className="px-3 py-2 text-right" style={{ borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap' }}>
-                                <span className="mono text-[10px] uppercase" style={{ color: 'var(--text-mute)', letterSpacing: '0.04em' }} title="Sum of primary-branch cylinder volumes (PCA cylinders, m³).">Branch m³</span>
-                              </th>
-                              <th className="px-3 py-2 text-right" style={{ borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap' }}>
-                                <span className="mono text-[10px] uppercase" style={{ color: 'var(--text-mute)', letterSpacing: '0.04em' }} title="Stem + branch (m³).">Total m³</span>
-                              </th>
+                              <PlainTh label="Branch m³" title="Sum of primary-branch cylinder volumes (m³)." />
+                              <PlainTh label="Total m³" title="Stem + branch (m³)." />
                             </>
                           )}
-                          <th className="px-3 py-2 text-right" style={{ borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap' }}>
-                            <span className="mono text-[10px] uppercase" style={{ color: 'var(--text-mute)', letterSpacing: '0.04em' }} title="Radius-weighted mean angular coverage across slices (0..1). 1.0 = fully encircled stem.">Conf.</span>
-                          </th>
-                          <th className="px-3 py-2 text-right" style={{ borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap' }}>
-                            <span className="mono text-[10px] uppercase" style={{ color: 'var(--text-mute)', letterSpacing: '0.04em' }} title="Above-stump woody biomass = density × (stem + branch volume).">Biomass</span>
-                          </th>
-                          <th className="px-3 py-2 text-right" style={{ borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap' }}>
-                            <span className="mono text-[10px] uppercase" style={{ color: 'var(--text-mute)', letterSpacing: '0.04em' }} title="CO₂-equivalent = biomass × carbon fraction × 44/12.">CO₂e</span>
-                          </th>
+                          <PlainTh label="Conf." title="How completely the stem was seen: radius-weighted mean angular coverage across slices. 100 % = fully encircled." />
+                          <PlainTh label="Biomass" title="Above-stump woody biomass = density × (stem + branch volume)." />
+                          <PlainTh label="CO₂e" title="CO₂-equivalent = biomass × carbon fraction × 44/12." />
                         </>
                       )}
                     </tr>
@@ -935,19 +836,19 @@ export default function MetricsModule() {
                             background: taperOpen ? 'color-mix(in oklch, var(--accent) 6%, transparent)' : undefined,
                           }}
                           onClick={() => q && setExpandedTaperId(taperOpen ? null : t.treeId)}
-                          title={q ? 'Click to toggle the taper sparkline' : undefined}
+                          title={q ? 'Click to show or hide the stem taper' : undefined}
                         >
                           <td className="px-3 py-1.5">
                             <span className="flex items-center gap-2">
                               <span style={{ width: 9, height: 9, borderRadius: 2, background: `rgb(${r},${g},${b})`, boxShadow: '0 0 0 1px rgba(255,255,255,0.15)', flexShrink: 0 }} />
-                              <span className="mono text-[11px]" style={{ color: 'var(--text)' }}>{t.treeId}</span>
+                              <span className="mono text-[11.5px]" style={{ color: 'var(--text)' }}>{t.treeId}</span>
                             </span>
                           </td>
                           <Td>{fmt(t.height, 1)}</Td>
-                          <td className="px-3 py-1.5 text-right mono text-[11px] tnum" style={{ color: 'var(--text-dim)' }}>
+                          <td className="px-3 py-1.5 text-right mono text-[11.5px] tnum" style={{ color: 'var(--text-dim)' }}>
                             {Number.isFinite(t.dbh) ? (
                               <span className="inline-flex items-center gap-1 justify-end">
-                                {refined && <span title={`RANSAC fit · RMSE ${f!.rmse.toFixed(3)} m`} style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--accent)' }} />}
+                                {refined && <span title={`Refined by the stem fit (RANSAC) · RMSE ${f!.rmse.toFixed(3)} m`} style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--accent)' }} />}
                                 {fmt(t.dbh * 100, 1)}
                               </span>
                             ) : <Dash />}
@@ -960,30 +861,30 @@ export default function MetricsModule() {
                           {qsm && (
                             <>
                               <Td>{q && Number.isFinite(q.stemVolume) ? fmt(q.stemVolume, 3) : <Dash />}</Td>
-                              <td className="px-3 py-1.5 text-right mono text-[11px] tnum" style={{ color: 'var(--text-mute)' }} title={q ? `σ ${q.stemVolumeStd.toFixed(4)} m³ · 95 % CI ± ${q.stemVolumeCi95.toFixed(4)} m³` : undefined}>
+                              <td className="px-3 py-1.5 text-right mono text-[11.5px] tnum" style={{ color: 'var(--text-mute)' }} title={q ? `σ ${q.stemVolumeStd.toFixed(4)} m³ · 95 % CI ± ${q.stemVolumeCi95.toFixed(4)} m³` : undefined}>
                                 {q && q.stemVolumeCi95 > 0 ? `± ${q.stemVolumeCi95.toFixed(3)}` : <Dash />}
                               </td>
                               {hasBranches && (
                                 <>
-                                  <td className="px-3 py-1.5 text-right mono text-[11px] tnum" style={{ color: 'var(--text-dim)' }} title={q ? `${q.branchCount} branches` : undefined}>
+                                  <td className="px-3 py-1.5 text-right mono text-[11.5px] tnum" style={{ color: 'var(--text-dim)' }} title={q ? `${q.branchCount} branches` : undefined}>
                                     {q && q.branchCount > 0 ? fmt(q.branchVolume, 3) : <Dash />}
                                   </td>
-                                  <td className="px-3 py-1.5 text-right mono text-[11px] tnum" style={{ color: 'var(--text)' }}>
+                                  <td className="px-3 py-1.5 text-right mono text-[11.5px] tnum" style={{ color: 'var(--text)' }}>
                                     {q && Number.isFinite(q.totalVolume) ? fmt(q.totalVolume, 3) : <Dash />}
                                   </td>
                                 </>
                               )}
-                              <td className="px-3 py-1.5 text-right mono text-[11px] tnum" style={{ color: q ? confColor(q.confidence) : 'var(--text-mute)' }} title={q ? `${q.acceptedSlices} accepted · ${q.rejectedSlices} rejected · ${(q.completeness * 100).toFixed(0)}% height coverage` : undefined}>
+                              <td className="px-3 py-1.5 text-right mono text-[11.5px] tnum" style={{ color: q ? confColor(q.confidence) : 'var(--text-mute)' }} title={q ? `${q.acceptedSlices} accepted · ${q.rejectedSlices} rejected · ${(q.completeness * 100).toFixed(0)}% height coverage` : undefined}>
                                 {q ? `${(q.confidence * 100).toFixed(0)}%` : <Dash />}
                               </td>
                               {(() => {
                                 const bm = biomass?.get(t.treeId);
                                 return (
                                   <>
-                                    <td className="px-3 py-1.5 text-right mono text-[11px] tnum" style={{ color: 'var(--text-dim)' }} title={bm ? `±${fmtMass(1.96 * bm.biomassStd)} (95 % CI)` : undefined}>
+                                    <td className="px-3 py-1.5 text-right mono text-[11.5px] tnum" style={{ color: 'var(--text-dim)' }} title={bm ? `±${fmtMass(1.96 * bm.biomassStd)} (95 % CI)` : undefined}>
                                       {bm ? fmtMass(bm.biomass) : <Dash />}
                                     </td>
-                                    <td className="px-3 py-1.5 text-right mono text-[11px] tnum" style={{ color: 'var(--text-dim)' }} title={bm ? `±${fmtMass(1.96 * bm.co2eStd)} (95 % CI)` : undefined}>
+                                    <td className="px-3 py-1.5 text-right mono text-[11.5px] tnum" style={{ color: 'var(--text-dim)' }} title={bm ? `±${fmtMass(1.96 * bm.co2eStd)} (95 % CI)` : undefined}>
                                       {bm ? fmtMass(bm.co2e) : <Dash />}
                                     </td>
                                   </>
@@ -994,7 +895,7 @@ export default function MetricsModule() {
                         </tr>
                         {taperOpen && q && (
                           <tr>
-                            <td colSpan={colSpan} style={{ background: 'rgba(0,0,0,0.18)', padding: '12px 16px', borderBottom: '1px solid var(--line)' }}>
+                            <td colSpan={colSpan} style={{ background: 'var(--wash-1)', padding: '12px 16px', borderBottom: '1px solid var(--line)' }}>
                               <TreeTaperSparkline tree={q} />
                             </td>
                           </tr>
@@ -1023,25 +924,16 @@ function Page({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="chip mb-1.5">{label}</div>
-      {children}
-    </div>
-  );
-}
-
 function Stat({ label, value, unit, sub, warn }: { label: string; value: string; unit?: string; sub?: string; warn?: boolean }) {
-  const warnColor = '#e6c068';
+  const warnColor = 'var(--warn, #e6c068)';
   return (
-    <div className="panel rounded-lg px-3 py-2.5" style={warn ? { borderColor: 'color-mix(in oklch, #e6c068 45%, transparent)' } : undefined}>
-      <div className="mono text-[9.5px] uppercase" style={{ color: 'var(--text-mute)', letterSpacing: '0.06em' }}>{label}</div>
+    <div className="panel rounded-lg px-3 py-2.5 min-w-0" style={warn ? { borderColor: 'color-mix(in oklch, #e6c068 45%, transparent)' } : undefined}>
+      <div className="text-[11.5px] truncate" style={{ color: 'var(--text-mute)' }}>{label}</div>
       <div className="flex items-baseline gap-1 mt-0.5">
         <span className="text-[18px] font-semibold tnum" style={{ color: warn ? warnColor : 'var(--text)' }}>{value}</span>
-        {unit && <span className="mono text-[10px]" style={{ color: 'var(--text-dim)' }}>{unit}</span>}
+        {unit && <span className="text-[11.5px]" style={{ color: 'var(--text-dim)' }}>{unit}</span>}
       </div>
-      {sub && <div className="mono text-[9px] mt-0.5" style={{ color: warn ? warnColor : 'var(--text-mute)' }}>{sub}</div>}
+      {sub && <div className="text-[11px] mt-0.5 truncate" style={{ color: warn ? warnColor : 'var(--text-mute)' }} title={sub}>{sub}</div>}
     </div>
   );
 }
@@ -1053,17 +945,27 @@ function Th({ label, unit, k, sort, onSort, left }: { label: string; unit?: stri
       className={`px-3 py-2 ${left ? 'text-left' : 'text-right'} cursor-pointer select-none`}
       style={{ borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap' }}
       onClick={() => onSort(k)}
+      title="Sort by this column; again to reverse"
     >
-      <span className="inline-flex items-center gap-1 mono text-[10px] uppercase" style={{ color: active ? 'var(--accent)' : 'var(--text-mute)', letterSpacing: '0.04em' }}>
-        {label}{unit && <span style={{ opacity: 0.7 }}>({unit})</span>}
+      <span className="inline-flex items-center gap-1 text-[11.5px] font-medium" style={{ color: active ? 'var(--accent)' : 'var(--text-dim)' }}>
+        {label}{unit && <span style={{ opacity: 0.7, fontWeight: 400 }}>({unit})</span>}
         <span style={{ width: 8, opacity: active ? 1 : 0.25 }}>{active ? (sort.dir === 1 ? '▲' : '▼') : '↕'}</span>
       </span>
     </th>
   );
 }
 
+/** A column heading that does not sort. */
+function PlainTh({ label, title }: { label: string; title?: string }) {
+  return (
+    <th className="px-3 py-2 text-right" style={{ borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap' }} title={title}>
+      <span className="text-[11.5px] font-medium" style={{ color: 'var(--text-dim)' }}>{label}</span>
+    </th>
+  );
+}
+
 function Td({ children, muted }: { children: React.ReactNode; muted?: boolean }) {
-  return <td className="px-3 py-1.5 text-right mono text-[11px] tnum" style={{ color: muted ? 'var(--text-mute)' : 'var(--text-dim)' }}>{children}</td>;
+  return <td className="px-3 py-1.5 text-right mono text-[11.5px] tnum" style={{ color: muted ? 'var(--text-mute)' : 'var(--text-dim)' }}>{children}</td>;
 }
 
 function Dash() { return <span style={{ color: 'var(--text-mute)' }}>—</span>; }
@@ -1077,52 +979,6 @@ function confColor(c: number): string {
   if (c >= 0.55) return '#e6c068';
   return '#ffb4be';
 }
-
-function Num({ label, unit, value, min, step, onChange, hint, compact }: {
-  label: string; unit: string; value: number; min: number; step: number;
-  onChange: (v: number) => void; hint?: string; compact?: boolean;
-}) {
-  return (
-    <div className={compact ? 'flex-1' : ''}>
-      <div className="flex items-center justify-between gap-2">
-        {label && <span className="mono text-[10.5px]" style={{ color: 'var(--text)' }}>{label}</span>}
-        <div className="flex items-center gap-1 flex-1 justify-end">
-          <input
-            type="number" value={value} min={min} step={step}
-            onChange={(e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) onChange(Math.max(min, v)); }}
-            className="mono text-[11.5px] py-1 px-2 rounded-md text-right"
-            style={{ ...inputStyle, width: compact ? 56 : 64 }}
-          />
-          {unit && <span className="mono text-[9px]" style={{ color: 'var(--text-mute)', width: 14 }}>{unit}</span>}
-        </div>
-      </div>
-      {hint && <div className="mono text-[8.5px] mt-0.5" style={{ color: 'var(--text-mute)', lineHeight: 1.3 }}>{hint}</div>}
-    </div>
-  );
-}
-
-function Checkbox({ checked, onChange }: { checked: boolean; onChange: (b: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(!checked)}
-      className="rounded-sm flex items-center justify-center transition-all shrink-0"
-      style={{ width: 14, height: 14, background: checked ? 'var(--accent)' : 'rgba(0,0,0,0.3)', border: `1px solid ${checked ? 'var(--accent)' : 'var(--line-strong)'}` }}
-      aria-pressed={checked}
-    >
-      {checked && (
-        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="#06140d" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5L6.5 12L13 4" /></svg>
-      )}
-    </button>
-  );
-}
-
-const inputStyle: React.CSSProperties = {
-  background: 'rgba(0,0,0,0.3)',
-  border: '1px solid var(--line)',
-  color: 'var(--text)',
-  outline: 'none',
-};
 
 function fmt(n: number, dp: number): string {
   if (!Number.isFinite(n)) return '—';

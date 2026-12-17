@@ -120,7 +120,7 @@ export default function BranchSectionView({ pts, jaws, circle, onJawDrag, size =
       })}
       {/* Scale bar. */}
       <line x1={10} y1={size - 12} x2={10 + (scaleMm / 1000) * k} y2={size - 12} stroke="var(--text)" strokeWidth={2} />
-      <text x={10} y={size - 17} fontSize={10} fill="var(--text-dim)" className="mono">{scaleMm} mm</text>
+      <text x={10} y={size - 17} fontSize={11} fill="var(--text-dim)" className="mono">{scaleMm} mm</text>
     </svg>
   );
 }

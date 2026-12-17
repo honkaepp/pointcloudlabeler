@@ -63,11 +63,11 @@ A demo dataset is on Zenodo: [doi.org/10.5281/zenodo.22810788](https://doi.org/1
 2. **Answer the import dialog.** Set the **Scanner**: **TLS** for a scan from a tripod, **MLS** for a mobile or handheld one. If the file already carries tree ids, **Labels** says which column holds them — a column with a familiar name (\`tree_id\`, \`instance\`…) is found for you; in a text file it is under **Fields**. Press **Import**. See [Opening data](help:opening-data).
 3. **Wait for the conversion.** The cloud is converted once into the project — a few minutes for a typical plot — and opens in the editor. The first time a cloud opens, a short tour of the editor starts; you can stop it at any time, and **Help → Take the Tour** runs it again.
 4. **Look around.** Left-drag rotates, right-drag pans, the wheel zooms, [[view.top]] looks straight down. In the **Display** panel try a **Look** such as *Canopy height* or *Tree review*. See [Moving around the cloud](help:navigation) and [Display](help:display).
-5. **Classify the ground.** Open **Terrain** in the EDIT group, choose **PMF** for fairly flat ground or **CSF** for hilly ground, and press **Classify ground**. Press **Compute DTM · DSM · CHM** there too if you want the terrain rasters. Every height later is measured from this ground. See [Terrain](help:ground).
-6. **Find the trees.** Open **Auto-segment**. For a terrestrial or mobile scan, use the **Forest — stems to trees** drawer and press **Find stems and trees**; for a cloud seen from above, use **Tree crowns** (CHM watershed). A run replaces every tree id, so skip it on a cloud that already carries a segmentation you want to keep. See [Auto-segment](help:segment).
+5. **Classify the ground.** Open **Terrain** in the EDIT group, choose **Morphological** for fairly flat ground or **Cloth** for hilly ground, and press **Find the ground**. Press **Make terrain models** there too if you want the terrain rasters. Every height later is measured from this ground. See [Terrain](help:ground).
+6. **Find the trees.** Open **Auto-segment**. For a terrestrial or mobile scan, pick **Stems to trees** and press **Find stems and trees**; for a cloud seen from above, pick **Crowns from canopy** (CHM watershed). A run replaces every tree id, so skip it on a cloud that already carries a segmentation you want to keep. See [Auto-segment](help:segment).
 7. **Review the trees.** Open **QC** for the trees most likely to be wrong, and **Tree review** to step through them one by one. To fix one, switch to Edit mode with [[mode.toggle]], lasso the wrong points, and press [[edit.assign]] to give them the active tree id; [[edit.newTree]] starts a new tree and [[edit.undo]] undoes. See [QC](help:qc), [Tree review](help:review), [Selecting points](help:selection) and [Tree ids and labels](help:labels).
 8. **Save.** Press [[file.save]]. The edits are kept beside the dataset, and the other tabs read what is saved. See [Saving, undo and where edits live](help:saving).
-9. **Measure every tree.** Open the **Metrics** tab, pick the dataset and press **Compute metrics**. For better diameters open **Stem fit · RANSAC** and press **Refine DBH (RANSAC)**; for volume open **Stem QSM · taper + volume** and press **Compute QSM**; then check the species in **Biomass & carbon**. See [The Metrics tab](help:metrics-module).
+9. **Measure every tree.** Open the **Metrics** tab, pick the dataset and press **Measure the trees**. For better diameters press **Refine the diameters**; for volume press **Model the stems** under **3 · Stem volume**; then check the species in **4 · Biomass and carbon**. See [The Metrics tab](help:metrics-module).
 10. **Export the table.** Press **Export CSV** above the table. The file has one row per tree: height, DBH and how it was measured, basal area, crown, the stem's position and lean, and — once computed — stem volume, biomass, carbon and CO₂e with their 95 % intervals.
 
 ## Where to go next
@@ -215,13 +215,13 @@ Across the very top: the project's name (click it to rename the project, see [Pr
 
 ## The top bar
 
-- The project and dataset names, with **•** after them while there are unsaved edits, and the dataset's point count. *working…* shows while a long job runs.
-- The mode chip, **CAMERA** or **EDIT**: what a left-drag in the view does. Click it or press [[mode.toggle]]. See [Selecting points](help:selection).
+- The open dataset's name and its point count, with **● unsaved** while there are unsaved edits (the project is named in the tab bar above). *working…* shows while a long job runs.
+- The mode switch, **Camera** or **Edit**: what a left-drag in the view does. Click it or press [[mode.toggle]]. See [Selecting points](help:selection).
 - **Search…** opens the [command palette](help:command-palette), as does [[view.palette]].
 - **? Help** opens this guide, as does [[help.open]].
 - **✕ Close** closes the dataset and returns to the start view, asking first if edits are unsaved.
 
-With no dataset open the view shows the start view: **Open data…**, **Open folder…** and the project's recent datasets.
+With no dataset open the view shows the start view: **Open data…**, **Open folder…** and the project's datasets.
 
 ## The activity bar
 
@@ -231,8 +231,8 @@ The bar on the left opens the panels: click an icon to open its panel, click it 
 |---|---|
 | **VIEW** | Display, Filters, Layers, Views & video, Cross-section slab, Scan inspection |
 | **EDIT** | Tools, History, Auto-segment, Terrain, Tree review, Branches, Subset / extract |
-| **MEASURE** | Survey, Height, Virtual caliper, Click-to-measure-tree, Stems, Stem centerline extraction, Stem taper, Plot boundary + expansion factors |
-| **ANALYSE** | QC, Point QC, Rescan advisor, Field-data validation, Forestry density metrics, Stem bucking, Thinning simulator, One-click report |
+| **MEASURE** | Survey, Height, Virtual caliper, Click-to-measure-tree, Stems, Stem centerlines, Stem taper, Plot boundary |
+| **ANALYSE** | QC flags, Point QC, Rescan advisor, Field validation, Density metrics, Stem bucking, Thinning simulator, Report |
 | **COMPARE** | Cloud registration, Fine registration, M3C2, Tree growth, Tree Skeleton Transfer, ALS ↔ TLS join |
 
 **Keyboard shortcuts** sits at the bottom of the bar (see [Keyboard shortcuts](help:keys)). VIEW and EDIT start open and the others folded; the bar remembers what you fold. A folded group's header lights up while one of its panels is open, and **Filters** shows how many filters are on.
@@ -243,7 +243,7 @@ The bar starts **wide**, each tool's name beside its icon. **«** at its top nar
 
 The panels float over the view. Each has a title bar:
 
-- **Drag** the title bar to move the panel. It stays where you put it, also the next time.
+- **Drag** the title bar to move the panel. It stays where you put it, also the next time. A panel you have not moved opens at the top of the view, beside the panels already open, where it does not cover them.
 - The **caret** at its left, or a double-click on the title, folds the panel down to its title bar; its settings are kept.
 - **?** opens the panel's own page in this guide.
 - **✕** hides the panel; the activity bar opens it again.
@@ -263,11 +263,11 @@ The cloud fills the rest of the window; see [Moving around the cloud](help:navig
 | Field | Shows |
 |---|---|
 | **cursor** | X, Y and Z of the point under the mouse, once the mouse rests. |
-| **visible** | Points drawn now / points loaded. |
+| **drawn** | Points drawn now / points loaded. |
 | **nodes** | Octree nodes drawn / loaded, and (+n) still loading. |
 | **selection** | Selected points, or *none*; *partial — zoom in* when a shape reached further than one pass reads. |
 | **filters** | Shown while filters are on; click it to open **Filters**. |
-| **total** | The dataset's points and tiles. |
+| **total** | The dataset's points, and the octree files they are in. |
 | **fps** | Frames drawn per second. |
 
 While a run rewrites the dataset, *● rewriting dataset — editing paused* shows at its left and editing waits. Above the status bar a banner shows an import's or export's progress and result; an export can be cancelled there. Notices — a finished job, a file that could not be opened — appear at the bottom right.
@@ -312,7 +312,7 @@ The **scale bar** beside the gizmo shows a round length. In a parallel view it h
 
 ## A quick distance
 
-[[mode.measure]], or **Measure** in the **Tools** panel, measures between two clicked points: the 3D distance with its horizontal and vertical parts. A drag still turns the view, a third click starts a new measurement, and [[mode.measure]] again ends it. While it is on, nothing is selected. For heights, stems, lines and areas, use the **Measure** group: see [Height](help:height) and [Survey](help:survey).
+[[mode.measure]], or **Measure a distance** in the **Tools** panel, measures between two clicked points: the 3D distance with its horizontal and vertical parts. A drag still turns the view, a third click starts a new measurement, and [[mode.measure]] again ends it. While it is on, nothing is selected. For heights, stems, lines and areas, use the **Measure** group: see [Height](help:height) and [Survey](help:survey).
 
 ## How much is drawn
 
@@ -336,11 +336,11 @@ A left-drag in the view either turns the camera or selects, depending on the mod
 - **Camera** — left-drag rotates; nothing can be selected.
 - **Edit** — left-drag draws a selection shape. Shift + left-drag still rotates, right-drag pans and the wheel zooms, so the camera is always within reach.
 
-Switch with [[mode.toggle]], with the **CAMERA / EDIT** chip in the top bar, or under **Mode** in the **Tools** panel. In either mode, Shift + click on a point makes its tree the **active** tree id (in a deadwood colour mode, its deadwood id). While **Measure** is on, nothing is selected.
+Switch with [[mode.toggle]], with the **CAMERA / EDIT** chip in the top bar, or under **1 · Mode** in the **Tools** panel. In either mode, Shift + click on a point makes its tree the **active** tree id (in a deadwood colour mode, its deadwood id). While measuring, nothing is selected.
 
 ## Shapes
 
-Choose the shape under **Tools → Selection**:
+Choose the shape under **Tools → 2 · Select**:
 
 - **Lasso** (the default) — hold the left button and draw freely; release to close the shape.
 - **Rect** — drag a rectangle.
@@ -368,15 +368,15 @@ Each new shape **adds** to the selection, so you can build one up from several. 
 | Give it the active tree id | [[edit.assign]], or **Assign** in **Tools** |
 | Set it back to unassigned (tree id 0) | [[edit.reset]], or **Reset** |
 | Label it stem, branch or leaf | [[edit.semStem]], [[edit.semBranch]], [[edit.semLeaf]]; [[edit.semUnlabel]] removes the label |
-| Label it as standing or laying deadwood | **Assign** under **Tools → Deadwood** |
-| Delete it | [[edit.delete]], or **Delete** under **Tools → Points**: hidden from the view and left out of every export and analysis; **Restore** brings it back |
+| Label it as standing or lying deadwood | **Assign** under **Tools → 3 · Label → Deadwood** |
+| Delete it | [[edit.delete]], or **Delete** under **Tools → Delete points**: hidden from the view and left out of every export and analysis; **Restore** brings it back |
 | Split it off as a new tree | **Tree review**; see [Tree review](help:review) |
 | Make it a branch or a stem to measure | **New branch from selection** in [Branches](help:branches); **Cut stem from selection** in [Stems](help:stems) |
 | Just clear it | [[edit.clearSelection]], or **Deselect** |
 
 Assign, Reset and the labels clear the selection once they apply, so you see the result. [[edit.undo]] brings back both the old labels and the selection, ready for the right button. Nothing here touches your source file; see [Saving, undo and where edits live](help:saving).
 
-> A typical fix: switch to Edit, lasso the points that belong to another tree, make that tree the active one (Shift + click one of its points, or type its id in **Tools → Tree id**) and press [[edit.assign]]. More in [Tree ids and labels](help:labels).`,
+> A typical fix: switch to Edit, lasso the points that belong to another tree, make that tree the active one (Shift + click one of its points, or type its id under **Tools → 3 · Label**) and press [[edit.assign]]. More in [Tree ids and labels](help:labels).`,
   },
   {
     id: 'labels',
@@ -398,9 +398,9 @@ Change the colour mode in the **Display** panel, or press [[colour.tree_id]] for
 
 ## Tree ids
 
-A tree id is a whole number. **0 means unassigned**: points no tree owns, drawn grey. In **Tree id** mode every tree gets a colour of its own, and the **active tree** — the id the tools give — is drawn in the highlight colour (magenta by default; change it with **highlight** under **Tools → Tree id**).
+A tree id is a whole number. **0 means unassigned**: points no tree owns, drawn grey. In **Tree id** mode every tree gets a colour of its own, and the **active tree** — the id the tools give — is drawn in the highlight colour (magenta by default; change it with **Highlight colour** under **Tools → 3 · Label → More options**).
 
-- Set the active id with the stepper under **Tools → Tree id**, or Shift + click a point of the tree.
+- Set the active id with the stepper under **Tools → 3 · Label**, or Shift + click a point of the tree.
 - [[edit.newTree]], or **+ New**, makes the active id the next unused one, for a tree that has none yet.
 - Select points and press [[edit.assign]] (**Assign**) to give them the active id, or [[edit.reset]] (**Reset**) to set them back to 0.
 - **Reset every tree_id** clears the whole segmentation, after asking. It is written to disk at once and empties the undo history.
@@ -409,13 +409,13 @@ A tree id is a whole number. **0 means unassigned**: points no tree owns, drawn 
 
 ## Stem, branch and leaf
 
-The semantic label tells wood from foliage: **1 stem, 2 branch, 4 leaf**. The codes mean the same everywhere — the forest pass and the **Leaf–wood** drawer in Auto-segment, the RANSAC stem fit in the Metrics tab, the keys, and the \`semantic_class\` column of an export. In **Semantic** mode stems are brown, branches tan and leaves green.
+The semantic label tells wood from foliage: **1 stem, 2 branch, 4 leaf**. The codes mean the same everywhere — the forest pass and **Leaf and wood** in Auto-segment, the RANSAC stem fit in the Metrics tab, the keys, and the \`semantic_class\` column of an export. In **Semantic** mode stems are brown, branches tan and leaves green.
 
-To label by hand, choose **Semantic** under **Tools → Edit**, select points and press **Stem**, **Branch** or **Leaf**, or **Unlabel** to remove the label. The keys [[edit.semStem]], [[edit.semBranch]], [[edit.semLeaf]] and [[edit.semUnlabel]] do the same in any colour mode; in **Semantic** mode [[edit.assign]] labels stem and [[edit.reset]] removes the label. Leaf labels matter later: the QSM fits stems and branches to the wood only. (Among your saved edits a removed label is stored as code 3, "cleared"; it is not a class, and an export writes such a point as unlabelled, 0.)
+To label by hand, choose **Semantic** under **Tools → 3 · Label**, select points and press **Stem**, **Branch** or **Leaf**, or **Unlabel** to remove the label. The keys [[edit.semStem]], [[edit.semBranch]], [[edit.semLeaf]] and [[edit.semUnlabel]] do the same in any colour mode; in **Semantic** mode [[edit.assign]] labels stem and [[edit.reset]] removes the label. Leaf labels matter later: the QSM fits stems and branches to the wood only. (Among your saved edits a removed label is stored as code 3, "cleared"; it is not a class, and an export writes such a point as unlabelled, 0.)
 
 ## Deadwood
 
-A dataset imported with **Create standing & laying deadwood columns**, or given them later in **Auto-segment**, carries two more ids: **standing** deadwood (snags and dead standing trees) and **laying** deadwood (fallen logs). Choose **Deadwood** under **Tools → Edit**, pick **Standing** or **Laying**, set the id (**+ New** gives the next unused one), select a trunk or a log and press **Assign**; **Clear** sets the selection back to none. Shift + click an existing one to make it active again. Laying deadwood can also be detected in **Auto-segment**. The two export as the \`standing_deadwood\` and \`laying_deadwood\` columns.
+A dataset imported with **Create standing & laying deadwood columns**, or given them later in **Auto-segment**, carries two more ids: **standing** deadwood (snags and dead standing trees) and **lying** deadwood (fallen logs). Choose **Deadwood** under **Tools → 3 · Label**, pick **Standing** or **Lying**, set the id (**+ New** gives the next unused one), select a trunk or a log and press **Assign**; **Clear** sets the selection back to none. Shift + click an existing one to make it active again. Lying deadwood can also be detected in **Auto-segment**. The two export as the \`standing_deadwood\` and \`laying_deadwood\` columns.
 
 ## Classification
 
@@ -462,11 +462,11 @@ Opening another dataset, closing this one, or closing the window with unsaved ed
 - The history keeps the last 100 steps (fewer when they are huge: up to 50 million points in all).
 - Saving does **not** clear it: you can undo past a save, and save again.
 - Closing or reloading the dataset clears it.
-- A few actions are not on it: **Reset every tree_id** and the other whole-cloud resets, automatic runs that rewrite the dataset (ground classification, segmentation), and **Bake edits to disk**. The resets and the bake ask before they run.
+- A few actions are not on it: **Reset every tree_id…** and the other whole-cloud resets, automatic runs that rewrite the dataset (ground classification, segmentation), and **Bake edits to disk…**. The resets and the bake ask before they run.
 
 ## The History panel
 
-The **History** panel holds **Undo**, **Redo**, **Save edits**, the autosave switch, **Bake edits to disk** and **Export cloud**. After a long correction session, **Bake edits to disk** folds the saved tree id and semantic corrections into the converted cloud and shrinks \`patches.bin\`; deletions stay in the overlay. It saves first, cannot be undone, and resets the undo history. See [History](help:history).
+The **History** panel holds **Undo**, **Redo**, **Save edits**, the autosave switch and **Export cloud…**, and under **More options** **Bake edits to disk…**. After a long correction session, baking folds the saved tree id and semantic corrections into the converted cloud and shrinks \`patches.bin\`; deletions stay in the overlay. It saves first, cannot be undone, and resets the undo history. See [History](help:history).
 
 ## While a run rewrites the dataset
 
@@ -516,7 +516,7 @@ The **Help** entries make the palette a quick way into this guide: type *help se
 - Colours, looks and panels are only a few letters away: *int* for intensity, *canopy* for the *Canopy height* look, *slab* for the cross-section slab.
 - The palette belongs to the editor. The other tabs have their own buttons.
 
-> The palette knows commands, not data. To go to a tree by its id, use **Tree review** or the stepper under **Tools → Tree id**.`,
+> The palette knows commands, not data. To go to a tree by its id, use **Tree review** or the stepper under **Tools → 3 · Label**.`,
   },
   {
     id: 'second-window',

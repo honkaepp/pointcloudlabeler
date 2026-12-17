@@ -336,6 +336,6 @@ Preferences that should survive a reset of the web view are also copied to \`set
 | **Slab** | A thin slice of the cloud between two parallel planes |
 | **Isolate** | Show one tree alone; [[filter.isolate]] |
 | **HPR** | Hidden point removal: showing only what a scanner at one position could see (Scan inspection) |
-| **Patches, bake** | Saved edits are kept beside the points in \`patches.bin\`; **Bake edits to disk** folds them into the points |`,
+| **Patches, bake** | Saved edits are kept beside the points in \`patches.bin\`; **Bake edits to disk…** (History → More options) folds them into the points |`,
   },
 ];
