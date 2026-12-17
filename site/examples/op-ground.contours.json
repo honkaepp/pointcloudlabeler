@@ -1,0 +1,14 @@
+{
+  "id": "op:ground.contours",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler ground contours --octree-dir evo/octrees/tls2021 --interval 0.5",
+      "output": "{\n  \"files\": [\n    \"evo/octrees/tls2021/terrain/contours_0.5m.geojson\",\n    \"evo/octrees/tls2021/terrain/contours_0.5m.dxf\"\n  ],\n  \"lengthM\": 280.7,\n  \"levels\": 6,\n  \"lines\": [\n    {\n      \"closed\": false,\n      \"index\": false,\n      \"points\": [\n        [\n          398900.09,\n          6784753.75,\n          147\n        ],\n        [\n          398900.06,\n          6784753.25,\n          147\n        ],\n        [\n          398899.94,\n  … 58 more lines",
+      "seconds": 6.2
+    }
+  ]
+}

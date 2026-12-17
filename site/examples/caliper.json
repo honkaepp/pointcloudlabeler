@@ -1,0 +1,14 @@
+{
+  "id": "caliper",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "caliper.webp",
+      "alt": "The Virtual caliper panel beside one tree",
+      "caption": "The **Virtual caliper** beside one Evo tree: click its stem at any height.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

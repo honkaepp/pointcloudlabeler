@@ -16,12 +16,12 @@
 
 //! Per-tree quality control, headless.
 //!
-//! The QC panel and Tree Review rank trees by twelve checks over the
+//! The QC panel and Tree Review rank trees by thirteen checks over the
 //! per-tree metrics and the QSM cache: robust population statistics
 //! (median and MAD, which a few bad trees do not move) plus a handful
 //! of absolute tests (the plot's own height–DBH curve and the QSM log
 //! among them). The checks live in the renderer, in
-//! `src/metrics/qcFlags.ts`, and this is the same twelve, rule for rule
+//! `src/metrics/qcFlags.ts`, and this is the same thirteen, rule for rule
 //! and threshold for threshold, so the command line, the console and
 //! the API rank a plot exactly as the panel does.
 //!
@@ -47,6 +47,7 @@ use crate::commands::octree::{StemFit, TreeMetric, TreeQsm};
 #[serde(rename_all = "kebab-case")]
 pub enum FlagCode {
     NoDbh,
+    DbhImplausible,
     CrownLarge,
     CrownSmall,
     Slenderness,
@@ -61,8 +62,9 @@ pub enum FlagCode {
 }
 
 impl FlagCode {
-    pub const ALL: [FlagCode; 12] = [
+    pub const ALL: [FlagCode; 13] = [
         FlagCode::NoDbh,
+        FlagCode::DbhImplausible,
         FlagCode::CrownLarge,
         FlagCode::CrownSmall,
         FlagCode::Slenderness,
@@ -80,6 +82,7 @@ impl FlagCode {
     pub fn as_str(self) -> &'static str {
         match self {
             FlagCode::NoDbh => "no-dbh",
+            FlagCode::DbhImplausible => "dbh-implausible",
             FlagCode::CrownLarge => "crown-large",
             FlagCode::CrownSmall => "crown-small",
             FlagCode::Slenderness => "slenderness",
@@ -98,6 +101,7 @@ impl FlagCode {
     pub fn label(self) -> &'static str {
         match self {
             FlagCode::NoDbh => "no DBH fit",
+            FlagCode::DbhImplausible => "DBH not a stem",
             FlagCode::CrownLarge => "crown too big",
             FlagCode::CrownSmall => "crown too small",
             FlagCode::Slenderness => "slenderness",
@@ -313,11 +317,14 @@ pub fn hd_expected(curve: (f64, f64), h: f64) -> Option<f64> {
     Some(curve.0 * s / den)
 }
 
+/// `rejected` gives the diameter `merge_stem_fits` turned down for a
+/// tree (None: no tree had one turned down).
 pub fn compute_flags(
     metrics: &[TreeMetric],
     qsm: Option<&dyn Fn(i32) -> Option<TreeQsm>>,
     qsm_volumes: Option<&[f64]>,
     bbox: Option<&dyn Fn(i32) -> Option<TreeBox>>,
+    rejected: Option<&dyn Fn(i32) -> Option<f64>>,
 ) -> Vec<Flag> {
     if metrics.is_empty() {
         return Vec::new();
@@ -356,11 +363,18 @@ pub fn compute_flags(
             out.push(Flag { tree_id: t.tree_id, code, severity, reason, hint: hint.to_string(), bbox: bx });
         };
 
-        // (1) Stemless tree: the DBH fit failed. Critical, because every
-        // downstream per-tree metric depends on DBH.
+        // (1) Stemless tree: the DBH fit failed, or what it found at
+        // breast height cannot be a stem and was left out. Critical,
+        // because every downstream per-tree metric depends on DBH.
         if !t.dbh.is_finite() {
-            push(&mut out, FlagCode::NoDbh, Severity::Critical, "No DBH fit".into(),
-                "Breast-height band missed the stem. Run RANSAC stem fit or check whether the trunk is visible at 1.3 m above ground.");
+            match rejected.and_then(|f| f(t.tree_id)) {
+                Some(d) => push(&mut out, FlagCode::DbhImplausible, Severity::Critical,
+                    format!("A breast-height circle of {:.0} cm is not a stem: {:.1} cm per metre of a {:.1} m tree, under a {:.1} m crown",
+                        d * 100.0, d * 100.0 / t.height, t.height, t.crown_diameter),
+                    "The band at 1.3 m holds branches, a shrub or several stems, so its circle is left out of every diameter and basal-area figure, and a stem model whose breast-height diameter fails the same test out of every volume. Look at the tree in Tree review: split it if it is several trees, or take its tree id away if it is not a tree."),
+                None => push(&mut out, FlagCode::NoDbh, Severity::Critical, "No DBH fit".into(),
+                    "Breast-height band missed the stem. Run RANSAC stem fit or check whether the trunk is visible at 1.3 m above ground."),
+            }
         }
 
         // (2) Under-segmented: crown area far above the plot median.
@@ -484,6 +498,9 @@ pub enum DbhSource {
     Metrics,
     /// A RANSAC stem fit from stems.json replaced it.
     StemFit,
+    /// What was found at breast height cannot be a stem (`dbh_implausible`):
+    /// the tree has no diameter, and `dbh_rejected` says what was turned down.
+    Rejected,
 }
 
 /// A per-tree metric row as the panels show it: the RANSAC diameter
@@ -495,11 +512,20 @@ pub struct MergedMetric {
     #[serde(flatten)]
     pub metric: TreeMetric,
     pub dbh_source: DbhSource,
+    /// The diameter turned down, when `dbh_source` is `Rejected`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dbh_rejected: Option<f64>,
 }
 
+/// The rule a diameter must pass to be a stem's (src/commands/plausibility.rs).
+pub use crate::commands::plausibility::{dbh_implausible, DBH_REJECT_CM_PER_M, DBH_REJECT_CROWN_TIMES};
+
 /// The renderer's `mergeStemFits`: a finite, positive RANSAC diameter
-/// replaces the algebraic one and the basal area follows it. Everything
-/// else about the tree is left as measured.
+/// replaces the algebraic one and the basal area follows it; a diameter
+/// that cannot be a stem (`dbh_implausible`) is used by nothing — the
+/// fit's falls back to the algebraic one, and when that cannot be a stem
+/// either the tree has no diameter and no basal area. Everything else
+/// about the tree is left as measured.
 pub fn merge_stem_fits(metrics: &[TreeMetric], stems: Option<&[StemFit]>) -> Vec<MergedMetric> {
     let by_id: std::collections::HashMap<i32, &StemFit> = stems
         .map(|s| s.iter().map(|f| (f.tree_id, f)).collect())
@@ -508,15 +534,21 @@ pub fn merge_stem_fits(metrics: &[TreeMetric], stems: Option<&[StemFit]>) -> Vec
         .iter()
         .map(|t| {
             let mut m = t.clone();
-            let mut source = DbhSource::Metrics;
-            if let Some(f) = by_id.get(&t.tree_id) {
-                if f.dbh.is_finite() && f.dbh > 0.0 {
-                    m.dbh = f.dbh;
-                    m.basal_area = std::f64::consts::PI * (f.dbh * 0.5) * (f.dbh * 0.5);
-                    source = DbhSource::StemFit;
-                }
+            let fit = by_id.get(&t.tree_id).filter(|f| f.dbh.is_finite() && f.dbh > 0.0);
+            let plausible = |d: f64| !dbh_implausible(d, t.height, t.crown_diameter);
+            if let Some(f) = fit.filter(|f| plausible(f.dbh)) {
+                m.dbh = f.dbh;
+                m.basal_area = std::f64::consts::PI * (f.dbh * 0.5) * (f.dbh * 0.5);
+                return MergedMetric { metric: m, dbh_source: DbhSource::StemFit, dbh_rejected: None };
             }
-            MergedMetric { metric: m, dbh_source: source }
+            let algebraic = (t.dbh.is_finite() && t.dbh > 0.0).then_some(t.dbh);
+            if (fit.is_none() && algebraic.is_none()) || algebraic.is_some_and(plausible) {
+                return MergedMetric { metric: m, dbh_source: DbhSource::Metrics, dbh_rejected: None };
+            }
+            let turned_down = fit.map(|f| f.dbh).or(algebraic);
+            m.dbh = f64::NAN;
+            m.basal_area = f64::NAN;
+            MergedMetric { metric: m, dbh_source: DbhSource::Rejected, dbh_rejected: turned_down }
         })
         .collect()
 }
@@ -560,7 +592,7 @@ mod tests {
     }
 
     fn flags(metrics: &[TreeMetric]) -> Vec<Flag> {
-        compute_flags(metrics, None, None, None)
+        compute_flags(metrics, None, None, None, None)
     }
 
     fn of(fs: &[Flag], id: i32) -> Vec<&Flag> {
@@ -621,7 +653,7 @@ mod tests {
             crate::commands::octree::QsmNote { code: "leaves-out".into(), severity: "info".into(), text: "leaves".into(), hint: "".into() },
         ];
         let get = move |_id: i32| Some(q.clone());
-        let fs = compute_flags(&m, Some(&get), Some(&[1.0]), None);
+        let fs = compute_flags(&m, Some(&get), Some(&[1.0]), None, None);
         let notes: Vec<&Flag> = fs.iter().filter(|f| f.code == FlagCode::QsmNote).collect();
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].reason, "thickens");
@@ -769,7 +801,7 @@ mod tests {
             .collect();
         vols[2] = 50.0;
         let lookup = |id: i32| models.get(&id).cloned();
-        let fs = compute_flags(&p, Some(&lookup), Some(&vols), None);
+        let fs = compute_flags(&p, Some(&lookup), Some(&vols), None, None);
         assert!(of(&fs, 1).iter().any(|f| f.code == FlagCode::QsmCoverage));
         assert!(of(&fs, 2).iter().any(|f| f.code == FlagCode::QsmCompleteness));
         assert!(of(&fs, 2).iter().any(|f| f.reason.contains("10 of 80 slices rejected")));
@@ -786,7 +818,7 @@ mod tests {
         bad.dbh = f64::NAN;
         p.push(bad);
         let boxes = |id: i32| if id == 99 { Some([[0.0, 0.0, 0.0], [1.0, 1.0, 20.0]]) } else { None };
-        let fs = compute_flags(&p, None, None, Some(&boxes));
+        let fs = compute_flags(&p, None, None, Some(&boxes), None);
         assert!(of(&fs, 99).iter().all(|f| f.bbox.is_some()));
         let fs = flags(&p);
         assert!(of(&fs, 99).iter().all(|f| f.bbox.is_none()));
@@ -809,7 +841,7 @@ mod tests {
     #[test]
     fn every_code_has_a_label_and_a_stable_name() {
         let names: std::collections::HashSet<&str> = FlagCode::ALL.iter().map(|c| c.as_str()).collect();
-        assert_eq!(names.len(), 12); // hd-curve, qsm-note
+        assert_eq!(names.len(), 13); // hd-curve, qsm-note, dbh-implausible
         for c in FlagCode::ALL {
             assert!(!c.label().is_empty());
             assert_eq!(serde_json::to_value(c).unwrap(), c.as_str());
@@ -848,5 +880,66 @@ mod tests {
         let json = serde_json::to_value(&merged[0]).unwrap();
         assert_eq!(json["dbhSource"], "stemFit");
         assert_eq!(json["treeId"], 1);
+        assert!(json.get("dbhRejected").is_none(), "only a turned-down diameter is reported");
+    }
+
+    /// The trees of the Evo demo plot (2021, its published segmentation)
+    /// that showed the rule was needed, and the ones it must leave alone.
+    #[test]
+    fn a_breast_height_circle_that_cannot_be_a_stem_is_turned_down() {
+        // low, bushy objects: 0.6–2.9 m "diameters" under 2–3 m crowns
+        assert!(dbh_implausible(2.912, 3.0, 2.19));
+        assert!(dbh_implausible(0.558, 4.8, 2.55));
+        assert!(dbh_implausible(0.732, 13.0, 3.01));
+        // plot trees: a tall one, a short thick-butted one, a sapling
+        assert!(!dbh_implausible(0.385, 25.1, 6.62));
+        assert!(!dbh_implausible(0.254, 6.1, 1.69), "thick for its height, but its crown is wide enough");
+        assert!(!dbh_implausible(0.05, 3.2, 1.29));
+        // an old open-grown tree: thick for its height, with a crown to match
+        assert!(!dbh_implausible(1.5, 22.0, 24.0));
+        // nothing to judge by
+        assert!(!dbh_implausible(0.9, 4.8, f64::NAN));
+        assert!(!dbh_implausible(0.9, f64::NAN, 2.4));
+        assert!(!dbh_implausible(f64::NAN, 4.8, 2.4));
+    }
+
+    #[test]
+    fn a_turned_down_diameter_leaves_the_tree_without_one_and_says_why() {
+        let mut p = plot(20);
+        // tree 1: a bush whose band circle is 1.2 m across under a 2.4 m crown
+        p[0].height = 4.8;
+        p[0].dbh = 1.2;
+        p[0].basal_area = std::f64::consts::PI * 0.6 * 0.6;
+        p[0].crown_diameter = 2.4;
+        // tree 2: a plausible circle, but the RANSAC fit caught the bush
+        p[1].height = 4.8;
+        p[1].dbh = 0.08;
+        p[1].crown_diameter = 2.4;
+        let stems = vec![
+            StemFit { tree_id: 2, dbh: 1.1, center_x: 0.0, center_y: 0.0, inlier_count: 100, band_count: 120, rmse: 0.01, written_stem_points: 0 },
+        ];
+        let merged = merge_stem_fits(&p, Some(&stems));
+        assert_eq!(merged[0].dbh_source, DbhSource::Rejected);
+        assert!(merged[0].metric.dbh.is_nan() && merged[0].metric.basal_area.is_nan());
+        assert_eq!(merged[0].dbh_rejected, Some(1.2));
+        assert_eq!(merged[1].dbh_source, DbhSource::Metrics, "the fit is turned down, the algebraic circle stands");
+        assert_eq!(merged[1].metric.dbh, 0.08);
+        assert!(merged[2..].iter().all(|m| m.dbh_source == DbhSource::Metrics));
+        let json = serde_json::to_value(&merged[0]).unwrap();
+        assert_eq!(json["dbhSource"], "rejected");
+        assert_eq!(json["dbhRejected"], 1.2);
+
+        // QC calls it what it is, not a missed stem
+        let rows: Vec<TreeMetric> = merged.iter().map(|m| m.metric.clone()).collect();
+        let lookup = |id: i32| merged.iter().find(|m| m.metric.tree_id == id).and_then(|m| m.dbh_rejected);
+        let fs = compute_flags(&rows, None, None, None, Some(&lookup));
+        let one: Vec<&Flag> = fs.iter().filter(|f| f.tree_id == 1).collect();
+        assert!(one.iter().any(|f| f.code == FlagCode::DbhImplausible && f.severity == Severity::Critical));
+        assert!(!one.iter().any(|f| f.code == FlagCode::NoDbh));
+        let f = one.iter().find(|f| f.code == FlagCode::DbhImplausible).unwrap();
+        assert_eq!(f.reason, "A breast-height circle of 120 cm is not a stem: 25.0 cm per metre of a 4.8 m tree, under a 2.4 m crown");
+        // without the lookup, a tree with no diameter is a missed stem
+        let plain = compute_flags(&rows, None, None, None, None);
+        assert!(plain.iter().any(|f| f.tree_id == 1 && f.code == FlagCode::NoDbh));
     }
 }

@@ -1,0 +1,14 @@
+{
+  "id": "data-tab",
+  "data": "",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "data-tab.webp",
+      "alt": "The Data tab with its importers for scanner files",
+      "caption": "The **Data** tab: E57, PTX and text files of a scanner, their scans picked, cropped and merged.",
+      "width": 1600,
+      "height": 924
+    }
+  ]
+}

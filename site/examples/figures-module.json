@@ -1,0 +1,14 @@
+{
+  "id": "figures-module",
+  "data": "",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "figures.webp",
+      "alt": "The Figures tab",
+      "caption": "The **Figures** tab: images for print, rendered from the data.",
+      "width": 1600,
+      "height": 924
+    }
+  ]
+}

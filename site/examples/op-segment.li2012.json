@@ -1,0 +1,14 @@
+{
+  "id": "op:segment.li2012",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler segment li2012 --octree-dir evo/octrees/als2023-auto",
+      "output": "{\n  \"assignedPoints\": 3604393,\n  \"overridesCleared\": 0,\n  \"treeCount\": 99\n}",
+      "seconds": 12.2
+    }
+  ]
+}

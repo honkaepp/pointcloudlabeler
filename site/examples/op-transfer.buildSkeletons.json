@@ -1,0 +1,14 @@
+{
+  "id": "op:transfer.buildSkeletons",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler transfer build-skeletons --baseline-dir evo/octrees/tls2021",
+      "output": "{\n  \"bytesWritten\": 41654088,\n  \"complete\": true,\n  \"pointCount\": 2082702,\n  \"qsmPath\": \"evo/octrees/tls2021/qsm_cylinders.csv\",\n  \"skeletonSpacing\": 0.02,\n  \"treeCount\": 65,\n  \"trees\": [\n    {\n      \"bboxMax\": [\n        398900.31,\n        6784719.83,\n        155.274\n      ],\n      \"bboxMin\": [\n        398898.22,\n        6784717.92,\n        148.426\n      ],\n      \"pointCount\": 3016,\n      \"treeId\": 10\n    },\n    {\n      \"bboxMax\": [\n  … 31 more lines",
+      "seconds": 528.5
+    }
+  ]
+}

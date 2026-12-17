@@ -1,0 +1,40 @@
+{
+  "id": "register",
+  "data": "Evo plot 1001 · terrestrial scan, 2021, its published segmentation; Evo plot 1001 · helicopter-borne scan, 2023, its trees found by the airborne segmentation",
+  "intro": "How far the helicopter-borne scan sits from the terrestrial one, from the trees: the 65 reference skeletons matched to the stems and crowns of the airborne scan, first coarsely and then finely, east, north and a turn about the vertical. The two scans agree to a few centimetres, so the target needs no moving; the offset is kept beside it.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "register.webp",
+      "alt": "The Cloud registration panel with the two Evo scans chosen",
+      "caption": "**Cloud registration** with the two scans of the Evo plot: the terrestrial one as the reference, the helicopter-borne one to move.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Trees matched",
+      "58 of 65"
+    ],
+    [
+      "Offset east · north",
+      "-3.7 · 2.4 cm"
+    ],
+    [
+      "Turn about the vertical",
+      "0.21°"
+    ],
+    [
+      "Fit error (RMSE)",
+      "6.9 cm"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler transfer align --baseline-dir evo/octrees/tls2021 --target-dir evo/octrees/als2023-auto",
+      "output": "{\n  \"baselineDir\": \"evo/octrees/tls2021\",\n  \"coarse\": {\n    \"cx\": 19.9634,\n    \"cy\": 17.6236,\n    \"dx\": 0.103158,\n    \"dy\": -0.0747195,\n    \"theta\": -0.0218166\n  },\n  \"confidence\": 3.53677,\n  \"createdAt\": \"1797508854\",\n  \"cx\": 19.9634,\n  \"cy\": 17.6236,\n  \"dx\": -0.0371229,\n  \"dy\": 0.0237014,\n  \"format\": \"pointcloudlabeler-skeleton-alignment\",\n  \"matchedTrees\": 58,\n  \"origin\": [\n    398881.19,\n    6784713,\n    140.033\n  ],\n  \"rmse\": 0.0685136,\n  \"targetDir\": \"evo/octrees/als2023-auto\",\n  \"targetShifted\": [\n    0,\n    0\n  ],\n  \"theta\": 0.00369887,\n  \"treeCount\": 65\n}",
+      "seconds": 0.7
+    }
+  ]
+}

@@ -7,6 +7,7 @@
 // drive the viewer without prop drilling.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useShotsHandle } from '../../testing/siteShots';
 import { openOctree, isDeadwoodExtra, type OpenOctree, type OctreeListEntry, type RasterLayer } from '../../persistence/octreeReader';
 import type { SecondaryCloud } from './OctreeShellContext';
 import { readHeightMode, writeHeightMode } from './heightMode';
@@ -584,6 +585,17 @@ export default function EditorShell({
   const updateSecondary = useCallback((id: string, patch: Partial<Pick<SecondaryCloud, 'color' | 'colorMode' | 'syncFilters' | 'syncExtent'>>) =>
     setSecondaryClouds(prev => prev.map(c => c.id === id ? { ...c, ...patch } : c)),
   []);
+
+  // The documentation site's pictures set panels and the display through
+  // this (testing/siteShots.ts; nothing unless taking them).
+  useShotsHandle('shell', {
+    togglePanel: togglePanel as (id: never) => void,
+    visiblePanels,
+    setDisplay: setDisplay as (patch: Record<string, unknown>) => void,
+    setFilters: setFilters as (patch: Record<string, unknown>) => void,
+    setTools: setTools as (patch: Record<string, unknown>) => void,
+    api,
+  });
 
   const ctxValue = useMemo<OctreeShellState>(() => ({
     visiblePanels, togglePanel,

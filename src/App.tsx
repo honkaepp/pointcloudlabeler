@@ -18,6 +18,7 @@
 // stays inside `<EditorModule/>`.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useShotsHandle } from './testing/siteShots';
 import WelcomeScreen from './components/WelcomeScreen';
 import NewProjectDialog from './components/NewProjectDialog';
 import ModuleTabs, { type ModuleId } from './components/ModuleTabs';
@@ -79,6 +80,13 @@ export default function App() {
     setProject(p);
     setActiveModule('editor');
   }, []);
+
+  // The documentation site's pictures open a project and switch tabs
+  // through this (testing/siteShots.ts; nothing unless taking them).
+  useShotsHandle('app', {
+    openProject: (folder: string) => handleProjectOpenDialog(folder),
+    setModule: (id: string) => setActiveModule(id as ModuleId),
+  });
 
   const handleProjectClose = useCallback(async () => {
     await closeProject();

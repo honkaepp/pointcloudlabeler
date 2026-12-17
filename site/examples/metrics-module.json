@@ -1,0 +1,67 @@
+{
+  "id": "metrics-module",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "intro": "Every tree of the published segmentation measured — height, the diameter at breast height (DBH), basal area and crown — the diameters refined by a RANSAC circle fit along each stem, and the stems modelled (QSM) for their volume and biomass. The published segmentation labels some low, bushy objects as trees too. Nine of them, 3–13 m tall, have a circle 0.6–2.9 m across at breast height under a 2–3 m crown: no stem is both that thick for its height and that wide for its crown, so they get no diameter and no basal area, and [QC flags](help:qc) marks them critical, *DBH not a stem*. [Tree review](help:review) is where to correct them. Two things shape the stem volumes. Seven stem models — of the low objects, and of one tree whose breast-height band missed the stem — have a breast-height diameter no stem has, and are left out of every volume: the 21.2 m³ they would have added, 8.7 m³ of it on one 13 m object. And the 57 models kept all stop short of the treetops, below 80 % of the tree's height: in a scan from the ground the crowns hide the upper stems, so the volumes here are too low.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "metrics.webp",
+      "alt": "The Metrics tab with every tree of the Evo plot measured",
+      "caption": "The **Metrics** tab: every tree of the Evo plot measured, in a table to sort and export.",
+      "width": 1600,
+      "height": 924
+    }
+  ],
+  "results": [
+    [
+      "Trees measured",
+      "65"
+    ],
+    [
+      "DBH: RANSAC · algebraic · not a stem · no fit",
+      "46 · 5 · 9 · 5"
+    ],
+    [
+      "Trees taller than 15 m: DBH, median (range)",
+      "28.9 cm (11.9 – 38.4 cm)"
+    ],
+    [
+      "… height, median (range)",
+      "23.1 m (15.3 – 25.7 m)"
+    ],
+    [
+      "Stem volume (QSM)",
+      "14.5 ± 0.001 m³ over 57 stems"
+    ],
+    [
+      "Stem models left out: not a stem",
+      "7, 21.2 m³ they would have added"
+    ],
+    [
+      "Biomass · carbon (as Scots pine)",
+      "5.8 t ± 0.4 · 2.9 t"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics trees --octree-dir evo/octrees/tls2021",
+      "output": "[\n  {\n    \"basalArea\": 0.00130296,\n    \"baseZ\": 148.212,\n    \"count\": 309478,\n    \"crownArea\": 3.6875,\n    \"crownDiameter\": 2.16681,\n    \"dbh\": 0.0407306,\n    \"dbhSource\": \"metrics\",\n    \"height\": 7.23696,\n    \"leanDeg\": 3.29396,\n    \"treeId\": 10,\n    \"x\": 398899.49,\n    \"y\": 6784718.5\n  },\n  {\n    \"basalArea\": 0.0505393,\n    \"baseZ\": 147.6,\n    \"count\": 144726,\n    \"crownArea\": 2.25,\n    \"crownDiameter\": 1.69257,\n    \"dbh\": 0.25367,\n    \"dbhSource\": \"metrics\",\n    \"height\": 6.14429,\n    \"leanDeg\": 15.1745,\n    \"treeId\": 13,\n    \"x\": 398888.67,\n    \"y\": 6784721.68\n  },\n  … 63 more\n  … 1 more lines",
+      "seconds": 138.2
+    },
+    {
+      "cmd": "pointcloudlabeler metrics stems --octree-dir evo/octrees/tls2021",
+      "output": "[\n  {\n    \"bandCount\": 79654,\n    \"centerX\": null,\n    \"centerY\": null,\n    \"dbh\": null,\n    \"inlierCount\": 0,\n    \"rmse\": null,\n    \"treeId\": 10,\n    \"writtenStemPoints\": 0\n  },\n  {\n    \"bandCount\": 33175,\n    \"centerX\": null,\n    \"centerY\": null,\n    \"dbh\": null,\n    \"inlierCount\": 0,\n    \"rmse\": null,\n    \"treeId\": 13,\n    \"writtenStemPoints\": 0\n  },\n  … 63 more\n]",
+      "seconds": 19.1
+    },
+    {
+      "cmd": "pointcloudlabeler metrics qsm --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"leafPoints\": 0,\n  \"minPointsPerSlice\": 15,\n  \"qsmPath\": \"evo/octrees/tls2021/qsm.json\",\n  \"rejected\": [\n    {\n      \"crownDiameter\": 2.39365,\n      \"dbh\": 1.24166,\n      \"height\": 4.83615,\n      \"stemVolume\": 3.02751,\n      \"treeId\": 19\n    },\n    {\n      \"crownDiameter\": 2.55448,\n      \"dbh\": 1.24791,\n      \"height\": 5.50187,\n      \"stemVolume\": 5.10648,\n      \"treeId\": 40\n    },\n    {\n      \"crownDiameter\": 2.50731,\n      \"dbh\": 0.926828,\n      \"height\": 5.24297,\n      \"stemVolume\": 0.252999,\n      \"treeId\": 150\n    },\n    … 4 more\n  ],\n  \"sliceHeight\": 0.25,\n  \"totalStemVolume\": 14.5465,\n  … 167 more lines",
+      "seconds": 164.1
+    },
+    {
+      "cmd": "pointcloudlabeler metrics biomass --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"fallbackCount\": 57,\n  \"fallbackDensity\": {\n    \"density\": 400,\n    \"label\": \"Scots pine (Pinus sylvestris)\"\n  },\n  \"fallbackSpecies\": \"pine\",\n  \"params\": {\n    \"branchUncFraction\": 0.25,\n    \"carbonFraction\": 0.5,\n    \"carbonFractionStd\": 0.02,\n    \"density\": 400,\n    \"densityStd\": 25\n  },\n  \"totals\": {\n    \"biomass\": 5818.62,\n    \"biomassStd\": 363.664,\n    \"carbon\": 2909.31,\n    \"carbonStd\": 215.883,\n    \"co2e\": 10667.47,\n    \"co2eStd\": 791.571,\n    \"trees\": 57\n  },\n  \"trees\": [\n    {\n      \"biomass\": 0.847625,\n      \"biomassStd\": 0.0538899,\n      \"carbon\": 0.423812,\n      \"carbonFraction\": 0.5,\n      \"carbonFractionStd\": 0.02,\n  … 42 more lines",
+      "seconds": 0
+    }
+  ]
+}

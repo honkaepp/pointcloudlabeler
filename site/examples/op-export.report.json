@@ -1,0 +1,14 @@
+{
+  "id": "op:export.report",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler export report --octree-dir evo/octrees/tls2021 --out-path evo/report.html --project-name 'Evo plot 1001'",
+      "output": "{\n  \"bytes\": 40228,\n  \"date\": \"2026-12-17\",\n  \"fallbackCount\": 57,\n  \"hasBiomass\": true,\n  \"hasDensity\": false,\n  \"hasGrowth\": false,\n  \"hasM3c2\": false,\n  \"hasQsm\": true,\n  \"hasValidation\": false,\n  \"outPath\": \"evo/report.html\",\n  \"plotAreaBasis\": \"boundary\",\n  \"plotAreaHa\": 0.11775,\n  \"projectName\": \"Evo plot 1001\",\n  \"summary\": {\n    \"basalAreaPerHa\": 22.1718,\n    \"basalAreaTotalM2\": 2.70035,\n    \"biomassKg\": 5637.57,\n    \"carbonKg\": 2818.78,\n    \"co2eKg\": 10335.54,\n    \"dominantHeight\": 22.917,\n    \"loreyMeanHeight\": 21.8631,\n    \"meanBasalArea\": 0.0529481,\n    \"meanConfidence\": 0.929915,\n  … 31 more lines",
+      "seconds": 22.4
+    }
+  ]
+}

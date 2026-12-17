@@ -1,0 +1,14 @@
+{
+  "id": "op:metrics.qsm",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics qsm --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"leafPoints\": 0,\n  \"minPointsPerSlice\": 15,\n  \"qsmPath\": \"evo/octrees/tls2021/qsm.json\",\n  \"rejected\": [\n    {\n      \"crownDiameter\": 2.39365,\n      \"dbh\": 1.24166,\n      \"height\": 4.83615,\n      \"stemVolume\": 3.02751,\n      \"treeId\": 19\n    },\n    {\n      \"crownDiameter\": 2.55448,\n      \"dbh\": 1.24791,\n      \"height\": 5.50187,\n      \"stemVolume\": 5.10648,\n      \"treeId\": 40\n    },\n    {\n      \"crownDiameter\": 2.50731,\n      \"dbh\": 0.926828,\n      \"height\": 5.24297,\n      \"stemVolume\": 0.252999,\n  … 173 more lines",
+      "seconds": 164.1
+    }
+  ]
+}

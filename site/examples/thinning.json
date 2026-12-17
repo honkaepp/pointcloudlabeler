@@ -1,0 +1,36 @@
+{
+  "id": "thinning",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "intro": "A low thinning to 18 m²/ha planned at the defaults: strip roads 20 m apart, then the smallest and suppressed trees first. The 14 trees with no diameter — the nine low objects whose breast-height circle is not a stem, and five the band missed — are left out of the plan; the rest stand at 22 m²/ha, and the plan takes out the trees in the roads and a few small ones.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "thinning.webp",
+      "alt": "The Thinning simulator with strip roads drawn across the Evo plot",
+      "caption": "The **Thinning simulator** on the Evo plot: strip roads, and the trees to take out to reach the basal area to leave.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Basal area before · target",
+      "22.2 · 18.0 m²/ha"
+    ],
+    [
+      "Trees taken out · kept · without a diameter",
+      "16 · 30 · 14"
+    ],
+    [
+      "Volume out · its value",
+      "1.9 m³ · 66 €"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics thinning --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"areaBasis\": \"boundary\",\n  \"baAfter\": 17.7229,\n  \"baBefore\": 22.1718,\n  \"baRemoved\": 4.44887,\n  \"cannotReachTarget\": false,\n  \"currency\": \"€\",\n  \"edgeCorrection\": \"crown area\",\n  \"nAllometric\": 0,\n  \"nForced\": 5,\n  \"nKept\": 30,\n  \"nNoDbh\": 14,\n  \"nNoHeight\": 0,\n  \"nOutsidePlot\": 0,\n  \"nSelected\": 16,\n  \"nTotal\": 51,\n  \"nUnreachable\": 0,\n  \"plotAreaHa\": 0.11775,\n  \"pricePerM3\": 35,\n  \"qualityAvailable\": true,\n  \"removed\": [\n    {\n      \"ba\": 0.00220534,\n      \"confidence\": 1,\n      \"dbh\": 0.0529899,\n      \"defect\": 0,\n      \"height\": 7.77712,\n      \"reason\": \"road\",\n      \"treeId\": 22,\n      \"volume\": 0.00581563,\n  … 64 more lines",
+      "seconds": 22.5
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "id": "crosssensor",
+  "data": "Evo plot 1001 · terrestrial scan, 2021, its published segmentation; Evo plot 1001 · helicopter-borne scan, 2023, its trees found by the airborne segmentation",
+  "intro": "The trees the airborne segmentation found on its own (**Top-down**, Li 2012) paired with the reference trees of the terrestrial scan: how many of the plot's trees the helicopter-borne scan finds, by diameter class, and a stem-volume model fitted on the pairs. The airborne-only trees are mostly ones the published segmentation leaves unlabelled — the forest pass finds 129 trees in the same scan — and some crowns split in two. The small trees under the canopy are not seen from above, and the low objects with no diameter are in no class.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "crosssensor.webp",
+      "alt": "The ALS ↔ TLS join panel with the two Evo scans",
+      "caption": "The **ALS ↔ TLS join** panel with the two scans of the Evo plot.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Reference trees · airborne trees",
+      "65 · 99"
+    ],
+    [
+      "Paired · reference only · airborne only",
+      "36 · 29 · 63"
+    ],
+    [
+      "Found (recall) · right (precision)",
+      "55 % · 36 %"
+    ],
+    [
+      "DBH 5–15 cm: found",
+      "0 of 10 (0 %)"
+    ],
+    [
+      "DBH 15–25 cm: found",
+      "7 of 8 (88 %)"
+    ],
+    [
+      "DBH 25–35 cm: found",
+      "27 of 29 (93 %)"
+    ],
+    [
+      "DBH 35–45 cm: found",
+      "1 of 2 (50 %)"
+    ],
+    [
+      "Volume model",
+      "log-log on ALS height + crown area, 35 matched trees · cross-validated RMSE 0.085 m³"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler change cross-sensor --tls-dir evo/octrees/tls2021 --als-dir evo/octrees/als2023-auto",
+      "output": "{\n  \"alsTrees\": 99,\n  \"bySize\": [\n    {\n      \"dbhHigh\": 0.15,\n      \"dbhLow\": 0.05,\n      \"f1\": null,\n      \"falseNegatives\": 10,\n      \"falsePositives\": 0,\n      \"nReference\": 10,\n      \"precision\": null,\n      \"recall\": 0,\n      \"truePositives\": 0\n    },\n    {\n      \"dbhHigh\": 0.25,\n      \"dbhLow\": 0.15,\n      \"f1\": 0.933333,\n      \"falseNegatives\": 1,\n      \"falsePositives\": 0,\n      \"nReference\": 8,\n      \"precision\": 1,\n      \"recall\": 0.875,\n      \"truePositives\": 7\n    },\n    {\n      \"dbhHigh\": 0.35,\n      \"dbhLow\": 0.25,\n      \"f1\": 0.964286,\n      \"falseNegatives\": 2,\n  … 128 more lines",
+      "seconds": 24.1
+    }
+  ]
+}

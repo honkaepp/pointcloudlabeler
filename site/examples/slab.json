@@ -1,0 +1,14 @@
+{
+  "id": "slab",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "slab.webp",
+      "alt": "The Cross-section slab at breast height seen from above: the stems as small rings, the rising ground as a grey band",
+      "caption": "The **Cross-section slab** at breast height (1.30 m ± 5 cm) seen from above: the stems as small rings, low branches around some of them, and a grey band where the sloping ground rises into the level slab.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

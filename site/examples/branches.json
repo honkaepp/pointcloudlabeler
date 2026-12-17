@@ -1,0 +1,14 @@
+{
+  "id": "branches",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "branches.webp",
+      "alt": "The Branches panel beside one isolated tree",
+      "caption": "The **Branches** panel beside one isolated Evo tree, ready to cut a branch out with the lasso.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

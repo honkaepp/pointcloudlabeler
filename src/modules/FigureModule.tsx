@@ -108,6 +108,11 @@ export default function FigureModule() {
   const saveKey = useKeybindings()['file.save'];
   const theme = useTheme();
   const [list, setList] = useState<OctreeListEntry[]>([]);
+  // Whether the list has been read, and why reading it failed: until it
+  // is read, "no datasets" would be a false alarm, and a folder that could
+  // not be read is not an empty project.
+  const [listed, setListed] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
   const [log, setLog] = useState<Phase[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   /** The step a run is on, shown beside the button. */
@@ -237,9 +242,11 @@ export default function FigureModule() {
   // empty would otherwise stay empty.
   useEffect(() => {
     if (!shown) return;
-    if (!project?.folder) { setList([]); return; }
+    if (!project?.folder) { setList([]); setListed(true); setListError(null); return; }
     let cancelled = false;
-    void listOctrees(project.folder).then((l) => { if (!cancelled) setList(l); }).catch(() => { if (!cancelled) setList([]); });
+    void listOctrees(project.folder)
+      .then((l) => { if (!cancelled) { setList(l); setListed(true); setListError(null); } })
+      .catch((e) => { if (!cancelled) { setList([]); setListed(true); setListError(e instanceof Error ? e.message : String(e)); } });
     return () => { cancelled = true; };
   }, [project?.folder, shown]);
 
@@ -803,7 +810,8 @@ export default function FigureModule() {
             <Hint>Every file starts with it: {name}_oblique.png, {name}_qc_panel.svg, {name}_composed.png.</Hint>
           </Field>
           {!folder && <Warn>Choose a folder first: the buttons below wait for one.</Warn>}
-          {list.length === 0 && <Err>No datasets in this project yet. Open data in the Editor first.</Err>}
+          {listed && listError && <Err>Could not read this project's datasets: {listError}</Err>}
+          {listed && !listError && list.length === 0 && <Err>No datasets in this project yet. Open data in the Editor first.</Err>}
         </Section>
 
         <Section title="How the frames look" sub="every view of the cloud below">

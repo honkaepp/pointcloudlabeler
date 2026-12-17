@@ -1,0 +1,44 @@
+{
+  "id": "plotbound",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "intro": "A circular plot boundary fitted to the stems, and the per-hectare figures inside it, trees on the boundary counted by the share of their crown inside. The published segmentation labels some low, bushy objects as trees too. Nine of them, 3–13 m tall, have a circle 0.6–2.9 m across at breast height under a 2–3 m crown: no stem is both that thick for its height and that wide for its crown, so they get no diameter and no basal area, and [QC flags](help:qc) marks them critical, *DBH not a stem*. [Tree review](help:review) is where to correct them. Two things shape the stem volumes. Seven stem models — of the low objects, and of one tree whose breast-height band missed the stem — have a breast-height diameter no stem has, and are left out of every volume: the 21.2 m³ they would have added, 8.7 m³ of it on one 13 m object. And the 57 models kept all stop short of the treetops, below 80 % of the tree's height: in a scan from the ground the crowns hide the upper stems, so the volumes here are too low.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "plotbound.webp",
+      "alt": "The Plot boundary panel with the plan of the Evo trees",
+      "caption": "The **Plot boundary** panel: the Evo trees on a plan, the boundary and the per-hectare figures.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Boundary",
+      "circle of 19.4 m radius, 0.12 ha"
+    ],
+    [
+      "Trees inside · on the boundary",
+      "52 · 13"
+    ],
+    [
+      "Stems per hectare",
+      "535"
+    ],
+    [
+      "Stem volume per hectare (QSM)",
+      "119.7 m³/ha"
+    ],
+    [
+      "Basal area per hectare",
+      "22.2 m²/ha"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics plot --octree-dir evo/octrees/tls2021 --fit circular",
+      "output": "{\n  \"areaHa\": 0.11775,\n  \"basalAreaPerHa\": 22.1718,\n  \"boundary\": {\n    \"center\": [\n      398900.31,\n      6784731.14\n    ],\n    \"kind\": \"circular\",\n    \"radius\": 19.36\n  },\n  \"boundarySource\": \"recorded\",\n  \"edge\": \"crownArea\",\n  \"halfcountBuffer\": 1,\n  \"hasQsm\": true,\n  \"insideRows\": [\n    {\n      \"treeId\": 10,\n      \"weight\": 1\n    },\n    {\n      \"treeId\": 13,\n      \"weight\": 1\n    },\n    {\n      \"treeId\": 19,\n      \"weight\": 1\n    },\n    … 62 more\n  ],\n  … 20 more lines",
+      "seconds": 22.4
+    }
+  ]
+}

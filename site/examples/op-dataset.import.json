@@ -1,0 +1,14 @@
+{
+  "id": "op:dataset.import",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler dataset import --src-path Evo_TLS_2021_1001.laz --project-folder evo --name tls2021 --scanner-type tls --tree-id-extra-name tree_id",
+      "output": "{\n  \"bboxMax\": [\n    398921.2,\n    6784753.01,\n    180.042\n  ],\n  \"bboxMin\": [\n    398881.19,\n    6784713,\n    140.033\n  ],\n  \"durationMs\": 83933,\n  \"maxDepth\": 14,\n  \"name\": \"tls2021\",\n  \"offset\": [\n    398881.19,\n    6784713,\n    140.033\n  ],\n  \"outDir\": \"evo/octrees/tls2021\",\n  \"pointCount\": 438346169,\n  \"rootSpacing\": 5.00118,\n  \"scale\": [\n    0.00001,\n  … 9 more lines",
+      "seconds": 84
+    }
+  ]
+}

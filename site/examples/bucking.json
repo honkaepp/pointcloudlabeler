@@ -1,0 +1,44 @@
+{
+  "id": "bucking",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "intro": "Every modelled stem cut into logs by the default Nordic assortments — sawlog, pulpwood and energy wood, each with its lengths, smallest top diameter and price. Two things shape the stem volumes. Seven stem models — of the low objects, and of one tree whose breast-height band missed the stem — have a breast-height diameter no stem has, and are left out of every volume: the 21.2 m³ they would have added, 8.7 m³ of it on one 13 m object. And the 57 models kept all stop short of the treetops, below 80 % of the tree's height: in a scan from the ground the crowns hide the upper stems, so the volumes here are too low. The panel warns of the short models above its totals.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "bucking.webp",
+      "alt": "The Stem bucking panel with the Evo plot's logs and their value",
+      "caption": "**Stem bucking**: the Evo plot's modelled stems cut into logs by the market's lengths and prices.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Sawlog",
+      "11.5 m³ · 691 €"
+    ],
+    [
+      "Pulpwood",
+      "0.8 m³ · 23 €"
+    ],
+    [
+      "Energy wood",
+      "0.6 m³ · 9 €"
+    ],
+    [
+      "Left over (tops, stumps)",
+      "1.6 m³"
+    ],
+    [
+      "In all",
+      "14.5 m³ · 724 €"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics bucking --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"assortments\": [\n    {\n      \"colour\": \"#6fa8dc\",\n      \"id\": \"saw\",\n      \"lengths\": [\n        3.7,\n        4,\n        4.3,\n        … 4 more\n      ],\n      \"minTopDcm\": 16,\n      \"name\": \"Sawlog\",\n      \"pricePerM3\": 60\n    },\n    {\n      \"colour\": \"#67d391\",\n      \"id\": \"pulp\",\n      \"lengths\": [\n        2.7,\n        3,\n        3.3,\n        … 6 more\n      ],\n      \"minTopDcm\": 7,\n      \"name\": \"Pulpwood\",\n      \"pricePerM3\": 30\n    },\n    {\n      \"colour\": \"#e6c068\",\n  … 114 more lines",
+      "seconds": 0
+    }
+  ]
+}

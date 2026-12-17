@@ -1,0 +1,44 @@
+{
+  "id": "finereg",
+  "data": "Evo plot 1001 · terrestrial scan, 2021, and helicopter-borne scan, 2023",
+  "intro": "How far the helicopter-borne scan sits from the terrestrial one, in all six degrees of freedom: a point-to-plane fit from coarse to fine, with standard errors from the residuals and from blocks of the plot left out in turn. Here the two agree to a few centimetres, so nothing needs moving.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "finereg.webp",
+      "alt": "The Fine registration panel",
+      "caption": "**Fine registration**: the two clouds, where the fit starts, and the measurement with its error bars.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Offset x · y · z",
+      "5.8 · -2.2 · -2.0 cm (± 0.1 · 0.1 · 0.1 cm)"
+    ],
+    [
+      "Rotation about the vertical",
+      "-0.17°"
+    ],
+    [
+      "Fit error (RMSE) · median",
+      "4.6 · 3.0 cm"
+    ],
+    [
+      "Overlap · inliers",
+      "48 % · 211 862 points"
+    ],
+    [
+      "Constrained",
+      "well; weakest translation along y"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler change register --reference-dir evo/octrees/tls2021 --moving-dir evo/octrees/als2023",
+      "output": "{\n  \"centreWorld\": [\n    398900.89,\n    6784733.06,\n    160.37\n  ],\n  \"initMatrix\": [\n    1,\n    0,\n    0,\n    … 13 more\n  ],\n  \"initMode\": \"current\",\n  \"matrix\": [\n    0.999995,\n    0.00301884,\n    -0.000108334,\n    … 13 more\n  ],\n  \"movingDir\": \"evo/octrees/als2023\",\n  \"movingName\": \"als2023\",\n  \"movingPoints\": 2884534,\n  \"origin\": [\n    398881.19,\n    6784713,\n    140.033\n  ],\n  \"referenceDir\": \"evo/octrees/tls2021\",\n  \"referenceName\": \"tls2021\",\n  \"referencePoints\": 9521291,\n  … 117 more lines",
+      "seconds": 37.8
+    }
+  ]
+}

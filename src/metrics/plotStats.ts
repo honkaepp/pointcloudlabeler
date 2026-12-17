@@ -256,7 +256,11 @@ export function treeStats(
 
 /** Fold the RANSAC stem fits onto the metrics rows: where a fit
  *  succeeded, its diameter and the basal area derived from it replace
- *  the algebraic estimate.
+ *  the algebraic estimate. And a diameter that cannot be a stem
+ *  (`dbhImplausible`) is used by nothing: the fit's falls back to the
+ *  algebraic one, and when that cannot be a stem either the tree has no
+ *  diameter and no basal area, marked 'rejected' — run for every row,
+ *  with or without fits.
  *
  *  Shared because it was not. The merge lived inside the Metrics table
  *  and nowhere else, so the refinement the user explicitly runs improved
@@ -270,10 +274,11 @@ export function mergeStemFits(
   metrics: TreeMetric[],
   stems: Map<number, StemFit> | null,
 ): TreeMetric[] {
-  if (!stems || stems.size === 0) return metrics;
-  return metrics.map(t => {
-    const f = stems.get(t.treeId);
-    if (f && Number.isFinite(f.dbh) && f.dbh > 0) {
+  const out = metrics.map(t => {
+    const f = stems?.get(t.treeId);
+    const fitted = !!f && Number.isFinite(f.dbh) && f.dbh > 0;
+    const plausible = (d: number) => !dbhImplausible(d, t.height, t.crownDiameter);
+    if (f && fitted && plausible(f.dbh)) {
       return {
         ...t,
         dbh: f.dbh,
@@ -281,8 +286,38 @@ export function mergeStemFits(
         dbhSource: 'stemFit' as const,
       };
     }
-    return t;
+    const algebraic = Number.isFinite(t.dbh) && t.dbh > 0 ? t.dbh : null;
+    if ((!fitted && algebraic === null) || (algebraic !== null && plausible(algebraic))) return t;
+    return {
+      ...t,
+      dbh: NaN,
+      basalArea: NaN,
+      dbhSource: 'rejected' as const,
+      dbhRejected: f && fitted ? f.dbh : (algebraic as number),
+    };
   });
+  // Nothing changed: the same array, so what is memoised on it stays.
+  return out.every((r, i) => r === metrics[i]) ? metrics : out;
+}
+
+/** Above this many centimetres of breast-height diameter per metre of
+ *  height a stem is atypically thick (the slenderness check's bound) … */
+export const DBH_REJECT_CM_PER_M = 4.0;
+/** … and with a crown under this many times its diameter across, it is
+ *  not a stem. */
+export const DBH_REJECT_CROWN_TIMES = 5.0;
+
+/** A breast-height diameter that cannot be a stem: thicker than 4 cm per
+ *  metre of the tree's height AND wider than a fifth of the crown above
+ *  it. Either alone happens in a real stand — a short tree with a thick
+ *  butt, an old open-grown tree — but not both: on a laser plot the two
+ *  together are a circle drawn at 1.3 m around branches, a shrub or
+ *  several stems. A tree without a height or a crown is not judged.
+ *  The same rule as `dbh_implausible` in src-tauri/src/ops/qc.rs. */
+export function dbhImplausible(dbh: number, height: number, crownDiameter: number): boolean {
+  return Number.isFinite(dbh) && dbh > 0 && Number.isFinite(height) && height > 0
+    && Number.isFinite(crownDiameter) && crownDiameter > 0
+    && (dbh * 100) / height > 4.0 && crownDiameter < dbh * 5.0;
 }
 
 /** How many of these rows carry a RANSAC-refined diameter. For panels to

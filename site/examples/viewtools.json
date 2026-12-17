@@ -1,0 +1,14 @@
+{
+  "id": "viewtools",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "viewtools.webp",
+      "alt": "The Views & video panel with the X-ray view on",
+      "caption": "**Views & video**: saved views, the **X-ray view** (on here) and the animations.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

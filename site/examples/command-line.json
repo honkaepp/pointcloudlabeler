@@ -1,0 +1,28 @@
+{
+  "id": "command-line",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "intro": "What a dataset holds, asked from a terminal: every operation prints its result as JSON, here the terrestrial scan's header — its columns, its extent and how its octree is laid out.",
+  "version": "0.2.0",
+  "images": [],
+  "results": [
+    [
+      "Points",
+      "438 346 169"
+    ],
+    [
+      "Columns",
+      "`position`, `tree_id`, `intensity`, `classification`, `return_number`, `semantic`"
+    ],
+    [
+      "Extent",
+      "40.0 × 40.0 × 40.0 m"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler dataset info --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"fingerprint\": \"9205269549:1797498416682661155|-|-|142796:1797498416682661155|-\",\n  \"metadata\": {\n    \"attributes\": [\n      {\n        \"byteSize\": 12,\n        \"name\": \"position\",\n        \"type\": \"int32x3\"\n      },\n      {\n        \"byteSize\": 4,\n        \"name\": \"tree_id\",\n        \"type\": \"int32\"\n      },\n      {\n        \"byteSize\": 2,\n        \"name\": \"intensity\",\n        \"type\": \"uint16\"\n      },\n      … 3 more\n    ],\n    \"boundingBox\": {\n      \"max\": [\n        398921.2,\n        6784753.01,\n        180.042\n      ],\n      \"min\": [\n  … 116 more lines",
+      "seconds": 0
+    }
+  ]
+}

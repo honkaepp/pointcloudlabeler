@@ -1,0 +1,14 @@
+{
+  "id": "rescan",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "rescan.webp",
+      "alt": "The Rescan advisor: how well each stem of the Evo plot was seen",
+      "caption": "The **Rescan advisor** on the Evo plot: how well each stem was seen, and where one more scan would see the most.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

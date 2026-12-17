@@ -1,0 +1,14 @@
+{
+  "id": "validation",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "validation.webp",
+      "alt": "The Field validation panel",
+      "caption": "**Field validation**: load a table of field-measured trees to compare with.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

@@ -2688,14 +2688,14 @@ dependencies = [
 
 [[package]]
 name = "pointcloudlabeler"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "pointcloudlabeler-editor",
 ]
 
 [[package]]
 name = "pointcloudlabeler-editor"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "clap",

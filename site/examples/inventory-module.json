@@ -1,0 +1,17 @@
+{
+  "id": "inventory-module",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "intro": "The stand of the published segmentation summed up in the tab: every tree measured afresh, then the figures a forester reports. The published segmentation labels some low, bushy objects as trees too. Nine of them, 3–13 m tall, have a circle 0.6–2.9 m across at breast height under a 2–3 m crown: no stem is both that thick for its height and that wide for its crown, so they get no diameter and no basal area, and [QC flags](help:qc) marks them critical, *DBH not a stem*. [Tree review](help:review) is where to correct them.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "inventory.webp",
+      "alt": "The Inventory tab with the Evo plot's stand figures, distributions and tree map",
+      "caption": "The **Inventory** tab on the Evo plot: the stand figures, the diameter and height distributions, the height–diameter relation and the tree map. The nine low objects whose breast-height circle is not a stem are in no diameter figure: see the example below.",
+      "width": 1600,
+      "height": 924
+    }
+  ],
+  "results": [],
+  "cli": []
+}

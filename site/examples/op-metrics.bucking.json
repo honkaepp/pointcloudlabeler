@@ -1,0 +1,14 @@
+{
+  "id": "op:metrics.bucking",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics bucking --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"assortments\": [\n    {\n      \"colour\": \"#6fa8dc\",\n      \"id\": \"saw\",\n      \"lengths\": [\n        3.7,\n        4,\n        4.3,\n        … 4 more\n      ],\n      \"minTopDcm\": 16,\n      \"name\": \"Sawlog\",\n      \"pricePerM3\": 60\n    },\n    {\n      \"colour\": \"#67d391\",\n      \"id\": \"pulp\",\n      \"lengths\": [\n        2.7,\n        3,\n        3.3,\n        … 6 more\n      ],\n  … 120 more lines",
+      "seconds": 0
+    }
+  ]
+}

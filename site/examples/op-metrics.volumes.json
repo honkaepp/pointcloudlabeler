@@ -1,0 +1,14 @@
+{
+  "id": "op:metrics.volumes",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics volumes --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"sources\": \"57 measured (QSM) · 8 not estimable\",\n  \"tally\": {\n    \"formFactor\": 0,\n    \"laasasenaho\": 0,\n    \"none\": 8,\n    \"qsm\": 57\n  },\n  \"totalVolume\": 14.5465,\n  \"treeCount\": 65,\n  \"trees\": [\n    {\n      \"basalArea\": 0.00130296,\n      \"dbh\": 0.0407306,\n      \"dbhSource\": \"metrics\",\n      \"height\": 7.23696,\n      \"source\": \"qsm\",\n      \"species\": null,\n      \"treeId\": 10,\n      \"volume\": 0.00211906\n    },\n    {\n      \"basalArea\": 0.0505393,\n      \"dbh\": 0.25367,\n  … 20 more lines",
+      "seconds": 31.8
+    }
+  ]
+}

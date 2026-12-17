@@ -1,0 +1,14 @@
+{
+  "id": "display",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "display.webp",
+      "alt": "The Display panel, the plot coloured by tree id",
+      "caption": "The **Display** panel: the plot coloured by **Tree id**.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

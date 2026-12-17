@@ -116,7 +116,7 @@ pub fn metrics_csv(
         let refined = m.dbh_source == DbhSource::StemFit && fit.is_some();
         let mut cells: Vec<String> = vec![
             t.tree_id.to_string(), t.count.to_string(),
-            csv_num(t.height, 2), csv_num(t.dbh, 3), if refined { "ransac" } else { "algebraic" }.to_string(), csv_num(t.basal_area, 4),
+            csv_num(t.height, 2), csv_num(t.dbh, 3), if refined { "ransac" } else if m.dbh_source == DbhSource::Rejected { "rejected" } else { "algebraic" }.to_string(), csv_num(t.basal_area, 4),
             csv_num(t.crown_area, 2), csv_num(t.crown_diameter, 2),
             if refined { fit.unwrap().inlier_count.to_string() } else { String::new() },
             if refined { csv_num(fit.unwrap().rmse, 4) } else { String::new() },

@@ -146,7 +146,7 @@ The settings are under **More options**:
 For each tree the table gives:
 
 - **Height** — the tree's highest point above the ground model at the tree, m.
-- **DBH** — a circle (Taubin fit) through the points in the breast band, cm: through the tree's stem-labelled points when it has enough of them (a spruce's breast band is mostly branches), otherwise through all of them. Where the forest pass has run and its stems are newer than the tree labels, the forest pass's stem circle is used. A tree no circle fits shows **—**.
+- **DBH** — a circle (Taubin fit) through the points in the breast band, cm: through the tree's stem-labelled points when it has enough of them (a spruce's breast band is mostly branches), otherwise through all of them. Where the forest pass has run and its stems are newer than the tree labels, the forest pass's stem circle is used. A tree no circle fits shows **—**. A circle that cannot be a stem — thicker than 4 cm per metre of the tree's height **and** wider than a fifth of its crown, which no real tree is — is left out: the tree shows *not a stem* (its tooltip gives the circle), has no DBH and no basal area, and QC flags it **DBH not a stem**. It is usually a low bush or a few stems the segmentation took for one tree.
 - **Basal** — basal area, π · (DBH / 2)², m².
 - **Crown** — crown area: the grid cells the tree covers seen from above, m². **Crown ⌀** — the diameter of a circle of that area, m.
 - **Points** — the tree's point count.
@@ -182,7 +182,7 @@ A quantitative structure model (QSM): the stem as a stack of fitted circles, its
 | **Min tree height** | Shorter trees — shrubs, regrowth — are skipped (under **More options**). | 3 m |
 | **Branch voxel** | With **Simple**: the cell branches are clustered on (under **More options**). | 0.10 m |
 
-The button reads **Model the stems**, **Model stems and branches** or **Model stems and branches (TreeQSM)** after what will run; **Cancel** stops without writing. The result is kept beside the dataset (\`qsm.json\`) and comes back when you reopen the tab. Under the button: the stem volume with its 95 % interval, and with branches the branch volume, the number of branches and the total. Branch volume counts the branches only, so the stem is never counted twice.
+The button reads **Model the stems**, **Model stems and branches** or **Model stems and branches (TreeQSM)** after what will run; **Cancel** stops without writing. The result is kept beside the dataset (\`qsm.json\`) and comes back when you reopen the tab. Under the button: the stem volume with its 95 % interval, and with branches the branch volume, the number of branches and the total. Branch volume counts the branches only, so the stem is never counted twice. A model whose own diameter at breast height is no stem's — thicker than 4 cm per metre of the tree's height under a crown less than five times as wide, the same test as the table's DBH — is left out of every volume, biomass and log; a note under the button names those trees and the volume they would have added. A low bush or a few stems taken for one tree get slices as wide as themselves, and without the test their "volume" would go into every total. Models made before version 0.2.0 were not judged: the Metrics tab, Stem bucking and the Report say so — model the stems again.
 
 New columns: **Stem vol m³**, **± 95 % CI**, with branches **Branch m³** and **Total m³**, and **Conf.** — how completely the stem was seen, 0–100 %: green from 80 %, yellow 55–80 %, red below (seen from one side). Click a row to show that tree's taper under it.
 
@@ -220,7 +220,7 @@ The uncertainty combines each tree's QSM volume interval with its density and ca
 | Columns | Meaning |
 |---|---|
 | \`tree_id\`, \`points\` | The tree and its point count. |
-| \`height_m\`, \`dbh_m\`, \`dbh_method\` | Height and DBH in metres; how the DBH was measured, \`ransac\` or \`algebraic\`. |
+| \`height_m\`, \`dbh_m\`, \`dbh_method\` | Height and DBH in metres; how the DBH was measured, \`ransac\` or \`algebraic\` — or \`rejected\` for a circle that cannot be a stem, with no DBH. |
 | \`basal_area_m2\`, \`crown_area_m2\`, \`crown_diameter_m\` | Basal area and crown. |
 | \`stem_inliers\`, \`stem_rmse_m\` | The RANSAC fit, where it was run. |
 | \`base_x\`, \`base_y\`, \`base_z\`, \`lean_deg\` | The stem's base position and its lean. |

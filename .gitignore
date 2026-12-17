@@ -23,3 +23,6 @@ Thumbs.db
 # Signing keys of any kind never belong in the tree
 *.key
 *.key.pub
+
+# The documentation site, built by npm run site:build
+site-dist/

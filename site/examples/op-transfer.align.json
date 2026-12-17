@@ -1,0 +1,14 @@
+{
+  "id": "op:transfer.align",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler transfer align --baseline-dir evo/octrees/tls2021 --target-dir evo/octrees/als2023-auto",
+      "output": "{\n  \"baselineDir\": \"evo/octrees/tls2021\",\n  \"coarse\": {\n    \"cx\": 19.9634,\n    \"cy\": 17.6236,\n    \"dx\": 0.103158,\n    \"dy\": -0.0747195,\n    \"theta\": -0.0218166\n  },\n  \"confidence\": 3.53677,\n  \"createdAt\": \"1797508854\",\n  \"cx\": 19.9634,\n  \"cy\": 17.6236,\n  \"dx\": -0.0371229,\n  \"dy\": 0.0237014,\n  \"format\": \"pointcloudlabeler-skeleton-alignment\",\n  \"matchedTrees\": 58,\n  \"origin\": [\n    398881.19,\n    6784713,\n    140.033\n  ],\n  \"rmse\": 0.0685136,\n  \"targetDir\": \"evo/octrees/als2023-auto\",\n  … 7 more lines",
+      "seconds": 0.7
+    }
+  ]
+}

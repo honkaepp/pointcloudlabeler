@@ -15,7 +15,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useProject } from '../context/ProjectContext';
 import { mergeStemFits } from '../metrics/plotStats';
 import { loadStemFits } from '../metrics/loadMetrics';
-import { listOctrees, type OctreeListEntry, type TreeMetric, type StemFit, type QsmResult, type TreeQsm } from '../persistence/octreeReader';
+import { listOctrees, type OctreeListEntry, type TreeMetric, type StemFit, type QsmResult, type TreeQsm, type RejectedStem } from '../persistence/octreeReader';
 import TreeTaperSparkline from '../components/metrics/TreeTaperSparkline';
 import {
   SPECIES_DENSITIES, type BiomassParams,
@@ -30,6 +30,7 @@ import { mean as statMean } from '../metrics/stats';
 import { TQSM_COLUMNS, tqsmRow } from '../metrics/qsmAttributesCsv';
 import { exportQsmFiles, openQsmFile, showQsmTubes } from '../components/shell/qsmFiles';
 import { Check, Choice, Disclosure, Err, Lead, LinkBtn, Note, NextStep, Num, Ok, RunButton, Section, Segmented, Warn, changedSummary } from '../components/shell/panelUi';
+import { StaleStemModels } from '../components/shell/StaleStemModels';
 
 interface Desktop {
   octreeTreeMetrics?: (dir: string, params: { crownCell: number; bhLow: number; bhHigh: number; dtmCell: number }) => Promise<TreeMetric[]>;
@@ -96,6 +97,10 @@ export default function MetricsModule() {
   const [qsmBranchVoxel, setQsmBranchVoxel] = useState(0.10);
   const [qsm, setQsm] = useState<Map<number, TreeQsm> | null>(null);
   const [qsmTotal, setQsmTotal] = useState<number | null>(null);
+  /** Models the run left out: no stem's breast-height diameter. */
+  const [qsmRejected, setQsmRejected] = useState<RejectedStem[]>([]);
+  /** False when the cached models were made before the rule (0.2.0). */
+  const [qsmJudged, setQsmJudged] = useState(true);
   const [qsmTotalStd, setQsmTotalStd] = useState<number | null>(null);
   const [qsmRunning, setQsmRunning] = useState(false);
   const [qsmPct, setQsmPct] = useState(0);
@@ -173,10 +178,11 @@ export default function MetricsModule() {
   const setStem = (patch: Partial<StemParams>) => setStemParams(p => ({ ...p, ...patch }));
 
   // Merge the RANSAC stem fit onto the metrics rows: where a fit succeeded
-  // its DBH (and the derived basal area) override the algebraic estimate.
+  // its DBH (and the derived basal area) override the algebraic estimate,
+  // and a breast-height circle that cannot be a stem is turned down —
+  // with or without fits, so the table shows what every other panel uses.
   const mergedRows = useMemo<TreeMetric[] | null>(() => {
     if (!rows) return null;
-    if (!stems) return rows;
     return mergeStemFits(rows, stems);
   }, [rows, stems]);
 
@@ -218,6 +224,8 @@ export default function MetricsModule() {
       setQsm(new Map(res.trees.map(t => [t.treeId, t])));
       setQsmTotal(res.totalStemVolume);
       setQsmTotalStd(res.totalStemVolumeStd);
+      setQsmRejected(res.rejected ?? []);
+      setQsmJudged(res.stemsJudged !== false);
       // The volume itself is shown under the button from qsmTotal; the
       // run adds what only it knows. The leaves the forest pass
       // labelled are left out of the fit.
@@ -235,7 +243,7 @@ export default function MetricsModule() {
   // PointCloudLabeler reload without re-running the streaming fit.
   useEffect(() => {
     let cancelled = false;
-    setQsm(null); setQsmTotal(null); setQsmTotalStd(null);
+    setQsm(null); setQsmTotal(null); setQsmTotalStd(null); setQsmRejected([]); setQsmJudged(true);
     if (!desktop?.octreeReadQsm || !dir) return;
     (async () => {
       try {
@@ -244,6 +252,8 @@ export default function MetricsModule() {
         setQsm(new Map(res.trees.map(t => [t.treeId, t])));
         setQsmTotal(res.totalStemVolume);
         setQsmTotalStd(res.totalStemVolumeStd);
+        setQsmRejected(res.rejected ?? []);
+        setQsmJudged(res.stemsJudged !== false);
       } catch { /* silent — no cached qsm.json yet */ }
     })();
     return () => { cancelled = true; };
@@ -427,10 +437,10 @@ export default function MetricsModule() {
     const lines = [[...baseHeader, ...qsmHeader, ...tqsmHeader].join(',')];
     for (const t of sorted) {
       const f = stems?.get(t.treeId);
-      const refined = f && Number.isFinite(f.dbh);
+      const refined = t.dbhSource === 'stemFit' && f && Number.isFinite(f.dbh);
       const base = [
         t.treeId, t.count,
-        csvNum(t.height, 2), csvNum(t.dbh, 3), refined ? 'ransac' : 'algebraic', csvNum(t.basalArea, 4),
+        csvNum(t.height, 2), csvNum(t.dbh, 3), refined ? 'ransac' : t.dbhSource === 'rejected' ? 'rejected' : 'algebraic', csvNum(t.basalArea, 4),
         csvNum(t.crownArea, 2), csvNum(t.crownDiameter, 2),
         refined ? f!.inlierCount : '', refined ? csvNum(f!.rmse, 4) : '',
         csvNum(t.x, 3), csvNum(t.y, 3), csvNum(t.baseZ, 3), csvNum(t.leanDeg, 1),
@@ -649,6 +659,16 @@ export default function MetricsModule() {
                 )}
               </Ok>
             )}
+            {qsmTotal != null && !qsmRunning && <StaleStemModels qsm={{ stemsJudged: qsmJudged }} />}
+            {qsmTotal != null && !qsmRunning && qsmRejected.length > 0 && (
+              <Warn>
+                {qsmRejected.length} {qsmRejected.length === 1 ? 'model' : 'models'} left out, in no volume, biomass or log:
+                their diameter at breast height is no stem's — thicker than 4 cm per metre of the tree's height under a crown
+                less than five times as wide (trees {qsmRejected.map(r => r.treeId).join(', ')}; together{' '}
+                <span className="mono">{qsmRejected.reduce((a, r) => a + (Number.isFinite(r.stemVolume) ? r.stemVolume : 0), 0).toFixed(2)} m³</span>).
+                See QC flags.
+              </Warn>
+            )}
             {where === 'qsm' && status && !qsmRunning && <Note>{status}</Note>}
             {where === 'qsm' && error && <Err>{error}</Err>}
             {/* The QSM as tubes in the view, as files, and a QSM from
@@ -819,7 +839,7 @@ export default function MetricsModule() {
                     {sorted.map(t => {
                       const [r, g, b] = treeIdColor(t.treeId);
                       const f = stems?.get(t.treeId);
-                      const refined = !!f && Number.isFinite(f.dbh);
+                      const refined = t.dbhSource === 'stemFit' && !!f && Number.isFinite(f.dbh);
                       const q = qsm?.get(t.treeId);
                       const taperOpen = expandedTaperId === t.treeId && !!q;
                       // 7 base cols + optional stem-inliers + QSM block
@@ -851,6 +871,9 @@ export default function MetricsModule() {
                                 {refined && <span title={`Refined by the stem fit (RANSAC) · RMSE ${f!.rmse.toFixed(3)} m`} style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--accent)' }} />}
                                 {fmt(t.dbh * 100, 1)}
                               </span>
+                            ) : t.dbhSource === 'rejected' && Number.isFinite(t.dbhRejected) ? (
+                              <span title={`Not a stem: the ${fmt((t.dbhRejected as number) * 100, 0)} cm circle at breast height is too thick for the tree's height and its crown, so it is left out of every diameter and basal-area figure (QC flags: DBH not a stem)`}
+                                style={{ color: 'var(--warn, #e6c068)' }}>not a stem</span>
                             ) : <Dash />}
                           </td>
                           <Td>{Number.isFinite(t.basalArea) ? fmt(t.basalArea, 3) : <Dash />}</Td>

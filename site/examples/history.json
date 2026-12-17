@@ -1,0 +1,14 @@
+{
+  "id": "history",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "history.webp",
+      "alt": "The History panel beside the plot",
+      "caption": "The **History** panel: undo, redo, save and export.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

@@ -139,7 +139,22 @@ pub struct PointQcParams {
     /// Write the labels to the dataset's `point_quality` column.
     /// False = report only, touch nothing.
     pub write_column: bool,
+    /// How much memory the run may hold points in, MB. The stages are
+    /// neighbourhood statistics over whole trees, so a tree's points are
+    /// gathered before it is checked; a plot larger than this is done in
+    /// batches of trees, one read of the dataset per batch.
+    #[serde(default = "default_memory_mb")]
+    pub memory_mb: u32,
 }
+
+pub fn default_memory_mb() -> u32 {
+    4096
+}
+
+/// Bytes a gathered point costs while its tree waits and while it is
+/// checked: the point and its slot (52 bytes), and the stages' own
+/// copies and index for a tree in flight.
+pub const BYTES_PER_POINT: u64 = 128;
 
 impl Default for PointQcParams {
     fn default() -> Self {
@@ -166,8 +181,31 @@ impl Default for PointQcParams {
             min_tree_points: 50,
             dtm_cell: 0.5,
             write_column: true,
+            memory_mb: default_memory_mb(),
         }
     }
+}
+
+/// Trees in batches whose points fit in `budget` points together, in
+/// the order given. A tree larger than the budget is a batch of its own:
+/// a tree cannot be checked in parts.
+pub fn batches_of(trees: &[(i32, u64)], budget: u64) -> Vec<Vec<i32>> {
+    let budget = budget.max(1);
+    let mut out: Vec<Vec<i32>> = Vec::new();
+    let mut cur: Vec<i32> = Vec::new();
+    let mut held = 0u64;
+    for &(id, n) in trees {
+        if !cur.is_empty() && held + n > budget {
+            out.push(std::mem::take(&mut cur));
+            held = 0;
+        }
+        cur.push(id);
+        held += n;
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
 }
 
 /// The MATLAB's `adaptive`: `vLow` below `h_low`, `vHigh` above
@@ -212,6 +250,29 @@ pub fn adaptive(v_low: f64, v_high: f64, h_norm: f64, h_low: f64, h_high: f64) -
 pub fn scan_position_psid(index: usize) -> u16 {
     (index as u64 + 1).min(u16::MAX as u64) as u16
 }
+
+/// The 27 cells around a point, its own first.
+const NEIGHBOUR_CELLS: [(i64, i64, i64); 27] = {
+    let mut out = [(0i64, 0i64, 0i64); 27];
+    let mut k = 1;
+    let mut dx = -1;
+    while dx <= 1 {
+        let mut dy = -1;
+        while dy <= 1 {
+            let mut dz = -1;
+            while dz <= 1 {
+                if !(dx == 0 && dy == 0 && dz == 0) {
+                    out[k] = (dx, dy, dz);
+                    k += 1;
+                }
+                dz += 1;
+            }
+            dy += 1;
+        }
+        dx += 1;
+    }
+    out
+};
 
 /// Uniform-grid neighbour index. Cell size is the largest radius any
 /// query will use, so the 27 cells around a point contain every
@@ -264,6 +325,43 @@ impl Grid {
                 }
             }
         }
+    }
+
+    /// How many points other than `skip` lie within `radius` of `p`,
+    /// counting only up to `enough`: the radius test asks whether a point
+    /// has a few neighbours, and in a dense scan it has hundreds. The
+    /// point's own cell is searched first, where they nearly always are.
+    fn count_within(&self, pts: &[[f64; 3]], p: [f64; 3], radius: f64, skip: usize, enough: u32) -> u32 {
+        if enough == 0 {
+            return 0;
+        }
+        let inv = 1.0 / self.cell;
+        let (bx, by, bz) = (
+            (p[0] * inv).floor() as i64,
+            (p[1] * inv).floor() as i64,
+            (p[2] * inv).floor() as i64,
+        );
+        let r2 = radius * radius;
+        let mut count = 0u32;
+        for &(dx, dy, dz) in NEIGHBOUR_CELLS.iter() {
+            let Some(bucket) = self.map.get(&(bx + dx, by + dy, bz + dz)) else { continue };
+            for &idx in bucket {
+                if idx as usize == skip {
+                    continue;
+                }
+                let q = pts[idx as usize];
+                let d2 = (q[0] - p[0]) * (q[0] - p[0])
+                    + (q[1] - p[1]) * (q[1] - p[1])
+                    + (q[2] - p[2]) * (q[2] - p[2]);
+                if d2 <= r2 {
+                    count += 1;
+                    if count >= enough {
+                        return count;
+                    }
+                }
+            }
+        }
+        count
     }
 
     /// Mean distance to the `k` nearest neighbours, searching outward
@@ -409,12 +507,7 @@ pub fn classify_tree(points: &[QcPoint], params: &PointQcParams) -> Vec<u8> {
                         params.h_low,
                         params.h_high,
                     );
-                    let mut count = 0u32;
-                    grid.within(&pts_ref, pts_ref[j], r, |idx, _| {
-                        if idx as usize != j {
-                            count += 1;
-                        }
-                    });
+                    let count = grid.count_within(&pts_ref, pts_ref[j], r, j, params.outlier_min_neighbors);
                     if count < params.outlier_min_neighbors {
                         keep_outlier[j] = false;
                     }
@@ -717,6 +810,24 @@ mod tests {
     /// An empty tree is not an error, and a tree with no height span
     /// (every point at one height) normalises to a single stratum
     /// rather than dividing by zero.
+    #[test]
+    fn trees_go_in_batches_that_fit_the_budget_in_the_order_given() {
+        assert_eq!(batches_of(&[(1, 5), (2, 5), (3, 5)], 10), vec![vec![1, 2], vec![3]]);
+        assert_eq!(batches_of(&[(1, 5), (2, 20), (3, 5)], 10), vec![vec![1], vec![2], vec![3]], "a tree over the budget alone");
+        assert_eq!(batches_of(&[(1, 3), (2, 3)], 1_000), vec![vec![1, 2]]);
+        assert!(batches_of(&[], 10).is_empty());
+    }
+
+    #[test]
+    fn the_radius_count_stops_at_enough_and_skips_the_point_itself() {
+        let pts: Vec<[f64; 3]> = (0..50).map(|i| [i as f64 * 0.001, 0.0, 0.0]).collect();
+        let g = Grid::build(&pts, 0.1);
+        assert_eq!(g.count_within(&pts, pts[0], 0.1, 0, 3), 3, "stops at three");
+        assert_eq!(g.count_within(&pts, pts[0], 0.1, 0, 1_000), 49, "every other point");
+        assert_eq!(g.count_within(&pts, [5.0, 5.0, 5.0], 0.1, usize::MAX, 3), 0);
+        assert_eq!(g.count_within(&pts, pts[0], 0.1, 0, 0), 0);
+    }
+
     #[test]
     fn degenerate_trees_do_not_panic() {
         assert!(classify_tree(&[], &PointQcParams::default()).is_empty());

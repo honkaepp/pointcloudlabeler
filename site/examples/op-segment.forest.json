@@ -1,0 +1,14 @@
+{
+  "id": "op:segment.forest",
+  "data": "Evo plot 1001 · terrestrial scan, 2021, thinned to one point per 2 cm (7.5 million points)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler segment forest --octree-dir evo/octrees/tls2021-auto",
+      "output": "{\n  \"assignedPoints\": 6678589,\n  \"blocks\": 0,\n  \"branchPoints\": 1485491,\n  \"edgeTrees\": 22,\n  \"leafPoints\": 5039222,\n  \"merged\": 0,\n  \"mergesCleared\": false,\n  \"overridesCleared\": 0,\n  \"reused\": false,\n  \"seconds\": 37.0728,\n  \"seeds\": 140,\n  \"seedsWithoutCircle\": 68,\n  \"stemPoints\": 322046,\n  \"stemsMeasured\": 120,\n  \"suggestions\": 3,\n  \"timings\": [\n    [\n      \"graph\",\n      5.03919\n    ],\n    [\n      \"shape\",\n      12.2738\n  … 12 more lines",
+      "seconds": 37.1
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "height",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "height.webp",
+      "alt": "The Height panel beside one tree",
+      "caption": "The **Height** panel beside one Evo tree: click its root and its top.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

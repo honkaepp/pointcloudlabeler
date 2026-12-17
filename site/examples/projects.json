@@ -1,0 +1,15 @@
+{
+  "id": "projects",
+  "data": "Evo plot 1001 · terrestrial scan, 2021, and helicopter-borne scan, 2023",
+  "intro": "A project made from the command line: a folder with its project file, in the ETRS-TM35FIN coordinate system the plot's files are in.",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler project create --folder evo --name 'Evo plot 1001' --epsg 3067",
+      "output": "{\n  \"folder\": \"evo\",\n  \"meta\": {\n    \"coordinateSystem\": {\n      \"epsg\": 3067,\n      \"name\": \"EPSG:3067\"\n    },\n    \"createdAt\": 1797498332741,\n    \"defaultCloudFormat\": \"txt\",\n    \"lastFolder\": \"evo\",\n    \"name\": \"Evo plot 1001\",\n    \"notes\": \"\",\n    \"updatedAt\": 1797498332741,\n    \"version\": 1\n  }\n}",
+      "seconds": 0
+    }
+  ]
+}

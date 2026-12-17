@@ -1,0 +1,14 @@
+{
+  "id": "op:change.register",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees); Evo plot 1001 · helicopter-borne scan, 2023 · 5.1 million points",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler change register --reference-dir evo/octrees/tls2021 --moving-dir evo/octrees/als2023",
+      "output": "{\n  \"centreWorld\": [\n    398900.89,\n    6784733.06,\n    160.37\n  ],\n  \"initMatrix\": [\n    1,\n    0,\n    0,\n    … 13 more\n  ],\n  \"initMode\": \"current\",\n  \"matrix\": [\n    0.999995,\n    0.00301884,\n    -0.000108334,\n    … 13 more\n  ],\n  \"movingDir\": \"evo/octrees/als2023\",\n  \"movingName\": \"als2023\",\n  \"movingPoints\": 2884534,\n  \"origin\": [\n    398881.19,\n  … 123 more lines",
+      "seconds": 37.8
+    }
+  ]
+}

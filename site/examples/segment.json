@@ -1,0 +1,68 @@
+{
+  "id": "segment",
+  "data": "Evo plot 1001 · terrestrial scan, 2021, thinned to one point per 2 cm (7.5 million points); Evo plot 1001 · helicopter-borne scan, 2023 · 5.1 million points",
+  "intro": "The thinned terrestrial scan, its published tree ids replaced by what **Stems to trees** finds at its defaults; and the helicopter-borne scan segmented by the two airborne methods, **Top-down** (Li 2012) and **Crowns from canopy**. The forest pass finds every tree in the scan, also the saplings and the trees outside the plot the published segmentation leaves out — it marks those at the edge and the understory.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "segment.webp",
+      "alt": "The Auto-segment panel beside the plot, every tree the forest pass found in its own colour",
+      "caption": "The trees **Stems to trees** found on the thinned Evo plot, each in its own colour, its stems marked.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Stems to trees: trees",
+      "129 (22 at the edge of the data, 15 understory)"
+    ],
+    [
+      "Stems to trees: stems found · fitted with a circle",
+      "140 · 72"
+    ],
+    [
+      "Stems to trees: wood share",
+      "26 %"
+    ],
+    [
+      "Stems to trees: time",
+      "37.1 s"
+    ],
+    [
+      "Top-down (Li 2012), airborne: trees",
+      "99"
+    ],
+    [
+      "Crowns from canopy, airborne: trees",
+      "75"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler dataset downsample --src-dir evo/octrees/tls2021 --name tls2021-auto --voxel-size 0.02 --scanner-type tls",
+      "output": "{\n  \"bboxMax\": [\n    398921.2,\n    6784753.01,\n    180.042\n  ],\n  \"bboxMin\": [\n    398881.19,\n    6784713,\n    140.033\n  ],\n  \"durationMs\": 25647,\n  \"outDir\": \"evo/octrees/tls2021-auto\",\n  \"pointCountIn\": 438346169,\n  \"pointCountOut\": 7529276\n}",
+      "seconds": 25.7
+    },
+    {
+      "cmd": "pointcloudlabeler ground classify --octree-dir evo/octrees/tls2021-auto",
+      "output": "{\n  \"points\": 624534\n}",
+      "seconds": 1.2
+    },
+    {
+      "cmd": "pointcloudlabeler segment forest --octree-dir evo/octrees/tls2021-auto",
+      "output": "{\n  \"assignedPoints\": 6678589,\n  \"blocks\": 0,\n  \"branchPoints\": 1485491,\n  \"edgeTrees\": 22,\n  \"leafPoints\": 5039222,\n  \"merged\": 0,\n  \"mergesCleared\": false,\n  \"overridesCleared\": 0,\n  \"reused\": false,\n  \"seconds\": 37.0728,\n  \"seeds\": 140,\n  \"seedsWithoutCircle\": 68,\n  \"stemPoints\": 322046,\n  \"stemsMeasured\": 120,\n  \"suggestions\": 3,\n  \"timings\": [\n    [\n      \"graph\",\n      5.03919\n    ],\n    [\n      \"shape\",\n      12.2738\n    ],\n    [\n      \"flow\",\n      5.39525\n    ],\n    … 5 more\n  ],\n  \"treeCount\": 129,\n  \"understoryTrees\": 15,\n  \"usedReflectance\": false,\n  \"workingPoints\": 5292259\n}",
+      "seconds": 37.1
+    },
+    {
+      "cmd": "pointcloudlabeler segment li2012 --octree-dir evo/octrees/als2023-auto",
+      "output": "{\n  \"assignedPoints\": 3604393,\n  \"overridesCleared\": 0,\n  \"treeCount\": 99\n}",
+      "seconds": 12.2
+    },
+    {
+      "cmd": "pointcloudlabeler segment chm --octree-dir evo/octrees/als2023-auto",
+      "output": "{\n  \"assignedPoints\": 3797643,\n  \"overridesCleared\": 0,\n  \"treeCount\": 75\n}",
+      "seconds": 0.3
+    }
+  ]
+}

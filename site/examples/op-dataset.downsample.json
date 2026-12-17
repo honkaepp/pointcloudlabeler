@@ -1,0 +1,14 @@
+{
+  "id": "op:dataset.downsample",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler dataset downsample --src-dir evo/octrees/tls2021 --name tls2021-auto --voxel-size 0.02 --scanner-type tls",
+      "output": "{\n  \"bboxMax\": [\n    398921.2,\n    6784753.01,\n    180.042\n  ],\n  \"bboxMin\": [\n    398881.19,\n    6784713,\n    140.033\n  ],\n  \"durationMs\": 25647,\n  \"outDir\": \"evo/octrees/tls2021-auto\",\n  \"pointCountIn\": 438346169,\n  \"pointCountOut\": 7529276\n}",
+      "seconds": 25.7
+    }
+  ]
+}

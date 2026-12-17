@@ -12,9 +12,11 @@ import { readFileSync } from 'node:fs';
 const ts = readFileSync(new URL('../metrics/qcFlags.ts', import.meta.url), 'utf8');
 const rs = readFileSync(new URL('../../src-tauri/src/ops/qc.rs', import.meta.url), 'utf8');
 const stats = readFileSync(new URL('../metrics/plotStats.ts', import.meta.url), 'utf8');
+const rule = readFileSync(new URL('../../src-tauri/src/commands/plausibility.rs', import.meta.url), 'utf8');
+const octree = readFileSync(new URL('../../src-tauri/src/commands/octree.rs', import.meta.url), 'utf8');
 
 const CODES = [
-  'no-dbh', 'crown-large', 'crown-small', 'slenderness', 'height-high',
+  'no-dbh', 'dbh-implausible', 'crown-large', 'crown-small', 'slenderness', 'height-high',
   'height-low', 'few-points', 'qsm-coverage', 'qsm-completeness', 'qsm-volume',
   'hd-curve', 'qsm-note',
 ];
@@ -62,6 +64,7 @@ describe('the QC checks agree between the renderer and the headless core', () =>
     ['height–DBH curve refit without residuals beyond 2.5σ', /<= 2\.5 \* rSig/, /<= 2\.5 \* rsig/],
     ['height–DBH curve defined where 1 − b1·√(h − 1.3) > 0.05', /if \(den <= 0\.05\) return null;/, /if den <= 0\.05 \{/],
     ['QSM log: its warnings become flags', /filter\(n => n\.severity === 'warning'\)/, /filter\(\|n\| n\.severity == "warning"\)/],
+    ['a turned-down diameter is its own critical flag', /t\.dbhSource === 'rejected' \? t\.dbhRejected/, /match rejected\.and_then\(\|f\| f\(t\.tree_id\)\)/],
   ];
 
   for (const [what, tsRe, rsRe] of THRESHOLDS) {
@@ -81,5 +84,16 @@ describe('the QC checks agree between the renderer and the headless core', () =>
     expect(stats).toMatch(/basalArea: Math\.PI \* \(f\.dbh \* 0\.5\) \*\* 2/);
     expect(rs).toMatch(/f\.dbh\.is_finite\(\) && f\.dbh > 0\.0/);
     expect(rs).toMatch(/std::f64::consts::PI \* \(f\.dbh \* 0\.5\) \* \(f\.dbh \* 0\.5\)/);
+  });
+
+  it('turn down the same breast-height circles', () => {
+    // thicker than 4 cm per metre of height AND under a crown less than
+    // five times its width; the fit's falls back to the algebraic one
+    expect(stats).toMatch(/\(dbh \* 100\) \/ height > 4\.0 && crownDiameter < dbh \* 5\.0/);
+    expect(rule).toMatch(/\(dbh \* 100\.0\) \/ height > 4\.0 && crown_diameter < dbh \* 5\.0/);
+    // and the stem models are judged by the same rule
+    expect(octree).toMatch(/!crate::commands::plausibility::dbh_implausible\(t\.dbh, t\.height, crown\)/);
+    expect(stats).toMatch(/if \(\(!fitted && algebraic === null\) \|\| \(algebraic !== null && plausible\(algebraic\)\)\) return t;/);
+    expect(rs).toMatch(/if \(fit\.is_none\(\) && algebraic\.is_none\(\)\) \|\| algebraic\.is_some_and\(plausible\) \{/);
   });
 });

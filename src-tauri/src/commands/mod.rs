@@ -21,6 +21,7 @@ pub mod project;
 pub mod project_rename; // renaming a project, and a folder renamed outside
 pub mod pointfile;
 pub mod pointqc;
+pub mod plausibility; // which breast-height diameters can be a stem
 pub mod pointscale;
 pub mod qsmfile; // .qsm / .qsf files and QSM tube meshes
 pub mod outputs; // the files the processing runs left in the project, for Layers

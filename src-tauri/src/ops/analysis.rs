@@ -741,7 +741,7 @@ fn qc_points(ctx: &OpContext, p: PointQcOpParams) -> Result<PointQcSummary, Stri
 // --- quality control ------------------------------------------------------
 
 /// Per-tree QC: the metrics (with stem fits merged), the QSM cache if
-/// there is one, the twelve checks, ranked.
+/// there is one, the thirteen checks, ranked.
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QcParams {
@@ -802,11 +802,15 @@ fn qc_flags(ctx: &OpContext, p: QcParams) -> Result<QcReport, String> {
     };
     let qsm_lookup = |id: i32| qsm_by_id.as_ref().and_then(|m| m.get(&id).cloned());
     let box_lookup = |id: i32| boxes.as_ref().and_then(|m| m.get(&id).copied());
+    let turned_down: std::collections::HashMap<i32, f64> =
+        merged.iter().filter_map(|m| m.dbh_rejected.map(|d| (m.metric.tree_id, d))).collect();
+    let rejected_lookup = |id: i32| turned_down.get(&id).copied();
     let flags = compute_flags(
         &rows,
         qsm_by_id.as_ref().map(|_| &qsm_lookup as &dyn Fn(i32) -> Option<_>),
         volumes.as_deref(),
         boxes.as_ref().map(|_| &box_lookup as &dyn Fn(i32) -> Option<_>),
+        Some(&rejected_lookup),
     );
     let worst = worst_by_tree(&flags);
     let count = |s: Severity| flags.iter().filter(|f| f.severity == s).count();
@@ -858,7 +862,7 @@ pub(super) fn ops() -> Vec<OpDef> {
         op!("metrics.density", Metrics, mutates: true, stage: Some("density"),
             "Gridded canopy density metrics written to the dataset's density/ folder.", DensityParams, metrics_density),
         op!("qc.flags", Qc, mutates: false, stage: Some("metrics"),
-            "Run the twelve per-tree checks (with the plot's own height–DBH curve and the QSM log) over the metrics and the QSM cache; flags ranked by severity.", QcParams, qc_flags),
+            "Run the thirteen per-tree checks (with the plot's own height–DBH curve and the QSM log) over the metrics and the QSM cache; flags ranked by severity.", QcParams, qc_flags),
         op!("qc.points", Qc, mutates: true, stage: Some("pointqc"),
             "Per-point quality classification (reflectance, outliers, wind), optionally written as a column.", PointQcOpParams, qc_points),
     ]

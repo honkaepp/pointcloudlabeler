@@ -2,6 +2,7 @@
 // Phase 7 cleanup: the in-memory CloudData pipeline is gone, so this
 // module's job is small — wire the EditorShell to the project's saved
 // octrees, run the LAS/LAZ → octree converter via the import dialog, run
+import { useShotsHandle } from '../testing/siteShots';
 // the exporter via the export dialog, and surface long-running status
 // + progress through the shell's banner.
 
@@ -118,6 +119,13 @@ export default function EditorModule() {
       .catch((e) => setStatus({ kind: 'err', msg: `Reopen after reload failed: ${(e as Error).message}` }));
     return () => { cancelled = true; };
   }, [octreeList, viewingOctree]);
+
+  // The documentation site's pictures open a dataset through this
+  // (testing/siteShots.ts; nothing unless taking them).
+  useShotsHandle('editor', {
+    // the one already open stays, with what it has loaded
+    openDataset: async (dir: string) => { if (viewingRef.current?.dir !== dir) setViewingOctree(await openOctree(dir)); },
+  });
 
   // Native menu clicks are dispatched by EditorShell (the editor's import
   // reaches triggerImport through the shell's onImport), so that the

@@ -1,0 +1,14 @@
+{
+  "id": "op:metrics.density",
+  "data": "Evo plot 1001 · helicopter-borne scan, 2023 · 5.1 million points",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics density --octree-dir evo/octrees/als2023",
+      "output": "{\n  \"canopyCoverBasis\": \"first returns\",\n  \"canopyCoverPath\": \"evo/octrees/als2023/density/canopy_cover.asc\",\n  \"canopyCoverTifPath\": \"evo/octrees/als2023/density/canopy_cover.tif\",\n  \"canopyThreshold\": 2,\n  \"cellSize\": 2,\n  \"cols\": 31,\n  \"cvPath\": \"evo/octrees/als2023/density/height_cv.asc\",\n  \"cvTifPath\": \"evo/octrees/als2023/density/height_cv.tif\",\n  \"densityPath\": \"evo/octrees/als2023/density/density.asc\",\n  \"densityTifPath\": \"evo/octrees/als2023/density/density.tif\",\n  \"durationMs\": 460,\n  \"kurtPath\": \"evo/octrees/als2023/density/height_kurt.asc\",\n  \"kurtTifPath\": \"evo/octrees/als2023/density/height_kurt.tif\",\n  \"meanPath\": \"evo/octrees/als2023/density/height_mean.asc\",\n  \"meanTifPath\": \"evo/octrees/als2023/density/height_mean.tif\",\n  \"minHeight\": 0.2,\n  \"minX\": 398870.7,\n  \"minY\": 6784703.19,\n  \"outDir\": \"evo/octrees/als2023/density\",\n  \"p25Path\": \"evo/octrees/als2023/density/height_p25.asc\",\n  \"p25TifPath\": \"evo/octrees/als2023/density/height_p25.tif\",\n  \"p50Path\": \"evo/octrees/als2023/density/height_p50.asc\",\n  \"p50TifPath\": \"evo/octrees/als2023/density/height_p50.tif\",\n  … 24 more lines",
+      "seconds": 0.5
+    }
+  ]
+}

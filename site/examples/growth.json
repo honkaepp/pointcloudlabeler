@@ -1,0 +1,36 @@
+{
+  "id": "growth",
+  "data": "Evo plot 1001 · terrestrial scan, 2021, and helicopter-borne scan, 2023",
+  "intro": "The trees of the two scans paired, two years apart, by the tree ids the skeleton transfer carried over. Across two sensors only the heights compare, and even they partly differ by what each sensor sees of the tops: the helicopter-borne scan holds too few stem points for a diameter, so the diameter and volume columns of this run are not growth. Between two scans from the ground, every column is.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "growth.webp",
+      "alt": "The Tree growth panel with the 2021 and 2023 scans",
+      "caption": "**Tree growth** between the 2021 and 2023 scans of the Evo plot.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Trees paired",
+      "65 of 65, within 1.5 m"
+    ],
+    [
+      "Height change, mean",
+      "0.28 m in 2 years (0.14 m a year)"
+    ],
+    [
+      "Cut since · new trees",
+      "0 · 0"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler change growth --reference-dir evo/octrees/tls2021 --octree-dir evo/octrees/als2023 --years 2",
+      "output": "{\n  \"activeTrees\": 65,\n  \"formFactor\": 0.5,\n  \"harvestedCount\": 0,\n  \"harvestedIds\": [],\n  \"harvestedUnmeasured\": 0,\n  \"harvestedVol\": 0,\n  \"ingrowthCount\": 0,\n  \"ingrowthIds\": [],\n  \"ingrowthUnmeasured\": 0,\n  \"ingrowthVol\": 0,\n  \"matches\": [\n    {\n      \"ddbh\": 0.425798,\n      \"dh\": 0.441431,\n      \"distance\": 0.457127,\n      \"dv\": 0.651561,\n      \"nowId\": 10,\n      \"refId\": 10\n    },\n    {\n      \"ddbh\": null,\n      \"dh\": -0.0617423,\n      \"distance\": 0.359557,\n      \"dv\": null,\n      \"nowId\": 13,\n      \"refId\": 13\n    },\n    {\n      \"ddbh\": null,\n  … 21 more lines",
+      "seconds": 24.6
+    }
+  ]
+}

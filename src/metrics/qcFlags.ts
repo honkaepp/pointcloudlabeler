@@ -17,6 +17,7 @@ export type Severity = 'critical' | 'warning' | 'info';
  *  break either. */
 export type FlagCode =
   | 'no-dbh'
+  | 'dbh-implausible'
   | 'crown-large'
   | 'crown-small'
   | 'slenderness'
@@ -32,6 +33,7 @@ export type FlagCode =
 /** Short label per check, for the panel's filter chips. */
 export const FLAG_LABEL: Record<FlagCode, string> = {
   'no-dbh': 'no DBH fit',
+  'dbh-implausible': 'DBH not a stem',
   'crown-large': 'crown too big',
   'crown-small': 'crown too small',
   'slenderness': 'slenderness',
@@ -198,14 +200,25 @@ export function computeQcFlags(
     const bbox = bboxes?.get(t.treeId);
     const box = bbox ? [bbox.min, bbox.max] as [[number, number, number], [number, number, number]] : undefined;
 
-    // (1) Stemless tree — DBH fit failed. Critical: every downstream
-    // per-tree metric (biomass, volume, basal area) depends on DBH.
+    // (1) Stemless tree — DBH fit failed, or what it found at breast
+    // height cannot be a stem and was left out (mergeStemFits).
+    // Critical: every downstream per-tree metric (biomass, volume,
+    // basal area) depends on DBH.
     if (!Number.isFinite(t.dbh)) {
-      out.push({
-        treeId: t.treeId, code: 'no-dbh', severity: 'critical', bbox: box,
-        reason: 'No DBH fit',
-        hint: 'Breast-height band missed the stem. Run RANSAC stem fit or check whether the trunk is visible at 1.3 m above ground.',
-      });
+      const d = t.dbhSource === 'rejected' ? t.dbhRejected : undefined;
+      if (d !== undefined && Number.isFinite(d)) {
+        out.push({
+          treeId: t.treeId, code: 'dbh-implausible', severity: 'critical', bbox: box,
+          reason: `A breast-height circle of ${(d * 100).toFixed(0)} cm is not a stem: ${(d * 100 / t.height).toFixed(1)} cm per metre of a ${t.height.toFixed(1)} m tree, under a ${t.crownDiameter.toFixed(1)} m crown`,
+          hint: 'The band at 1.3 m holds branches, a shrub or several stems, so its circle is left out of every diameter and basal-area figure, and a stem model whose breast-height diameter fails the same test out of every volume. Look at the tree in Tree review: split it if it is several trees, or take its tree id away if it is not a tree.',
+        });
+      } else {
+        out.push({
+          treeId: t.treeId, code: 'no-dbh', severity: 'critical', bbox: box,
+          reason: 'No DBH fit',
+          hint: 'Breast-height band missed the stem. Run RANSAC stem fit or check whether the trunk is visible at 1.3 m above ground.',
+        });
+      }
     }
 
     // (2) Under-segmented — crown area far above the plot median. Two

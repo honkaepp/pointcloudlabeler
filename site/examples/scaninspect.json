@@ -1,0 +1,14 @@
+{
+  "id": "scaninspect",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "scaninspect.webp",
+      "alt": "The Scan inspection panel beside the plot",
+      "caption": "The **Scan inspection** panel: pick a viewpoint to see the plot as a scanner standing there saw it.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "editor-layout",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "editor-layout.webp",
+      "alt": "The whole editor window: the tab bar, the activity bar, the Tools panel, the cloud and the status bar",
+      "caption": "The editor with the Evo plot open: the tab bar at the top, the activity bar on the left, the **Tools** panel over the cloud, the status bar at the bottom.",
+      "width": 1600,
+      "height": 975
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "review",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "review.webp",
+      "alt": "Tree review with one tree of the plot isolated, the list of trees beside it",
+      "caption": "**Tree review** with one of the Evo trees isolated, the list of the plot's 65 trees beside it.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

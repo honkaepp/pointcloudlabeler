@@ -27,6 +27,7 @@ import { csvNum } from '../../io/csv';
 import { currencyCsvSuffix, getCurrency } from '../../metrics/currency';
 import { saveCsvFile } from '../../io/saveDownload';
 import { Btn, Err, Lead, Note, Num, Section, Warn } from './panelUi';
+import { StaleStemModels } from './StaleStemModels';
 import { CurrencyField } from './analyseParts';
 
 interface Desktop {
@@ -277,6 +278,7 @@ export default function BuckingPanel() {
       {/* Plot totals */}
       {haveResults && (
         <Section title="2 · Plot totals" sub={`${results.length} tree${results.length === 1 ? '' : 's'}`}>
+          <StaleStemModels qsm={qsm} />
           <div className="text-[12px]" style={{ color: 'var(--text-dim)' }}>
             <span className="mono" style={{ color: 'var(--text)' }}>{plotTotals.totalVol.toFixed(2)} m³</span> of measured stem ·{' '}
             <span className="mono" style={{ color: 'var(--text)' }}>{(plotTotals.totalVol - plotTotals.waste).toFixed(2)} m³</span> in logs

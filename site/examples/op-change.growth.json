@@ -1,0 +1,14 @@
+{
+  "id": "op:change.growth",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees); Evo plot 1001 · helicopter-borne scan, 2023 · 5.1 million points",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler change growth --reference-dir evo/octrees/tls2021 --octree-dir evo/octrees/als2023 --years 2",
+      "output": "{\n  \"activeTrees\": 65,\n  \"formFactor\": 0.5,\n  \"harvestedCount\": 0,\n  \"harvestedIds\": [],\n  \"harvestedUnmeasured\": 0,\n  \"harvestedVol\": 0,\n  \"ingrowthCount\": 0,\n  \"ingrowthIds\": [],\n  \"ingrowthUnmeasured\": 0,\n  \"ingrowthVol\": 0,\n  \"matches\": [\n    {\n      \"ddbh\": 0.425798,\n      \"dh\": 0.441431,\n      \"distance\": 0.457127,\n      \"dv\": 0.651561,\n      \"nowId\": 10,\n      \"refId\": 10\n    },\n    {\n      \"ddbh\": null,\n      \"dh\": -0.0617423,\n      \"distance\": 0.359557,\n  … 27 more lines",
+      "seconds": 24.6
+    }
+  ]
+}

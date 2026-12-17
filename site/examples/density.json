@@ -1,0 +1,44 @@
+{
+  "id": "density",
+  "data": "Evo plot 1001 · helicopter-borne scan, 2023 · 5.1 million points",
+  "intro": "The height statistics of the airborne returns over the plot, and the same as twelve maps of 2 m cells.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "density.webp",
+      "alt": "The Density metrics panel beside the helicopter-borne scan",
+      "caption": "**Density metrics** beside the helicopter-borne scan of the plot.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Returns above 0.2 m",
+      "3 803 058"
+    ],
+    [
+      "Mean height · standard deviation",
+      "15.9 m · 5.5 m"
+    ],
+    [
+      "Height percentiles 25 · 50 · 75 · 90 · 95",
+      "14.0 · 17.3 · 19.7 · 21.4 · 22.3 m"
+    ],
+    [
+      "Canopy cover (first returns above 2 m)",
+      "96 %"
+    ],
+    [
+      "Maps",
+      "31 × 31 cells of 2.0 m"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics density --octree-dir evo/octrees/als2023",
+      "output": "{\n  \"canopyCoverBasis\": \"first returns\",\n  \"canopyCoverPath\": \"evo/octrees/als2023/density/canopy_cover.asc\",\n  \"canopyCoverTifPath\": \"evo/octrees/als2023/density/canopy_cover.tif\",\n  \"canopyThreshold\": 2,\n  \"cellSize\": 2,\n  \"cols\": 31,\n  \"cvPath\": \"evo/octrees/als2023/density/height_cv.asc\",\n  \"cvTifPath\": \"evo/octrees/als2023/density/height_cv.tif\",\n  \"densityPath\": \"evo/octrees/als2023/density/density.asc\",\n  \"densityTifPath\": \"evo/octrees/als2023/density/density.tif\",\n  \"durationMs\": 460,\n  \"kurtPath\": \"evo/octrees/als2023/density/height_kurt.asc\",\n  \"kurtTifPath\": \"evo/octrees/als2023/density/height_kurt.tif\",\n  \"meanPath\": \"evo/octrees/als2023/density/height_mean.asc\",\n  \"meanTifPath\": \"evo/octrees/als2023/density/height_mean.tif\",\n  \"minHeight\": 0.2,\n  \"minX\": 398870.7,\n  \"minY\": 6784703.19,\n  \"outDir\": \"evo/octrees/als2023/density\",\n  \"p25Path\": \"evo/octrees/als2023/density/height_p25.asc\",\n  \"p25TifPath\": \"evo/octrees/als2023/density/height_p25.tif\",\n  \"p50Path\": \"evo/octrees/als2023/density/height_p50.asc\",\n  \"p50TifPath\": \"evo/octrees/als2023/density/height_p50.tif\",\n  \"p75Path\": \"evo/octrees/als2023/density/height_p75.asc\",\n  \"p75TifPath\": \"evo/octrees/als2023/density/height_p75.tif\",\n  \"p90Path\": \"evo/octrees/als2023/density/height_p90.asc\",\n  \"p90TifPath\": \"evo/octrees/als2023/density/height_p90.tif\",\n  \"p95Path\": \"evo/octrees/als2023/density/height_p95.asc\",\n  \"p95TifPath\": \"evo/octrees/als2023/density/height_p95.tif\",\n  \"plotCanopyCover\": 0.959407,\n  \"plotCount\": 3803058,\n  \"plotDensity\": 1264.31,\n  \"plotKurt\": 1.22052,\n  \"plotMean\": 15.9475,\n  \"plotP25\": 13.9718,\n  … 12 more lines",
+      "seconds": 0.5
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "name": "pointcloudlabeler-editor",
   "productName": "PointCloudLabeler",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "license": "GPL-3.0-or-later",
   "repository": {
     "type": "git",
@@ -21,7 +21,8 @@
     "docs:guide": "vitest run -u src/help/guide.test.ts",
     "pack": "powershell -ExecutionPolicy Bypass -File scripts/package-release.ps1",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "site:build": "vite-node site/make.ts"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

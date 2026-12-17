@@ -38,6 +38,14 @@ describe('the dataset list of a module behind a tab', () => {
     expect(effect![0]).toMatch(/listOctrees\(project\.folder\)/);
   });
 
+  it('says "no datasets" only once the list is read, and a failed read as a failure', () => {
+    // Figures said "No datasets in this project yet" while its list was
+    // still being read, and when reading the folder failed.
+    const src = read('src/modules/FigureModule.tsx');
+    expect(src).toMatch(/\{listed && !listError && list\.length === 0 && <Err>No datasets in this project yet/);
+    expect(src).toMatch(/\{listed && listError && <Err>Could not read this project's datasets/);
+  });
+
   it('does not make the Editor re-list on a tab switch: it owns the list the others read after', () => {
     // The Editor is where datasets are made; its list refreshes after
     // each convert / subset / shift and on project change, and a tab

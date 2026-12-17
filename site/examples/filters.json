@@ -1,0 +1,14 @@
+{
+  "id": "filters",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "filters.webp",
+      "alt": "The Filters panel with the ground class hidden: the trees stand on nothing",
+      "caption": "The **Filters** panel with the **Ground** class hidden: the ground points are gone, and the grey left near the floor is what the ground filter did not take for ground.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

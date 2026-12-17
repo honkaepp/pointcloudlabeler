@@ -34,6 +34,7 @@ It needs segmented trees ([Auto-segment](help:segment)) and classified ground ([
 | Check | Severity | Fires when | What to do |
 |---|---|---|---|
 | **no DBH fit** | critical | No circle could be fitted at breast height. Volume, basal area and biomass all depend on DBH. | Run **Refine the diameters** in the Metrics tab, or check that the trunk is visible at 1.3 m. |
+| **DBH not a stem** | critical | The circle at breast height is thicker than 4 cm per metre of the tree's height **and** wider than a fifth of its crown, which no real tree is. The tree is given no DBH, so it is in no diameter or basal-area figure; a stem model (QSM) whose own breast-height diameter fails the same test is left out of every volume, biomass and log. | It is branches, a bush or several stems taken for one tree. Look at it in [Tree review](help:review): split it if it is several trees, or take its tree id away if it is not a tree. |
 | **crown too big** | warning | Crown area more than 3 robust σ above the plot median (or over 3× the median when the crowns show no spread). | Probably two trees fused. Isolate it, lasso the half to peel off and use **Split off lassoed points → new tree** in Tree review. |
 | **crown too small** | warning | Crown area under 15 % of the median and fewer than 10 % of the median point count. | A fragment of a neighbour's crown. Merge it into the right tree. |
 | **slenderness** | warning | DBH ÷ height outside 0.3–4.0 cm per metre, which no real tree is. | The DBH fit caught a branch, or the height includes noise above the canopy. Check by eye. |
@@ -113,13 +114,14 @@ It needs segmented trees; a cloud with no tree ids is taken as one tree. Classif
 ## What you get
 - The \`point_quality\` column: **1** kept, **2** reflectance, **3** outlier, **4** wind, **0** not evaluated (no tree id, deleted, or a tree below the size floor).
 - The result under the button: trees and points checked; **Kept**, **Reflectance**, **Outliers** and **Wind** with their share of the checked points; how many were not checked; what was checked; and which columns the reflectance and scan ids came from.
-- Notes when something limited the run: no ground, a dB-looking band tested against intensity, or no scan id (the wind stage did not run; the other two did).
+- Notes when something limited the run: no ground; a dB-looking band tested against intensity, with how many points it actually took out; an intensity that is the same on every point, so the band could tell none apart; or no scan id (the wind stage did not run; the other two did).
 - **By height in the tree, top first**: kept points, outliers and wind points for each tenth of tree height. Outliers piling up in the top tenths mean the crown radius (**Radius high in the tree**) is too tight.
 - **Remove the point_quality column**, under the result once the column exists, asks and then takes the column out of the dataset again. The labels are gone for good.
 
 ## Tips and pitfalls
-- A run limited to **Only trees** rewrites only those trees' points; every other point keeps the label an earlier run gave it. So a large dataset can be done a few trees at a time. A run with **Only trees** blank rewrites the whole column.
-- If the note says the band looks like dB but intensity was used, almost every point falls outside it. Import the reflectance column, or set the band in intensity units.
+- A tree's points are gathered before it is checked, about 128 bytes a point, and the trees are checked side by side on every core. A plot whose trees together take more than 4 GB is done in batches of trees, one read of the dataset per batch, so a plot of hundreds of millions of points takes longer but does not run out of memory.
+- A run limited to **Only trees** rewrites only those trees' points; every other point keeps the label an earlier run gave it. A run with **Only trees** blank rewrites the whole column.
+- If the note says the band looks like dB but intensity was used, read how many points it took out: with intensity in the thousands, almost all of them. Import the reflectance column, or set the band in intensity units.
 - The wind stage only acts on trees that more than one scan position saw.`,
   },
 

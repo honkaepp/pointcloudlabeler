@@ -1,0 +1,14 @@
+{
+  "id": "home",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "home.webp",
+      "alt": "The Evo plot's terrestrial scan in the editor, each tree in its own colour",
+      "caption": "Plot 1001 in Evo, Finland: 438 million points of a terrestrial scan, each tree in its own colour.",
+      "width": 700,
+      "height": 640
+    }
+  ]
+}

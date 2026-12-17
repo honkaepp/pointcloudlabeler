@@ -1,0 +1,36 @@
+{
+  "id": "survey",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "intro": "Contour lines of the plot's ground model every 0.5 m, written as GeoJSON and DXF.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "survey.webp",
+      "alt": "The Survey panel with its eight tools, the plot coloured by class",
+      "caption": "The **Survey** panel: its eight tools — measure, contours, volume, change, ortho, profile, mesh and DXF — beside the plot coloured by class.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Contour levels",
+      "6"
+    ],
+    [
+      "Lines, in all",
+      "280.7 m"
+    ],
+    [
+      "Ground from – to",
+      "146.6 – 149.8 m"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler ground contours --octree-dir evo/octrees/tls2021 --interval 0.5",
+      "output": "{\n  \"files\": [\n    \"evo/octrees/tls2021/terrain/contours_0.5m.geojson\",\n    \"evo/octrees/tls2021/terrain/contours_0.5m.dxf\"\n  ],\n  \"lengthM\": 280.7,\n  \"levels\": 6,\n  \"lines\": [\n    {\n      \"closed\": false,\n      \"index\": false,\n      \"points\": [\n        [\n          398900.09,\n          6784753.75,\n          147\n        ],\n        [\n          398900.06,\n          6784753.25,\n          147\n        ],\n        [\n          398899.94,\n          6784752.75,\n          147\n        ],\n        … 77 more\n      ],\n      \"z\": 147\n    },\n    {\n      \"closed\": false,\n      \"index\": true,\n      \"points\": [\n        [\n  … 46 more lines",
+      "seconds": 6.2
+    }
+  ]
+}

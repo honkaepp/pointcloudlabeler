@@ -1,0 +1,14 @@
+{
+  "id": "centerline",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "centerline.webp",
+      "alt": "The Stem centerlines panel beside the plot",
+      "caption": "The **Stem centerlines** panel, ready to trace a line up every segmented stem of the plot, with its length and lean.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

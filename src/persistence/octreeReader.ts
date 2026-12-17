@@ -338,6 +338,23 @@ export interface QsmResult {
   minPointsPerSlice: number;
   /** Leaf-labelled points left out of the fit, across the trees. */
   leafPoints?: number;
+  /** The models left out because their breast-height diameter cannot be
+   *  a stem's (the rule of `dbhImplausible`): in no volume, biomass or
+   *  log. Absent in a qsm.json written before the rule. */
+  rejected?: RejectedStem[];
+  /** False for a qsm.json written before that rule (0.2.0): every model
+   *  is still in it, those that are no stem included. */
+  stemsJudged?: boolean;
+}
+
+/** A stem model left out, and why. */
+export interface RejectedStem {
+  treeId: number;
+  dbh: number;
+  height: number;
+  crownDiameter: number;
+  /** The volume it would have added, m³. */
+  stemVolume: number;
 }
 
 /** A parsed raster grid (from an ESRI ASCII grid). `values` is row-major
@@ -434,8 +451,13 @@ export interface TreeMetric {
    *  Set on the frontend by `mergeStemFits`, never sent by Rust. It rides
    *  along with the row because the alternative — a count returned beside
    *  the array — cannot say WHICH tree was refined, and a panel showing a
-   *  diameter should be able to say what that particular number rests on. */
-  dbhSource?: 'algebraic' | 'stemFit';
+   *  diameter should be able to say what that particular number rests on.
+   *
+   *  'rejected': what was found at breast height cannot be a stem
+   *  (`dbhImplausible`), so `dbh` and `basalArea` are NaN and
+   *  `dbhRejected` holds the diameter that was turned down. */
+  dbhSource?: 'algebraic' | 'stemFit' | 'rejected';
+  dbhRejected?: number;
 }
 
 /** Per-tree RANSAC stem fit from octree_fit_stems. dbh is NaN when no

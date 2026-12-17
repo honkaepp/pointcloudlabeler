@@ -1,0 +1,14 @@
+{
+  "id": "op:ground.terrain",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler ground terrain --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"aspectPath\": \"evo/octrees/tls2021/terrain/aspect.asc\",\n  \"aspectTifPath\": \"evo/octrees/tls2021/terrain/aspect.tif\",\n  \"cellSize\": 0.5,\n  \"chmMax\": 25.6562,\n  \"chmMin\": 0,\n  \"chmPath\": \"evo/octrees/tls2021/terrain/chm.asc\",\n  \"chmTifPath\": \"evo/octrees/tls2021/terrain/chm.tif\",\n  \"cols\": 82,\n  \"dsmPath\": \"evo/octrees/tls2021/terrain/dsm.asc\",\n  \"dsmTifPath\": \"evo/octrees/tls2021/terrain/dsm.tif\",\n  \"dtmMax\": 149.862,\n  \"dtmMin\": 146.572,\n  \"dtmPath\": \"evo/octrees/tls2021/terrain/dtm.asc\",\n  \"dtmTifPath\": \"evo/octrees/tls2021/terrain/dtm.tif\",\n  \"filledPath\": \"evo/octrees/tls2021/terrain/filled.asc\",\n  \"filledTifPath\": \"evo/octrees/tls2021/terrain/filled.tif\",\n  \"flowAccumPath\": \"evo/octrees/tls2021/terrain/flow_accum.asc\",\n  \"flowAccumTifPath\": \"evo/octrees/tls2021/terrain/flow_accum.tif\",\n  \"groundCells\": 5164,\n  \"hillshadeAltitudeDeg\": 45,\n  \"hillshadeAzimuthDeg\": 315,\n  \"hillshadeMultiPath\": \"evo/octrees/tls2021/terrain/hillshade_multi.asc\",\n  \"hillshadeMultiTifPath\": \"evo/octrees/tls2021/terrain/hillshade_multi.tif\",\n  … 24 more lines",
+      "seconds": 28.1
+    }
+  ]
+}

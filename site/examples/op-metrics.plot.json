@@ -1,0 +1,14 @@
+{
+  "id": "op:metrics.plot",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics plot --octree-dir evo/octrees/tls2021 --fit circular",
+      "output": "{\n  \"areaHa\": 0.11775,\n  \"basalAreaPerHa\": 22.1718,\n  \"boundary\": {\n    \"center\": [\n      398900.31,\n      6784731.14\n    ],\n    \"kind\": \"circular\",\n    \"radius\": 19.36\n  },\n  \"boundarySource\": \"recorded\",\n  \"edge\": \"crownArea\",\n  \"halfcountBuffer\": 1,\n  \"hasQsm\": true,\n  \"insideRows\": [\n    {\n      \"treeId\": 10,\n      \"weight\": 1\n    },\n    {\n      \"treeId\": 13,\n      \"weight\": 1\n    },\n  … 26 more lines",
+      "seconds": 22.4
+    }
+  ]
+}

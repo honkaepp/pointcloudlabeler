@@ -1,0 +1,14 @@
+{
+  "id": "op:metrics.trees",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics trees --octree-dir evo/octrees/tls2021",
+      "output": "[\n  {\n    \"basalArea\": 0.00130296,\n    \"baseZ\": 148.212,\n    \"count\": 309478,\n    \"crownArea\": 3.6875,\n    \"crownDiameter\": 2.16681,\n    \"dbh\": 0.0407306,\n    \"dbhSource\": \"metrics\",\n    \"height\": 7.23696,\n    \"leanDeg\": 3.29396,\n    \"treeId\": 10,\n    \"x\": 398899.49,\n    \"y\": 6784718.5\n  },\n  {\n    \"basalArea\": 0.0505393,\n    \"baseZ\": 147.6,\n    \"count\": 144726,\n    \"crownArea\": 2.25,\n    \"crownDiameter\": 1.69257,\n    \"dbh\": 0.25367,\n    \"dbhSource\": \"metrics\",\n    \"height\": 6.14429,\n  … 7 more lines",
+      "seconds": 138.2
+    }
+  ]
+}

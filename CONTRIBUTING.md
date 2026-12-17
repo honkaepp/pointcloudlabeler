@@ -15,6 +15,25 @@ npm run tauri dev
 See [`README.md`](README.md) for full system requirements (Rust 1.77+,
 Node 24+, Tauri system dependencies on your OS).
 
+## The documentation site
+
+The site (`site/`, published to GitHub Pages by `.github/workflows/pages.yml`)
+is written from the in-app guide (`src/help`), `docs/` and the examples
+under `site/examples`. Change a page by changing its topic in `src/help`;
+`npm run site:build` writes it to `site-dist/`, and `npx vitest run site`
+checks every link.
+
+The examples are made, never written by hand, on the demo plot
+(doi:10.5281/zenodo.22810788), on Linux with Xvfb, xdotool and ImageMagick:
+
+```bash
+# the two files of the demo dataset in a work folder, a release build of the command line
+npx vite-node site/examples/run-cli.ts -- --bin src-tauri/target/release/pointcloudlabeler --work <folder>
+npx vite-node site/examples/make.ts -- --work <folder>
+# the pictures: a debug build of the editor (cargo build, not tauri build), from the release tree
+npx vite-node site/shots/drive.ts -- --app <editor binary> --project <folder>/evo
+```
+
 ## Reporting bugs
 
 Open a [GitHub issue](https://github.com/honkaepp/pointcloudlabeler/issues) with:

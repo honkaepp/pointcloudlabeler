@@ -1,0 +1,14 @@
+{
+  "id": "op:ground.normalize",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler ground normalize --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"count\": 438346169,\n  \"max\": 25.6562,\n  \"min\": -0.0625602,\n  \"withoutGround\": 0\n}",
+      "seconds": 27.8
+    }
+  ]
+}

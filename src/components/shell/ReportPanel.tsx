@@ -27,6 +27,7 @@ import { loadTreeMetrics } from '../../metrics/loadMetrics';
 import { getCurrency } from '../../metrics/currency';
 import { saveTextFile } from '../../io/saveDownload';
 import { Btn, Choice, Disclosure, Err, Labeled, Lead, LinkBtn, Note, Num, RunButton, Section } from './panelUi';
+import { StaleStemModels } from './StaleStemModels';
 import { CurrencyField, PlotAreaField, TextField, useStageProgress } from './analyseParts';
 
 interface Desktop {
@@ -372,6 +373,7 @@ export default function ReportPanel() {
         <div className="flex flex-col gap-0.5">
           <SectionStatus label="Tree measurements" available={have.metrics} hint={have.metrics ? `${metrics!.length} trees` : 'measure them in the Metrics tab'} />
           <SectionStatus label="Stem volume (QSM)" available={have.qsm} hint={have.qsm ? `${qsm!.trees.length} stems modelled` : 'model the stems in the Metrics tab'} />
+          <StaleStemModels qsm={qsm} />
           <SectionStatus
             label="Biomass and carbon"
             available={have.qsm && have.biomass}

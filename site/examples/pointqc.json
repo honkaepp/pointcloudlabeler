@@ -1,0 +1,40 @@
+{
+  "id": "pointqc",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "intro": "Every point of every tree checked with the panel's defaults: isolated points found by their neighbours within a radius that grows with height, and the verdicts written into a `point_quality` column. The trees together hold 234 million points, more than the 4 GB the check may gather at once, so it ran in batches of trees, the trees of a batch side by side on every core: 2½ minutes, 3.4 GB at most. Two stages had nothing to work on in this scan, and the output says why: its intensity is 0 on every point, so the reflectance band could tell none apart, and it has no scan-position column, so the wind stage stood down.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "pointqc.webp",
+      "alt": "The Point QC panel beside one of the trees the example checks",
+      "caption": "The **Point QC** panel beside one of the ten Evo trees the example below checks: the reflectance band, how outliers are found, and which trees.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Trees · points checked",
+      "65 · 233 543 699"
+    ],
+    [
+      "Isolated points removed",
+      "174 454 (0.07 %)"
+    ],
+    [
+      "Removed by reflectance · by wind",
+      "0 · 0"
+    ],
+    [
+      "Written to",
+      "the `point_quality` column"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler qc points --octree-dir evo/octrees/tls2021 --params '{\"reflMin\":-20,\"reflMax\":5,\"outlierMethod\":\"radius\",\"outlierKnn\":8,\"outlierStdMult\":3,\"outlierMinNeighbors\":3,\"outlierRadiusMin\":0.04,\"outlierRadiusMax\":0.12,\"windRadiusMin\":0.03,\"windRadiusMax\":0.1,\"windMinOtherScansLow\":2,\"windMinOtherScansHigh\":1,\"hLow\":0.6,\"hHigh\":0.75,\"nStrata\":5,\"minTreePoints\":50,\"dtmCell\":0.5,\"writeColumn\":true}'",
+      "output": "{\n  \"columnWritten\": \"point_quality\",\n  \"heightNote\": null,\n  \"keptByBand\": [\n    14627148,\n    16070837,\n    16507483,\n    … 7 more\n  ],\n  \"nEvaluated\": 233543699,\n  \"nKept\": 233369245,\n  \"nPoints\": 438346169,\n  \"nRemovedOutlier\": 174454,\n  \"nRemovedReflectance\": 0,\n  \"nRemovedWind\": 0,\n  \"nUnevaluated\": 204802470,\n  \"reflectanceNote\": \"This dataset's intensity is 0 on every point checked, so the reflectance stage could tell none of them apart: it kept them all. Import a reflectance column to use it.\",\n  \"reflectanceSource\": \"intensity (u16, 0…65535)\",\n  \"removedOutlierByBand\": [\n    5820,\n    8280,\n    10593,\n    … 7 more\n  ],\n  \"removedWindByBand\": [\n    0,\n    0,\n    0,\n    … 7 more\n  ],\n  … 41 more lines",
+      "seconds": 154.3
+    }
+  ]
+}

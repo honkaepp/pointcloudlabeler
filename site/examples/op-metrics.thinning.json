@@ -1,0 +1,14 @@
+{
+  "id": "op:metrics.thinning",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics thinning --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"areaBasis\": \"boundary\",\n  \"baAfter\": 17.7229,\n  \"baBefore\": 22.1718,\n  \"baRemoved\": 4.44887,\n  \"cannotReachTarget\": false,\n  \"currency\": \"€\",\n  \"edgeCorrection\": \"crown area\",\n  \"nAllometric\": 0,\n  \"nForced\": 5,\n  \"nKept\": 30,\n  \"nNoDbh\": 14,\n  \"nNoHeight\": 0,\n  \"nOutsidePlot\": 0,\n  \"nSelected\": 16,\n  \"nTotal\": 51,\n  \"nUnreachable\": 0,\n  \"plotAreaHa\": 0.11775,\n  \"pricePerM3\": 35,\n  \"qualityAvailable\": true,\n  \"removed\": [\n    {\n      \"ba\": 0.00220534,\n      \"confidence\": 1,\n  … 70 more lines",
+      "seconds": 22.5
+    }
+  ]
+}

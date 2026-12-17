@@ -1,0 +1,36 @@
+{
+  "id": "m3c2",
+  "data": "Evo plot 1001 · terrestrial scan, 2021, and helicopter-borne scan, 2023",
+  "intro": "How far the surface of the 2023 scan lies from the 2021 one, along the surface normal at core points of the reference. The two scans are of different sensors, from the ground and from the air, so much of what differs is what each could see — not change; between two scans of one kind, the significant distances are change.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "m3c2.webp",
+      "alt": "The M3C2 panel with the 2021 and 2023 scans",
+      "caption": "**M3C2** with the 2023 scan open and the 2021 scan as the earlier one.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Core points · with a distance",
+      "141 961 · 60 793"
+    ],
+    [
+      "Distance, median · mean ± sd",
+      "0.07 m · 0.16 ± 0.69 m"
+    ],
+    [
+      "Beyond the level of detection",
+      "33 147 (55 %), with a registration error of 0.02 m"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler change m3c2 --reference-dir evo/octrees/tls2021 --octree-dir evo/octrees/als2023",
+      "output": "{\n  \"coreCount\": 141961,\n  \"definedCount\": 60793,\n  \"meanDistance\": 0.158525,\n  \"medianDistance\": 0.0694416,\n  \"regError\": 0.02,\n  \"significantCount\": 33147,\n  \"stdDistance\": 0.687037,\n  \"stopped\": false\n}",
+      "seconds": 34.5
+    }
+  ]
+}

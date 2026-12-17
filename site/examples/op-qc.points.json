@@ -1,0 +1,14 @@
+{
+  "id": "op:qc.points",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler qc points --octree-dir evo/octrees/tls2021 --params '{\"reflMin\":-20,\"reflMax\":5,\"outlierMethod\":\"radius\",\"outlierKnn\":8,\"outlierStdMult\":3,\"outlierMinNeighbors\":3,\"outlierRadiusMin\":0.04,\"outlierRadiusMax\":0.12,\"windRadiusMin\":0.03,\"windRadiusMax\":0.1,\"windMinOtherScansLow\":2,\"windMinOtherScansHigh\":1,\"hLow\":0.6,\"hHigh\":0.75,\"nStrata\":5,\"minTreePoints\":50,\"dtmCell\":0.5,\"writeColumn\":true}'",
+      "output": "{\n  \"columnWritten\": \"point_quality\",\n  \"heightNote\": null,\n  \"keptByBand\": [\n    14627148,\n    16070837,\n    16507483,\n    … 7 more\n  ],\n  \"nEvaluated\": 233543699,\n  \"nKept\": 233369245,\n  \"nPoints\": 438346169,\n  \"nRemovedOutlier\": 174454,\n  \"nRemovedReflectance\": 0,\n  \"nRemovedWind\": 0,\n  \"nUnevaluated\": 204802470,\n  \"reflectanceNote\": \"This dataset's intensity is 0 on every point checked, so the reflectance stage could tell none of them apart: it kept them all. Import a reflectance column to use it.\",\n  \"reflectanceSource\": \"intensity (u16, 0…65535)\",\n  \"removedOutlierByBand\": [\n    5820,\n    8280,\n    10593,\n    … 7 more\n  ],\n  … 47 more lines",
+      "seconds": 154.3
+    }
+  ]
+}

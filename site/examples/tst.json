@@ -1,0 +1,45 @@
+{
+  "id": "tst",
+  "data": "Evo plot 1001 · terrestrial scan, 2021, and helicopter-borne scan, 2023",
+  "intro": "The published segmentation of the 2021 terrestrial scan carried to the 2023 helicopter-borne scan: every reference tree modelled as a skeleton of points 2 cm apart, then every point of the target near a skeleton given that tree's id. Points far from every skeleton — the ground, and the trees outside the published plot — stay unlabelled.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "tst.webp",
+      "alt": "The helicopter-borne scan with the tree ids the skeleton transfer carried over from the terrestrial scan",
+      "caption": "The 2023 helicopter-borne scan with the tree ids **Tree Skeleton Transfer** carried over from the 2021 terrestrial scan.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Skeletons",
+      "65 trees, 2 082 702 points"
+    ],
+    [
+      "Target points labelled",
+      "1 506 742 of 3 803 128 above the ground"
+    ],
+    [
+      "… as stem · as branch",
+      "48 102 · 1 306 451"
+    ],
+    [
+      "Left unlabelled",
+      "2 448 575"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler transfer build-skeletons --baseline-dir evo/octrees/tls2021",
+      "output": "{\n  \"bytesWritten\": 41654088,\n  \"complete\": true,\n  \"pointCount\": 2082702,\n  \"qsmPath\": \"evo/octrees/tls2021/qsm_cylinders.csv\",\n  \"skeletonSpacing\": 0.02,\n  \"treeCount\": 65,\n  \"trees\": [\n    {\n      \"bboxMax\": [\n        398900.31,\n        6784719.83,\n        155.274\n      ],\n      \"bboxMin\": [\n        398898.22,\n        6784717.92,\n        148.426\n      ],\n      \"pointCount\": 3016,\n      \"treeId\": 10\n    },\n    {\n      \"bboxMax\": [\n        398889.64,\n        6784722.67,\n        153.647\n      ],\n      \"bboxMin\": [\n        398887.86,\n        6784721.08,\n        147.841\n      ],\n      \"pointCount\": 2064,\n      \"treeId\": 13\n    },\n  … 19 more lines",
+      "seconds": 528.5
+    },
+    {
+      "cmd": "pointcloudlabeler transfer run --baseline-dir evo/octrees/tls2021 --target-dir evo/octrees/als2023",
+      "output": "{\n  \"alignmentApplied\": false,\n  \"baselineTreeCount\": 65,\n  \"branchCount\": 1306451,\n  \"outsideHullCount\": 2173378,\n  \"overridesCleared\": 0,\n  \"skeletonPointCount\": 2082702,\n  \"stemCount\": 48102,\n  \"targetEligibleCount\": 3803128,\n  \"transferredCount\": 1506742,\n  \"unclassifiedCount\": 2448575\n}",
+      "seconds": 1.6
+    }
+  ]
+}

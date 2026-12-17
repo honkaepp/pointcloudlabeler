@@ -1,0 +1,52 @@
+{
+  "id": "qc",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "intro": "Every tree of the published segmentation measured, then checked against the rest of the plot and against its stem model. The critical ones come first: the nine low objects whose breast-height circle is not a stem, and five trees the band missed.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "qc.webp",
+      "alt": "QC flags listing the trees whose measurements look wrong, worst first",
+      "caption": "**QC flags** on the Evo plot: every tree checked against the rest of the plot and its stem model, the flags counted by check and the trees listed worst first.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Trees checked · flagged",
+      "65 · 65"
+    ],
+    [
+      "Critical · warning · info",
+      "14 · 68 · 2"
+    ],
+    [
+      "warning: qsm-completeness",
+      "56"
+    ],
+    [
+      "critical: dbh-implausible",
+      "9"
+    ],
+    [
+      "critical: no-dbh",
+      "5"
+    ],
+    [
+      "warning: hd-curve",
+      "4"
+    ],
+    [
+      "warning: slenderness",
+      "3"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler qc flags --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"critical\": 14,\n  \"flaggedTrees\": 65,\n  \"flags\": [\n    {\n      \"code\": \"dbh-implausible\",\n      \"hint\": \"The band at 1.3 m holds branches, a shrub or several stems, so its circle is left out of every diameter and basal-area figure, and a stem model whose breast-height diameter fails the same test out of every volume. Look at the tree in Tree review: split it if it is several trees, or take its tree id away if it is not a tree.\",\n      \"reason\": \"A breast-height circle of 90 cm is not a stem: 18.5 cm per metre of a 4.8 m tree, under a 2.4 m crown\",\n      \"severity\": \"critical\",\n      \"treeId\": 19\n    },\n    {\n      \"code\": \"dbh-implausible\",\n      \"hint\": \"The band at 1.3 m holds branches, a shrub or several stems, so its circle is left out of every diameter and basal-area figure, and a stem model whose breast-height diameter fails the same test out of every volume. Look at the tree in Tree review: split it if it is several trees, or take its tree id away if it is not a tree.\",\n      \"reason\": \"A breast-height circle of 56 cm is not a stem: 11.6 cm per metre of a 4.8 m tree, under a 2.6 m crown\",\n      \"severity\": \"critical\",\n      \"treeId\": 35\n    },\n    {\n      \"code\": \"no-dbh\",\n      \"hint\": \"Breast-height band missed the stem. Run RANSAC stem fit or check whether the trunk is visible at 1.3 m above ground.\",\n      \"reason\": \"No DBH fit\",\n      \"severity\": \"critical\",\n      \"treeId\": 40\n    },\n    … 81 more\n  ],\n  \"info\": 2,\n  \"qsmChecked\": true,\n  \"treeCount\": 65,\n  \"warnings\": 68,\n  \"worstByTree\": {\n    \"10\": \"warning\",\n    \"13\": \"warning\",\n    \"19\": \"critical\",\n    \"22\": \"warning\",\n  … 63 more lines",
+      "seconds": 22.7
+    }
+  ]
+}

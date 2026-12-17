@@ -2024,6 +2024,7 @@ It needs segmented trees ([Auto-segment](#segment)) and classified ground ([Terr
 | Check | Severity | Fires when | What to do |
 |---|---|---|---|
 | **no DBH fit** | critical | No circle could be fitted at breast height. Volume, basal area and biomass all depend on DBH. | Run **Refine the diameters** in the Metrics tab, or check that the trunk is visible at 1.3 m. |
+| **DBH not a stem** | critical | The circle at breast height is thicker than 4 cm per metre of the tree's height **and** wider than a fifth of its crown, which no real tree is. The tree is given no DBH, so it is in no diameter or basal-area figure; a stem model (QSM) whose own breast-height diameter fails the same test is left out of every volume, biomass and log. | It is branches, a bush or several stems taken for one tree. Look at it in [Tree review](#review): split it if it is several trees, or take its tree id away if it is not a tree. |
 | **crown too big** | warning | Crown area more than 3 robust σ above the plot median (or over 3× the median when the crowns show no spread). | Probably two trees fused. Isolate it, lasso the half to peel off and use **Split off lassoed points → new tree** in Tree review. |
 | **crown too small** | warning | Crown area under 15 % of the median and fewer than 10 % of the median point count. | A fragment of a neighbour's crown. Merge it into the right tree. |
 | **slenderness** | warning | DBH ÷ height outside 0.3–4.0 cm per metre, which no real tree is. | The DBH fit caught a branch, or the height includes noise above the canopy. Check by eye. |
@@ -2101,13 +2102,14 @@ It needs segmented trees; a cloud with no tree ids is taken as one tree. Classif
 #### What you get
 - The `point_quality` column: **1** kept, **2** reflectance, **3** outlier, **4** wind, **0** not evaluated (no tree id, deleted, or a tree below the size floor).
 - The result under the button: trees and points checked; **Kept**, **Reflectance**, **Outliers** and **Wind** with their share of the checked points; how many were not checked; what was checked; and which columns the reflectance and scan ids came from.
-- Notes when something limited the run: no ground, a dB-looking band tested against intensity, or no scan id (the wind stage did not run; the other two did).
+- Notes when something limited the run: no ground; a dB-looking band tested against intensity, with how many points it actually took out; an intensity that is the same on every point, so the band could tell none apart; or no scan id (the wind stage did not run; the other two did).
 - **By height in the tree, top first**: kept points, outliers and wind points for each tenth of tree height. Outliers piling up in the top tenths mean the crown radius (**Radius high in the tree**) is too tight.
 - **Remove the point_quality column**, under the result once the column exists, asks and then takes the column out of the dataset again. The labels are gone for good.
 
 #### Tips and pitfalls
-- A run limited to **Only trees** rewrites only those trees' points; every other point keeps the label an earlier run gave it. So a large dataset can be done a few trees at a time. A run with **Only trees** blank rewrites the whole column.
-- If the note says the band looks like dB but intensity was used, almost every point falls outside it. Import the reflectance column, or set the band in intensity units.
+- A tree's points are gathered before it is checked, about 128 bytes a point, and the trees are checked side by side on every core. A plot whose trees together take more than 4 GB is done in batches of trees, one read of the dataset per batch, so a plot of hundreds of millions of points takes longer but does not run out of memory.
+- A run limited to **Only trees** rewrites only those trees' points; every other point keeps the label an earlier run gave it. A run with **Only trees** blank rewrites the whole column.
+- If the note says the band looks like dB but intensity was used, read how many points it took out: with intensity in the thousands, almost all of them. Import the reflectance column, or set the band in intensity units.
 - The wind stage only acts on trees that more than one scan position saw.
 
 See also: [Display](#display) · [Filters](#filters) · [Opening data](#opening-data) · [Terrain](#ground) · [Auto-segment](#segment)
@@ -2894,7 +2896,7 @@ The settings are under **More options**:
 For each tree the table gives:
 
 - **Height** — the tree's highest point above the ground model at the tree, m.
-- **DBH** — a circle (Taubin fit) through the points in the breast band, cm: through the tree's stem-labelled points when it has enough of them (a spruce's breast band is mostly branches), otherwise through all of them. Where the forest pass has run and its stems are newer than the tree labels, the forest pass's stem circle is used. A tree no circle fits shows **—**.
+- **DBH** — a circle (Taubin fit) through the points in the breast band, cm: through the tree's stem-labelled points when it has enough of them (a spruce's breast band is mostly branches), otherwise through all of them. Where the forest pass has run and its stems are newer than the tree labels, the forest pass's stem circle is used. A tree no circle fits shows **—**. A circle that cannot be a stem — thicker than 4 cm per metre of the tree's height **and** wider than a fifth of its crown, which no real tree is — is left out: the tree shows *not a stem* (its tooltip gives the circle), has no DBH and no basal area, and QC flags it **DBH not a stem**. It is usually a low bush or a few stems the segmentation took for one tree.
 - **Basal** — basal area, π · (DBH / 2)², m².
 - **Crown** — crown area: the grid cells the tree covers seen from above, m². **Crown ⌀** — the diameter of a circle of that area, m.
 - **Points** — the tree's point count.
@@ -2930,7 +2932,7 @@ A quantitative structure model (QSM): the stem as a stack of fitted circles, its
 | **Min tree height** | Shorter trees — shrubs, regrowth — are skipped (under **More options**). | 3 m |
 | **Branch voxel** | With **Simple**: the cell branches are clustered on (under **More options**). | 0.10 m |
 
-The button reads **Model the stems**, **Model stems and branches** or **Model stems and branches (TreeQSM)** after what will run; **Cancel** stops without writing. The result is kept beside the dataset (`qsm.json`) and comes back when you reopen the tab. Under the button: the stem volume with its 95 % interval, and with branches the branch volume, the number of branches and the total. Branch volume counts the branches only, so the stem is never counted twice.
+The button reads **Model the stems**, **Model stems and branches** or **Model stems and branches (TreeQSM)** after what will run; **Cancel** stops without writing. The result is kept beside the dataset (`qsm.json`) and comes back when you reopen the tab. Under the button: the stem volume with its 95 % interval, and with branches the branch volume, the number of branches and the total. Branch volume counts the branches only, so the stem is never counted twice. A model whose own diameter at breast height is no stem's — thicker than 4 cm per metre of the tree's height under a crown less than five times as wide, the same test as the table's DBH — is left out of every volume, biomass and log; a note under the button names those trees and the volume they would have added. A low bush or a few stems taken for one tree get slices as wide as themselves, and without the test their "volume" would go into every total. Models made before version 0.2.0 were not judged: the Metrics tab, Stem bucking and the Report say so — model the stems again.
 
 New columns: **Stem vol m³**, **± 95 % CI**, with branches **Branch m³** and **Total m³**, and **Conf.** — how completely the stem was seen, 0–100 %: green from 80 %, yellow 55–80 %, red below (seen from one side). Click a row to show that tree's taper under it.
 
@@ -2968,7 +2970,7 @@ The uncertainty combines each tree's QSM volume interval with its density and ca
 | Columns | Meaning |
 |---|---|
 | `tree_id`, `points` | The tree and its point count. |
-| `height_m`, `dbh_m`, `dbh_method` | Height and DBH in metres; how the DBH was measured, `ransac` or `algebraic`. |
+| `height_m`, `dbh_m`, `dbh_method` | Height and DBH in metres; how the DBH was measured, `ransac` or `algebraic` — or `rejected` for a circle that cannot be a stem, with no DBH. |
 | `basal_area_m2`, `crown_area_m2`, `crown_diameter_m` | Basal area and crown. |
 | `stem_inliers`, `stem_rmse_m` | The RANSAC fit, where it was run. |
 | `base_x`, `base_y`, `base_z`, `lean_deg` | The stem's base position and its lean. |

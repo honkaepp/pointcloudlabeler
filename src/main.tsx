@@ -24,6 +24,7 @@ import { installRendererErrorLog, type CrashSink } from './persistence/rendererE
 import { hydrateSettings } from './persistence/settingsStore';
 import { applyTheme, readTheme } from './ui/theme';
 import { clearRemovedFeatureData } from './persistence/removedFeatureCleanup';
+import { startShots } from './testing/siteShots';
 
 // Install the Tauri ↔ window.desktop bridge and hydrate persisted settings
 // before React mounts so the very first render finds the desktop API
@@ -48,6 +49,9 @@ Promise.allSettled([setupDesktopBridge(), hydrateSettings()]).then(() => {
   // The boundary around the whole tree is what stands between a render
   // error anywhere above the module boundaries — the tabs, the welcome
   // screen, App itself — and a blank window with no way back.
+  // The documentation site's pictures (site/shots); a no-op unless the
+  // development server was started for them.
+  startShots();
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ErrorBoundary label="PointCloudLabeler">

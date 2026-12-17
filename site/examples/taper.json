@@ -1,0 +1,36 @@
+{
+  "id": "taper",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "intro": "Every stem of the plot modelled as a stack of fitted circles (the stem's taper), its volume with a 95 % interval. Two things shape the stem volumes. Seven stem models — of the low objects, and of one tree whose breast-height band missed the stem — have a breast-height diameter no stem has, and are left out of every volume: the 21.2 m³ they would have added, 8.7 m³ of it on one 13 m object. And the 57 models kept all stop short of the treetops, below 80 % of the tree's height: in a scan from the ground the crowns hide the upper stems, so the volumes here are too low.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "taper.webp",
+      "alt": "The Stem taper panel beside one tree",
+      "caption": "The **Stem taper** panel beside one Evo tree: click the stem to get its diameter profile and logs.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Stems modelled · left out, not a stem",
+      "57 · 7"
+    ],
+    [
+      "Stem volume, the stems modelled",
+      "14.5 ± 0.001 m³"
+    ],
+    [
+      "Slice height · fewest points a slice",
+      "0.25 m · 15"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics qsm --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"leafPoints\": 0,\n  \"minPointsPerSlice\": 15,\n  \"qsmPath\": \"evo/octrees/tls2021/qsm.json\",\n  \"rejected\": [\n    {\n      \"crownDiameter\": 2.39365,\n      \"dbh\": 1.24166,\n      \"height\": 4.83615,\n      \"stemVolume\": 3.02751,\n      \"treeId\": 19\n    },\n    {\n      \"crownDiameter\": 2.55448,\n      \"dbh\": 1.24791,\n      \"height\": 5.50187,\n      \"stemVolume\": 5.10648,\n      \"treeId\": 40\n    },\n    {\n      \"crownDiameter\": 2.50731,\n      \"dbh\": 0.926828,\n      \"height\": 5.24297,\n      \"stemVolume\": 0.252999,\n      \"treeId\": 150\n    },\n    … 4 more\n  ],\n  \"sliceHeight\": 0.25,\n  \"totalStemVolume\": 14.5465,\n  … 167 more lines",
+      "seconds": 164.1
+    }
+  ]
+}

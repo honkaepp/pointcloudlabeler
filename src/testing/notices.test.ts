@@ -440,7 +440,7 @@ describe('no retired name or its expansion survives anywhere', () => {
     //
     // Source comments may discuss the history — that is what comments
     // are for — so TypeScript and Rust are read with them stripped.
-    const SKIP = new Set(['node_modules', 'target', 'dist', 'build', '__pycache__']);
+    const SKIP = new Set(['node_modules', 'target', 'dist', 'site-dist', 'build', '__pycache__']);
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
@@ -515,7 +515,7 @@ describe('the shipped notices name the formats', () => {
  *  paragraph does not report itself, the trap `sourceScan.ts` exists
  *  for.) */
 describe('the rename did not weld the product name into English words', () => {
-  const SKIP = new Set(['node_modules', 'target', 'dist', 'build', '__pycache__']);
+  const SKIP = new Set(['node_modules', 'target', 'dist', 'site-dist', 'build', '__pycache__']);
   const EXTS = /\.(rs|ts|tsx|js|jsx|md|json|html|css|toml|cff|ya?ml|py|ps1|txt)$/;
 
   function walk(dir: string, out: string[] = []): string[] {

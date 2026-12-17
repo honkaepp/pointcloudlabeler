@@ -1,0 +1,14 @@
+{
+  "id": "labels",
+  "data": "Evo plot 1001 · terrestrial scan, 2021, thinned to one point per 2 cm (7.5 million points)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "labels.webp",
+      "alt": "The plot coloured stem, branch and leaf",
+      "caption": "Stem, branch and leaf as the forest pass labelled them on the Evo plot.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

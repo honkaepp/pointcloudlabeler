@@ -1,0 +1,14 @@
+{
+  "id": "layers",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "layers.webp",
+      "alt": "The Layers panel listing the scene and the project's datasets",
+      "caption": "The **Layers** panel: what the view shows, and the datasets of the Evo project.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

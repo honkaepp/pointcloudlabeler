@@ -1,0 +1,14 @@
+{
+  "id": "subset",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "subset.webp",
+      "alt": "The Subset / extract panel beside the plot",
+      "caption": "The **Subset / extract** panel: the area, the points and the new dataset, in three steps.",
+      "width": 1360,
+      "height": 859
+    }
+  ]
+}

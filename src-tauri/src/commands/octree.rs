@@ -11768,19 +11768,6 @@ pub fn run_point_qc(
         },
     };
     let refl_col = refl_col.as_ref();
-    // The MATLAB's band is in dB and this dataset's may not be. A
-    // negative bound against a u16 column keeps only the very darkest
-    // returns, which looks exactly like a filter that works.
-    let reflectance_note = if refl_col.is_none() && params.refl_min < 0.0 {
-        Some(format!(
-            "The band {} … {} looks like dB, but this dataset has no reflectance column and the \
-             test ran on u16 intensity (0…65535). Almost everything falls outside such a band. \
-             Either import the reflectance column, or set the band in intensity units.",
-            params.refl_min, params.refl_max,
-        ))
-    } else {
-        None
-    };
 
     // Scan source: named, else probed, else the wind stage stands down.
     let scan_name = params.scan_column.as_deref().map(str::trim).filter(|s| !s.is_empty());
@@ -11841,17 +11828,22 @@ pub fn run_point_qc(
     };
     progress(0.15);
 
-    // Pass 1: collect per-tree points, and remember each one's slot in
-    // the label vector so the write pass can find it again. Both passes
-    // walk records in hierarchy order and points within a block, so a
-    // flat counter lines them up exactly.
+    // The dataset is read in passes, each walking records in hierarchy
+    // order and points within a block, so the n-th point a pass sees is
+    // slot n of the label vector in every pass, the write pass included.
+    //
+    // Pass 1 counts each tree's points. The stages are neighbourhood
+    // statistics over a whole tree, so a tree's points are gathered
+    // before it is checked — about 128 bytes a point while it is — and a
+    // plot whose trees together exceed `memoryMb` is done in batches of
+    // trees, one read of the dataset per batch. Before, every tree was
+    // gathered at once, and a 400-million-point plot ran out of memory.
     //
     // A dataset with no tree ids at all — one scanned tree, a cloud
     // that was never segmented — is taken as one tree: its unsegmented
-    // points are gathered under id 0 until the first segmented point
-    // shows that the dataset is segmented after all, at which moment
-    // they are dropped and only the trees count. So the gathering
-    // costs memory only up to that first tree point.
+    // points count under id 0 until the first segmented point shows
+    // that the dataset is segmented after all, at which moment id 0 is
+    // dropped and only the trees count.
     //
     // A run limited to some trees (`treeIds`) rewrites only those trees'
     // points: every other point starts as KEEP_LABEL and keeps whatever
@@ -11860,21 +11852,18 @@ pub fn run_point_qc(
     // dataset in parts undid each part with the next.
     const KEEP_LABEL: u8 = u8::MAX;
     let untouched = if wanted.is_some() { KEEP_LABEL } else { Q_UNEVALUATED };
-    let mut labels: Vec<u8> = Vec::new();
-    let mut per_tree: FxHashMap<i32, (Vec<QcPoint>, Vec<u32>)> = FxHashMap::default();
-    let mut segmented = !params.tree_ids.is_empty();
-    {
+
+    let walk = |from: f32, to: f32, visit: &mut dyn FnMut(usize, usize, &[u8])| -> Result<(), String> {
         let mut bin = BufReader::with_capacity(
             4 * 1024 * 1024,
             File::open(dir.join("octree.bin")).map_err(|e| format!("open octree.bin: {e}"))?,
         );
         let mut block: Vec<u8> = Vec::new();
         let mut cur_pos: u64 = 0;
-        let mut slot: u32 = 0;
         for rec_idx in 0..n_records {
-            if n_records > 0 && rec_idx % 64 == 0 {
+            if rec_idx % 64 == 0 {
                 if crate::commands::cancel::stopped(&cancel) { return Err("Stopped — nothing was changed.".to_string()); }
-                progress(0.15 + 0.4 * (rec_idx as f32 / n_records as f32));
+                progress(from + (to - from) * (rec_idx as f32 / n_records.max(1) as f32));
             }
             let h = &hier[rec_idx * 24..rec_idx * 24 + 24];
             let byte_offset = u64::from_le_bytes(h[8..16].try_into().unwrap());
@@ -11892,166 +11881,254 @@ pub fn run_point_qc(
             bin.read_exact(&mut block).map_err(|e| format!("read octree.bin block: {e}"))?;
             cur_pos += byte_size as u64;
             for pi in 0..num_points {
-                let o = pi * point_bytes;
-                let this_slot = slot;
-                slot += 1;
-                labels.push(untouched);
-
-                let mut tree_id =
-                    i32::from_le_bytes(block[o + 12..o + 16].try_into().unwrap());
-                if let Some(&(p_tree, _s, del)) = patches.get(&(rec_idx as u32, pi as u32)) {
-                    if del == 1 {
-                        continue;
-                    }
-                    if p_tree >= 0 {
-                        tree_id = p_tree;
-                    }
-                }
-                if let Some(&to) = remap.get(&tree_id) {
-                    tree_id = to;
-                }
-                if tree_id <= 0 {
-                    if segmented {
-                        continue;
-                    }
-                    tree_id = 0;
-                } else if !segmented {
-                    segmented = true;
-                    per_tree.remove(&0);
-                }
-                if let Some(w) = &wanted {
-                    if !w.contains(&tree_id) {
-                        continue;
-                    }
-                    // One of the run's trees: its verdict is rewritten,
-                    // and stays 0 where this run cannot evaluate it.
-                    labels[this_slot as usize] = Q_UNEVALUATED;
-                }
-
-                let pt = &block[o..o + point_bytes];
-                let xi = i32::from_le_bytes(pt[0..4].try_into().unwrap());
-                let yi = i32::from_le_bytes(pt[4..8].try_into().unwrap());
-                let zi = i32::from_le_bytes(pt[8..12].try_into().unwrap());
-                let wx = xi as f64 * scale[0] + offset[0];
-                let wy = yi as f64 * scale[1] + offset[1];
-                let wz = zi as f64 * scale[2] + offset[2];
-                // No ground beneath the point means no normalised
-                // height, so it is left unevaluated rather than
-                // normalised against a guess. Without a DTM at all the
-                // tree's lowest point is the datum (subtracted below).
-                let hag = match &dtm {
-                    Some(dtm) => {
-                        let Some(gz) = dtm.sample(wx, wy) else { continue };
-                        wz - gz as f64
-                    }
-                    None => wz,
-                };
-
-                let refl = match refl_col {
-                    Some(c) => c.read(pt),
-                    None => u16::from_le_bytes(pt[16..18].try_into().unwrap()) as f64,
-                };
-                let scan = match &scan_col {
-                    Some(c) => c.read(pt).round() as i32,
-                    None => -1,
-                };
-
-                let entry = per_tree.entry(tree_id).or_insert_with(|| (Vec::new(), Vec::new()));
-                entry.0.push(QcPoint { pos: [wx, wy, wz], hag, refl, scan });
-                entry.1.push(this_slot);
+                visit(rec_idx, pi, &block[pi * point_bytes..(pi + 1) * point_bytes]);
             }
         }
-    }
-    progress(0.55);
-    if dtm.is_none() {
-        for (pts, _) in per_tree.values_mut() {
-            let z0 = pts.iter().map(|p| p.hag).fold(f64::INFINITY, f64::min);
-            if z0.is_finite() {
-                for p in pts.iter_mut() {
-                    p.hag -= z0;
-                }
+        Ok(())
+    };
+
+    // The tree a point counts under in this run, or None for a point the
+    // run leaves alone: deleted, no tree, or not one of `treeIds`. The
+    // second value is true when this point is the one that shows the
+    // dataset is segmented.
+    let tree_of = |rec_idx: usize, pi: usize, pt: &[u8], segmented: bool| -> (Option<i32>, bool) {
+        let mut tree_id = i32::from_le_bytes(pt[12..16].try_into().unwrap());
+        if let Some(&(p_tree, _s, del)) = patches.get(&(rec_idx as u32, pi as u32)) {
+            if del == 1 {
+                return (None, false);
+            }
+            if p_tree >= 0 {
+                tree_id = p_tree;
             }
         }
-    }
+        if let Some(&to) = remap.get(&tree_id) {
+            tree_id = to;
+        }
+        let mut now_segmented = false;
+        if tree_id <= 0 {
+            if segmented {
+                return (None, false);
+            }
+            tree_id = 0;
+        } else if !segmented {
+            now_segmented = true;
+        }
+        if let Some(w) = &wanted {
+            if !w.contains(&tree_id) {
+                return (None, now_segmented);
+            }
+        }
+        (Some(tree_id), now_segmented)
+    };
+
+    // A point's world position and its height above the ground; None
+    // where there is no ground beneath it, so it is left unevaluated
+    // rather than normalised against a guess. Without a DTM at all the
+    // tree's lowest point is the datum (subtracted per tree below).
+    let place = |pt: &[u8]| -> Option<([f64; 3], f64)> {
+        let xi = i32::from_le_bytes(pt[0..4].try_into().unwrap());
+        let yi = i32::from_le_bytes(pt[4..8].try_into().unwrap());
+        let zi = i32::from_le_bytes(pt[8..12].try_into().unwrap());
+        let wx = xi as f64 * scale[0] + offset[0];
+        let wy = yi as f64 * scale[1] + offset[1];
+        let wz = zi as f64 * scale[2] + offset[2];
+        let hag = match &dtm {
+            Some(dtm) => wz - dtm.sample(wx, wy)? as f64,
+            None => wz,
+        };
+        Some(([wx, wy, wz], hag))
+    };
+
+    // Pass 1: the label of every slot, and each tree's point count.
+    let mut labels: Vec<u8> = Vec::new();
+    let mut counts: FxHashMap<i32, u64> = FxHashMap::default();
+    let mut segmented = !params.tree_ids.is_empty();
+    walk(0.15, 0.30, &mut |rec_idx, pi, pt| {
+        let slot = labels.len();
+        labels.push(untouched);
+        let (tree, now_segmented) = tree_of(rec_idx, pi, pt, segmented);
+        if now_segmented {
+            segmented = true;
+            counts.remove(&0);
+        }
+        let Some(tid) = tree else { return };
+        // One of the run's trees: its verdict is rewritten, and stays 0
+        // where this run cannot evaluate it.
+        if wanted.is_some() {
+            labels[slot] = Q_UNEVALUATED;
+        }
+        if place(pt).is_some() {
+            *counts.entry(tid).or_insert(0) += 1;
+        }
+    })?;
     let scope = if segmented {
         "segmented trees".to_string()
     } else {
         "the whole cloud as one tree (this dataset has no tree ids)".to_string()
     };
 
-    // Pass 2: classify each tree and fill in its labels.
-    let mut rows: Vec<TreeQcRow> = Vec::with_capacity(per_tree.len());
-    let mut skipped_small = 0u32;
+    // The trees to check, in id order, in batches that fit the budget.
+    let mut sized: Vec<(i32, u64)> = counts.iter().map(|(&t, &n)| (t, n)).collect();
+    sized.sort_unstable_by_key(|&(t, _)| t);
+    let skipped_small = sized.iter().filter(|&&(_, n)| n < params.min_tree_points as u64).count() as u32;
+    sized.retain(|&(_, n)| n >= params.min_tree_points as u64);
+    let budget = (params.memory_mb.max(1) as u64 * 1024 * 1024) / crate::commands::pointqc::BYTES_PER_POINT;
+    let batches = crate::commands::pointqc::batches_of(&sized, budget);
+
+    // Pass 2, once per batch: gather the batch's trees, check them side
+    // by side, and fill in their labels. A Stop lands between passes and
+    // trees: the labels are only written in pass 3, so a stopped run
+    // still changes nothing.
+    let mut rows: Vec<TreeQcRow> = Vec::with_capacity(sized.len());
     let mut kept_by_band = vec![0u64; 10];
     let mut outlier_by_band = vec![0u64; 10];
     let mut wind_by_band = vec![0u64; 10];
-    let mut tree_ids: Vec<i32> = per_tree.keys().copied().collect();
-    tree_ids.sort_unstable();
-    let n_trees = tree_ids.len();
-    for (ti, tid) in tree_ids.into_iter().enumerate() {
-        // A Stop lands between trees: the labels are only written in
-        // pass 3, so a stopped run still changes nothing.
-        if ti % 8 == 0 {
-            if crate::commands::cancel::stopped(&cancel) { return Err("Stopped — nothing was changed.".to_string()); }
-            progress(0.55 + 0.2 * (ti as f32 / n_trees.max(1) as f32));
-        }
-        let (pts, slots) = per_tree.get(&tid).expect("key from the same map");
-        if (pts.len() as u32) < params.min_tree_points {
-            skipped_small += 1;
-            continue;
-        }
-        let quality = classify_tree(pts, params);
-        let (mut hag_min, mut hag_max) = (f32::INFINITY, f32::NEG_INFINITY);
-        for p in pts {
-            let h = p.hag as f32;
-            if h.is_finite() {
-                if h < hag_min { hag_min = h; }
-                if h > hag_max { hag_max = h; }
+    // The reflectance values the checked points carry, for the note.
+    let (mut refl_lo, mut refl_hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    let n_batches = batches.len().max(1);
+    for (bi, batch) in batches.iter().enumerate() {
+        let from = 0.30 + 0.45 * (bi as f32 / n_batches as f32);
+        let span = 0.45 / n_batches as f32;
+        let in_batch: rustc_hash::FxHashSet<i32> = batch.iter().copied().collect();
+        let mut per_tree: FxHashMap<i32, (Vec<QcPoint>, Vec<u32>)> = batch
+            .iter()
+            .map(|t| {
+                let n = counts.get(t).copied().unwrap_or(0) as usize;
+                (*t, (Vec::with_capacity(n), Vec::with_capacity(n)))
+            })
+            .collect();
+        let mut slot: u32 = 0;
+        walk(from, from + span * 0.6, &mut |rec_idx, pi, pt| {
+            let this_slot = slot;
+            slot += 1;
+            let (Some(tid), _) = tree_of(rec_idx, pi, pt, segmented) else { return };
+            if !in_batch.contains(&tid) {
+                return;
             }
-        }
-        let span = (hag_max - hag_min) as f64;
-        let mut row = TreeQcRow {
-            tree_id: tid,
-            n_points: pts.len() as u64,
-            n_kept: 0,
-            n_removed_reflectance: 0,
-            n_removed_outlier: 0,
-            n_removed_wind: 0,
-            hag_min: if hag_min.is_finite() { hag_min } else { 0.0 },
-            hag_max: if hag_max.is_finite() { hag_max } else { 0.0 },
-            scans: {
-                let s: std::collections::BTreeSet<i32> =
-                    pts.iter().map(|p| p.scan).filter(|&s| s >= 0).collect();
-                s.len() as u32
-            },
-        };
-        for (k, &q) in quality.iter().enumerate() {
-            labels[slots[k] as usize] = q;
-            match q {
-                Q_KEPT => row.n_kept += 1,
-                Q_REFLECTANCE => row.n_removed_reflectance += 1,
-                Q_OUTLIER => row.n_removed_outlier += 1,
-                Q_WIND => row.n_removed_wind += 1,
-                _ => {}
-            }
-            // Per-decile diagnostics, on the same normalised height the
-            // stages used.
-            let hn = if span > 0.0 {
-                (((pts[k].hag as f32 - hag_min) as f64) / span).clamp(0.0, 1.0)
-            } else {
-                0.0
+            let Some((pos, hag)) = place(pt) else { return };
+            let refl = match refl_col {
+                Some(c) => c.read(pt),
+                None => u16::from_le_bytes(pt[16..18].try_into().unwrap()) as f64,
             };
-            let band = ((hn * 10.0).floor() as usize).min(9);
-            match q {
-                Q_KEPT => kept_by_band[band] += 1,
-                Q_OUTLIER => outlier_by_band[band] += 1,
-                Q_WIND => wind_by_band[band] += 1,
-                _ => {}
+            if refl < refl_lo { refl_lo = refl; }
+            if refl > refl_hi { refl_hi = refl; }
+            let scan = match &scan_col {
+                Some(c) => c.read(pt).round() as i32,
+                None => -1,
+            };
+            if let Some(entry) = per_tree.get_mut(&tid) {
+                entry.0.push(QcPoint { pos, hag, refl, scan });
+                entry.1.push(this_slot);
+            }
+        })?;
+        if dtm.is_none() {
+            for (pts, _) in per_tree.values_mut() {
+                let z0 = pts.iter().map(|p| p.hag).fold(f64::INFINITY, f64::min);
+                if z0.is_finite() {
+                    for p in pts.iter_mut() {
+                        p.hag -= z0;
+                    }
+                }
             }
         }
-        rows.push(row);
+        if crate::commands::cancel::stopped(&cancel) { return Err("Stopped — nothing was changed.".to_string()); }
+        progress(from + span * 0.6);
+
+        // The trees of the batch side by side; each tree on one thread.
+        let verdicts: Vec<(i32, Option<Vec<u8>>)> = {
+            use rayon::prelude::*;
+            batch
+                .par_iter()
+                .map(|tid| {
+                    if crate::commands::cancel::stopped(&cancel) {
+                        return (*tid, None);
+                    }
+                    let (pts, _) = per_tree.get(tid).expect("a batch's trees were gathered");
+                    (*tid, Some(classify_tree(pts, params)))
+                })
+                .collect()
+        };
+        for (tid, quality) in verdicts {
+            let Some(quality) = quality else { return Err("Stopped — nothing was changed.".to_string()) };
+            let (pts, slots) = per_tree.get(&tid).expect("a batch's trees were gathered");
+            let (mut hag_min, mut hag_max) = (f32::INFINITY, f32::NEG_INFINITY);
+            for p in pts {
+                let h = p.hag as f32;
+                if h.is_finite() {
+                    if h < hag_min { hag_min = h; }
+                    if h > hag_max { hag_max = h; }
+                }
+            }
+            let span = (hag_max - hag_min) as f64;
+            let mut row = TreeQcRow {
+                tree_id: tid,
+                n_points: pts.len() as u64,
+                n_kept: 0,
+                n_removed_reflectance: 0,
+                n_removed_outlier: 0,
+                n_removed_wind: 0,
+                hag_min: if hag_min.is_finite() { hag_min } else { 0.0 },
+                hag_max: if hag_max.is_finite() { hag_max } else { 0.0 },
+                scans: {
+                    let s: std::collections::BTreeSet<i32> =
+                        pts.iter().map(|p| p.scan).filter(|&s| s >= 0).collect();
+                    s.len() as u32
+                },
+            };
+            for (k, &q) in quality.iter().enumerate() {
+                labels[slots[k] as usize] = q;
+                match q {
+                    Q_KEPT => row.n_kept += 1,
+                    Q_REFLECTANCE => row.n_removed_reflectance += 1,
+                    Q_OUTLIER => row.n_removed_outlier += 1,
+                    Q_WIND => row.n_removed_wind += 1,
+                    _ => {}
+                }
+                // Per-decile diagnostics, on the same normalised height the
+                // stages used.
+                let hn = if span > 0.0 {
+                    (((pts[k].hag as f32 - hag_min) as f64) / span).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let band = ((hn * 10.0).floor() as usize).min(9);
+                match q {
+                    Q_KEPT => kept_by_band[band] += 1,
+                    Q_OUTLIER => outlier_by_band[band] += 1,
+                    Q_WIND => wind_by_band[band] += 1,
+                    _ => {}
+                }
+            }
+            rows.push(row);
+        }
     }
     progress(0.75);
+
+    // What the reflectance stage could do on this data, from what it saw:
+    // a band in dB applied to raw intensity, or an intensity that is the
+    // same on every point, is a stage that tested nothing useful, and the
+    // summary says what it actually did rather than what it might.
+    let n_checked: u64 = rows.iter().map(|r| r.n_points).sum();
+    let n_refl: u64 = rows.iter().map(|r| r.n_removed_reflectance).sum();
+    let reflectance_note = if refl_col.is_none() && n_checked > 0 && refl_lo == refl_hi {
+        let kept = refl_lo >= params.refl_min && refl_lo <= params.refl_max;
+        Some(format!(
+            "This dataset's intensity is {} on every point checked, so the reflectance stage could tell none \
+             of them apart: it {}. Import a reflectance column to use it.",
+            refl_lo,
+            if kept { "kept them all" } else { "took them all out" },
+        ))
+    } else if refl_col.is_none() && params.refl_min < 0.0 {
+        Some(format!(
+            "The band {} … {} looks like dB, but this dataset has no reflectance column and the \
+             test ran on u16 intensity (0…65535): it took out {} of the {} points checked ({:.1} %). \
+             Either import the reflectance column, or set the band in intensity units.",
+            params.refl_min, params.refl_max, n_refl, n_checked,
+            100.0 * n_refl as f64 / n_checked.max(1) as f64,
+        ))
+    } else {
+        None
+    };
 
     let n_points = labels.len() as u64;
     let mut summary = PointQcSummary {
@@ -12542,6 +12619,93 @@ mod point_qc_tests {
         let note = sum.reflectance_note.as_deref().unwrap_or("");
         assert!(note.contains("looks like dB"), "{note}");
         assert!(note.contains("intensity units"), "{note}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An intensity that is the same on every point tells the band
+    /// nothing; the note says what the stage did on this data instead of
+    /// warning about units it never got to use.
+    #[test]
+    fn a_constant_intensity_is_called_out_for_what_the_stage_did() {
+        let dir = std::env::temp_dir().join(format!("pointcloudlabeler-qc8-{}", std::process::id()));
+        let mut pts: Vec<[f64; 3]> = Vec::new();
+        let mut tree: Vec<i32> = Vec::new();
+        let mut class: Vec<u8> = Vec::new();
+        for ix in 0..6 {
+            for iy in 0..6 {
+                pts.push([ix as f64, iy as f64, 0.0]);
+                tree.push(0);
+                class.push(2);
+            }
+        }
+        for i in 0..60 {
+            let t = i as f64;
+            pts.push([2.0 + (t * 0.001), 2.0, 1.0 + t * 0.01]);
+            tree.push(1);
+            class.push(5);
+        }
+        let n = pts.len();
+        write_dataset(&dir, &pts, &tree, &class, &vec![0; n]);
+        let db = PointQcParams { min_tree_points: 10, dtm_cell: 1.0, ..Default::default() };
+        let sum = run_point_qc(&|_| {}, &dir, &db).expect("qc");
+        assert_eq!(sum.n_removed_reflectance, 0);
+        let note = sum.reflectance_note.as_deref().unwrap_or("");
+        assert!(note.contains("intensity is 0 on every point checked"), "{note}");
+        assert!(note.contains("kept them all"), "{note}");
+        assert!(!note.contains("Almost everything"), "{note}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A plot larger than the memory budget is checked in batches of
+    /// trees, one read of the dataset per batch, and every point gets
+    /// the verdict it gets in one go.
+    #[test]
+    fn a_plot_over_the_memory_budget_is_done_in_batches_with_the_same_verdicts() {
+        let dir = std::env::temp_dir().join(format!("pointcloudlabeler-qc9-{}", std::process::id()));
+        let mut pts: Vec<[f64; 3]> = Vec::new();
+        let mut tree: Vec<i32> = Vec::new();
+        let mut class: Vec<u8> = Vec::new();
+        for ix in 0..8 {
+            for iy in 0..8 {
+                pts.push([ix as f64, iy as f64, 0.0]);
+                tree.push(0);
+                class.push(2);
+            }
+        }
+        // three trees of 5 000 points (1 MB holds 8 192), each with a stray
+        for (k, x0) in [(1, 1.5), (2, 3.5), (3, 5.5)] {
+            for i in 0..5000 {
+                let t = i as f64;
+                pts.push([x0 + (t * 0.000_01), 2.0 + (t * 0.000_01), 1.0 + t * 0.0005]);
+                tree.push(k);
+                class.push(5);
+            }
+            pts.push([x0, 6.5, 2.0]);
+            tree.push(k);
+            class.push(5);
+        }
+        let n = pts.len();
+        write_dataset(&dir, &pts, &tree, &class, &vec![500; n]);
+        let read_column = |dir: &Path| -> Vec<u8> {
+            let meta: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(dir.join("metadata.json")).unwrap()).unwrap();
+            let pb = point_bytes_of(&meta).unwrap();
+            let bin = std::fs::read(dir.join("octree.bin")).unwrap();
+            bin.chunks(pb).map(|c| f32::from_le_bytes(c[pb - 4..pb].try_into().unwrap()) as u8).collect()
+        };
+        let one_go = PointQcParams { min_tree_points: 10, dtm_cell: 1.0, refl_min: 0.0, refl_max: 1000.0, ..Default::default() };
+        let a = run_point_qc(&|_| {}, &dir, &one_go).expect("one go");
+        let col_a = read_column(&dir);
+        let batched = PointQcParams { memory_mb: 1, ..one_go.clone() };
+        let b = run_point_qc(&|_| {}, &dir, &batched).expect("batched");
+        let col_b = read_column(&dir);
+        assert_eq!(a.trees.len(), 3);
+        assert_eq!(a.n_removed_outlier, 3, "one stray a tree");
+        assert_eq!((a.n_kept, a.n_removed_outlier, a.n_evaluated, a.n_unevaluated), (b.n_kept, b.n_removed_outlier, b.n_evaluated, b.n_unevaluated));
+        for (x, y) in a.trees.iter().zip(&b.trees) {
+            assert_eq!((x.tree_id, x.n_points, x.n_kept, x.n_removed_outlier), (y.tree_id, y.n_points, y.n_kept, y.n_removed_outlier));
+        }
+        assert_eq!(col_a, col_b, "every point's verdict is the same");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -21854,6 +22018,40 @@ mod stem_volume_end_to_end {
 
     /// A cylinder is the case with no taper to get wrong: πr²h, and
     /// nothing in the fit should move it.
+    /// A low bush or a few stems taken for one tree gets slices as wide
+    /// as itself; its model is no stem's and must add no volume. The
+    /// same rule as the metrics' breast-height diameter
+    /// (plausibility::dbh_implausible): 120 cm at breast height on a 3 m
+    /// object with a crown no wider than itself.
+    #[test]
+    fn a_model_whose_breast_height_diameter_is_no_stem_is_left_out_and_listed() {
+        let p = plot("bush");
+        build(&p, &[(1, 3.0, 3.0, 0.15, 0.10, 12.0), (2, 9.0, 9.0, 0.60, 0.55, 3.0)], 0.0);
+        let r = qsm(&p, 0.25);
+        assert_eq!(r.trees.iter().map(|t| t.tree_id).collect::<Vec<_>>(), vec![1], "the stem stays, the bush goes");
+        assert_eq!(r.rejected.len(), 1);
+        let b = &r.rejected[0];
+        assert_eq!(b.tree_id, 2);
+        assert!((b.dbh - 1.2).abs() < 0.08, "dbh {}", b.dbh);
+        assert!((b.height - 3.0).abs() < 0.1, "height {}", b.height);
+        assert!(b.crown_diameter < 5.0 * b.dbh, "crown {}", b.crown_diameter);
+        assert!(b.stem_volume > 1.0, "the volume it would have added: {}", b.stem_volume);
+        assert!((r.total_stem_volume - r.trees[0].stem_volume).abs() < 1e-12, "the total is the stem's alone");
+        // and so it is read back
+        let back = octree_read_qsm(p.0.to_string_lossy().into_owned()).unwrap().unwrap();
+        assert_eq!(back.trees.len(), 1);
+        assert_eq!(back.rejected, r.rejected);
+        assert!(r.stems_judged && back.stems_judged);
+        // a qsm.json from before the rule says so
+        let path = p.0.join("qsm.json");
+        let mut old: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        old.as_object_mut().unwrap().remove("rejected");
+        std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+        let before = octree_read_qsm(p.0.to_string_lossy().into_owned()).unwrap().unwrap();
+        assert!(!before.stems_judged);
+        assert!(before.rejected.is_empty());
+    }
+
     #[test]
     fn a_cylinder_measures_pi_r_squared_h() {
         let p = plot("cylinder");
@@ -23650,6 +23848,26 @@ pub struct QsmResult {
     pub min_points_per_slice: u32,
     /// Leaf points left out across the trees.
     pub leaf_points: u64,
+    /// The models left out because their breast-height diameter cannot
+    /// be a stem's (`plausibility::dbh_implausible`): in no volume, no
+    /// biomass and no log. Empty in a qsm.json written before the rule.
+    pub rejected: Vec<RejectedStem>,
+    /// Whether the models were judged by that rule: false for a qsm.json
+    /// written before it (0.2.0), whose models are all still in, the
+    /// ones that are no stem included — model the stems again.
+    pub stems_judged: bool,
+}
+
+/// A stem model left out, and why: its diameter at breast height, the
+/// tree's height and crown, and the volume it would have added.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RejectedStem {
+    pub tree_id: i32,
+    pub dbh: f64,
+    pub height: f64,
+    pub crown_diameter: f64,
+    pub stem_volume: f64,
 }
 
 #[cfg(feature = "gui")]
@@ -23758,6 +23976,9 @@ pub fn run_tree_qsm(
         /// Leaf-labelled points, counted toward the height and
         /// left out of the model.
         leaves: u64,
+        /// The crown footprint's cells, as the metrics pass counts
+        /// them: what a breast-height diameter is judged against.
+        crown: rustc_hash::FxHashSet<(i32, i32)>,
     }
     impl TreeBin {
         fn new() -> Self { Self {
@@ -23765,6 +23986,7 @@ pub fn run_tree_qsm(
             voxels: FxHashMap::default(),
             treeqsm_points: Vec::new(),
             sum_x: 0.0, sum_y: 0.0, sum_ground: 0.0, count: 0, max_hag: f32::NEG_INFINITY, leaves: 0,
+            crown: rustc_hash::FxHashSet::default(),
         } }
     }
     let mut trees: FxHashMap<i32, TreeBin> = FxHashMap::default();
@@ -23814,6 +24036,8 @@ pub fn run_tree_qsm(
                 bin_e.sum_y += wy;
                 bin_e.sum_ground += ground;
                 if (hag as f32) > bin_e.max_hag { bin_e.max_hag = hag as f32; }
+                let cc = crate::commands::plausibility::CROWN_CELL;
+                bin_e.crown.insert(((wx / cc).floor() as i32, (wy / cc).floor() as i32));
                 // A leaf counts toward the height, not the model
                 if sem == SEM_LEAF { bin_e.leaves += 1; continue; }
                 // Slice index from hag — negative is allowed for the
@@ -24100,6 +24324,10 @@ pub fn run_tree_qsm(
             leaf_points: tb.leaves,
         })
     };
+    let crowns: FxHashMap<i32, f64> = trees
+        .iter()
+        .map(|(&id, tb)| (id, crate::commands::plausibility::crown_diameter_of(tb.crown.len(), crate::commands::plausibility::CROWN_CELL)))
+        .collect();
     let mut work: Vec<(i32, TreeBin)> = trees.into_iter().collect();
     work.sort_by(|a, b| b.1.count.cmp(&a.1.count).then(a.0.cmp(&b.0)));
     let total_trees = work.len();
@@ -24128,6 +24356,25 @@ pub fn run_tree_qsm(
     let leaf_total: u64 = out.iter().map(|t| t.leaf_points).sum();
     out.sort_by_key(|t| t.tree_id);
 
+    // A model whose diameter at breast height cannot be a stem's is no
+    // stem model: a low bush or a few stems taken for one tree gets
+    // slices as wide as itself, and its "volume" — metres³ on a 13 m
+    // object — would go into every total. It is left out, and listed.
+    let (out, rejected): (Vec<TreeQsm>, Vec<TreeQsm>) = out.into_iter().partition(|t| {
+        let crown = crowns.get(&t.tree_id).copied().unwrap_or(f64::NAN);
+        !crate::commands::plausibility::dbh_implausible(t.dbh, t.height, crown)
+    });
+    let rejected: Vec<RejectedStem> = rejected
+        .into_iter()
+        .map(|t| RejectedStem {
+            tree_id: t.tree_id,
+            dbh: t.dbh,
+            height: t.height,
+            crown_diameter: crowns.get(&t.tree_id).copied().unwrap_or(f64::NAN),
+            stem_volume: t.stem_volume,
+        })
+        .collect();
+
     let total_stem_volume: f64 = out.iter().map(|t| t.stem_volume).sum();
     // Per-tree errors are independent (different physical stems) so
     // their variances add; σ_total = √Σ σ²_per_tree.
@@ -24147,8 +24394,9 @@ pub fn run_tree_qsm(
             slice_height: f64,
             min_points_per_slice: u32,
             trees: &'a [TreeQsm],
+            rejected: &'a [RejectedStem],
         }
-        let payload = OnDisk { version: 1, slice_height: slice, min_points_per_slice: min_n as u32, trees: &out };
+        let payload = OnDisk { version: 1, slice_height: slice, min_points_per_slice: min_n as u32, trees: &out, rejected: &rejected };
         let bytes = serde_json::to_vec_pretty(&payload).map_err(|e| format!("encode qsm.json: {e}"))?;
         let tmp = qsm_path.with_extension("json.tmp");
         {
@@ -24168,6 +24416,8 @@ pub fn run_tree_qsm(
         slice_height: slice,
         min_points_per_slice: min_n as u32,
         leaf_points: leaf_total,
+        rejected,
+        stems_judged: true,
     })
 }
 
@@ -24874,6 +25124,11 @@ pub fn octree_read_qsm(octree_dir: String) -> Result<Option<QsmResult>, String> 
     let min_points_per_slice = v.get("minPointsPerSlice").or_else(|| v.get("min_points_per_slice"))
         .and_then(|x| x.as_u64()).unwrap_or(8) as u32;
     let leaf_total: u64 = trees.iter().map(|t| t.leaf_points).sum();
+    let stems_judged = v.get("rejected").is_some();
+    let rejected: Vec<RejectedStem> = match v.get("rejected") {
+        Some(r) => super::nanjson::from_value(r.clone()).map_err(|e| format!("decode rejected: {e}"))?,
+        None => Vec::new(),
+    };
     Ok(Some(QsmResult {
         trees,
         total_stem_volume,
@@ -24882,6 +25137,8 @@ pub fn octree_read_qsm(octree_dir: String) -> Result<Option<QsmResult>, String> 
         slice_height,
         min_points_per_slice,
         leaf_points: leaf_total,
+        rejected,
+        stems_judged,
     }))
 }
 

@@ -33,7 +33,7 @@ source.
 
 ## Status
 
-Version 0.1.9 is the current release: a Windows installer and Linux
+Version 0.2.0 is the current release: a Windows installer and Linux
 packages on the [Releases](https://github.com/honkaepp/pointcloudlabeler/releases)
 page, built from this repository. Development continues here. A scientific
 article describing PointCloudLabeler is in preparation; a preprint is
@@ -65,6 +65,7 @@ beside the installer.
 
 | Where | What it is |
 | --- | --- |
+| **[honkaepp.github.io/pointcloudlabeler](https://honkaepp.github.io/pointcloudlabeler/)** | The documentation site: every panel, tab and command-line operation on a page of its own, each feature run on the demo plot — a picture of it in the application, what it found, and the same on the command line with its real output — the workflows as articles, and search. Written from the guide below, so the two never disagree. |
 | **Inside the application** | **Help → User Guide** (or <kbd>Shift</kbd>+<kbd>?</kbd>) opens the user guide: every panel and module, step-by-step workflows, a reference and troubleshooting, searchable, offline. The **?** in the title bar of every panel opens that panel's own page. The first start shows a short **welcome tour**, and the first cloud opened a guided **tour of the editor**; **Help → Take the Tour** runs them again. |
 | [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) | The same user guide on GitHub — generated from the topics the application shows, so the two never disagree. |
 | [`docs/TUTORIAL.md`](docs/TUTORIAL.md) | One plot from raw LAZ to per-tree biomass, with the parameter values, on the [demo dataset](https://doi.org/10.5281/zenodo.22810788). |

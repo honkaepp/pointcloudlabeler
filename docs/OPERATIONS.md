@@ -793,7 +793,7 @@ writes · stage `density` · command line `pointcloudlabeler metrics density` ·
 
 ### `qc.flags`
 
-Run the twelve per-tree checks (with the plot's own height–DBH curve and the QSM log) over the metrics and the QSM cache; flags ranked by severity.
+Run the thirteen per-tree checks (with the plot's own height–DBH curve and the QSM log) over the metrics and the QSM cache; flags ranked by severity.
 
 read-only · stage `metrics` · command line `pointcloudlabeler qc flags` · MCP tool `qc_flags`.
 

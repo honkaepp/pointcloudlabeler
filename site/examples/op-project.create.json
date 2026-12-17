@@ -1,0 +1,14 @@
+{
+  "id": "op:project.create",
+  "data": "Evo plot 1001",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler project create --folder evo --name 'Evo plot 1001' --epsg 3067",
+      "output": "{\n  \"folder\": \"evo\",\n  \"meta\": {\n    \"coordinateSystem\": {\n      \"epsg\": 3067,\n      \"name\": \"EPSG:3067\"\n    },\n    \"createdAt\": 1797498332741,\n    \"defaultCloudFormat\": \"txt\",\n    \"lastFolder\": \"evo\",\n    \"name\": \"Evo plot 1001\",\n    \"notes\": \"\",\n    \"updatedAt\": 1797498332741,\n    \"version\": 1\n  }\n}",
+      "seconds": 0
+    }
+  ]
+}

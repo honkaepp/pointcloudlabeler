@@ -1,0 +1,38 @@
+{
+  "id": "opening-data",
+  "data": "Evo plot 1001 · terrestrial scan, 2021, and helicopter-borne scan, 2023",
+  "intro": "A new project for the plot, then its two published files: the terrestrial scan (a 1.1 GB LAZ file) with the tree segmentation it was published with — its `tree_id` column — and the helicopter-borne scan two years later.",
+  "version": "0.2.0",
+  "images": [],
+  "results": [
+    [
+      "Terrestrial scan",
+      "438 346 169 points in 314 octree files"
+    ],
+    [
+      "Tree ids found in it",
+      "0 – 164"
+    ],
+    [
+      "Helicopter-borne scan",
+      "5 091 242 points"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler project create --folder evo --name 'Evo plot 1001' --epsg 3067",
+      "output": "{\n  \"folder\": \"evo\",\n  \"meta\": {\n    \"coordinateSystem\": {\n      \"epsg\": 3067,\n      \"name\": \"EPSG:3067\"\n    },\n    \"createdAt\": 1797498332741,\n    \"defaultCloudFormat\": \"txt\",\n    \"lastFolder\": \"evo\",\n    \"name\": \"Evo plot 1001\",\n    \"notes\": \"\",\n    \"updatedAt\": 1797498332741,\n    \"version\": 1\n  }\n}",
+      "seconds": 0
+    },
+    {
+      "cmd": "pointcloudlabeler dataset import --src-path Evo_TLS_2021_1001.laz --project-folder evo --name tls2021 --scanner-type tls --tree-id-extra-name tree_id",
+      "output": "{\n  \"bboxMax\": [\n    398921.2,\n    6784753.01,\n    180.042\n  ],\n  \"bboxMin\": [\n    398881.19,\n    6784713,\n    140.033\n  ],\n  \"durationMs\": 83933,\n  \"maxDepth\": 14,\n  \"name\": \"tls2021\",\n  \"offset\": [\n    398881.19,\n    6784713,\n    140.033\n  ],\n  \"outDir\": \"evo/octrees/tls2021\",\n  \"pointCount\": 438346169,\n  \"rootSpacing\": 5.00118,\n  \"scale\": [\n    0.00001,\n    0.00001,\n    0.00001\n  ],\n  \"tileCount\": 314,\n  \"treeIdRange\": [\n    0,\n    164\n  ]\n}",
+      "seconds": 84
+    },
+    {
+      "cmd": "pointcloudlabeler dataset import --src-path Evo_HeliALS-TW_2023_1001.laz --project-folder evo --name als2023 --scanner-type als",
+      "output": "{\n  \"bboxMax\": [\n    398930.7,\n    6784763.19,\n    190.478\n  ],\n  \"bboxMin\": [\n    398870.7,\n    6784703.19,\n    130.479\n  ],\n  \"durationMs\": 951,\n  \"maxDepth\": 14,\n  \"name\": \"als2023\",\n  \"offset\": [\n    398870.7,\n    6784703.19,\n    130.479\n  ],\n  \"outDir\": \"evo/octrees/als2023\",\n  \"pointCount\": 5091242,\n  \"rootSpacing\": 7.49975,\n  \"scale\": [\n    0.001,\n    0.001,\n    0.001\n  ],\n  \"tileCount\": 239,\n  \"treeIdRange\": null\n}",
+      "seconds": 1
+    }
+  ]
+}

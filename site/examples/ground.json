@@ -1,0 +1,54 @@
+{
+  "id": "ground",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "intro": "The ground found with the morphological filter (PMF) at its defaults; the terrain models made from it; and a height-above-ground column for every point.",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "ground.webp",
+      "alt": "The Terrain panel beside the plot coloured by class: the ground points brown, the rest grey",
+      "caption": "The **Terrain** panel on the Evo plot, the cloud coloured by class: the ground points the morphological filter found in brown, everything else grey.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Ground points",
+      "173 986 691 (40 % of the scan)"
+    ],
+    [
+      "Ground (DTM) from – to",
+      "146.6 – 149.9 m above sea level"
+    ],
+    [
+      "Highest canopy (CHM)",
+      "25.7 m"
+    ],
+    [
+      "Terrain models",
+      "82 × 82 cells of 0.50 m"
+    ],
+    [
+      "Heights above ground",
+      "-0.06 – 25.7 m"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler ground classify --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"points\": 173986691\n}",
+      "seconds": 27.2
+    },
+    {
+      "cmd": "pointcloudlabeler ground terrain --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"aspectPath\": \"evo/octrees/tls2021/terrain/aspect.asc\",\n  \"aspectTifPath\": \"evo/octrees/tls2021/terrain/aspect.tif\",\n  \"cellSize\": 0.5,\n  \"chmMax\": 25.6562,\n  \"chmMin\": 0,\n  \"chmPath\": \"evo/octrees/tls2021/terrain/chm.asc\",\n  \"chmTifPath\": \"evo/octrees/tls2021/terrain/chm.tif\",\n  \"cols\": 82,\n  \"dsmPath\": \"evo/octrees/tls2021/terrain/dsm.asc\",\n  \"dsmTifPath\": \"evo/octrees/tls2021/terrain/dsm.tif\",\n  \"dtmMax\": 149.862,\n  \"dtmMin\": 146.572,\n  \"dtmPath\": \"evo/octrees/tls2021/terrain/dtm.asc\",\n  \"dtmTifPath\": \"evo/octrees/tls2021/terrain/dtm.tif\",\n  \"filledPath\": \"evo/octrees/tls2021/terrain/filled.asc\",\n  \"filledTifPath\": \"evo/octrees/tls2021/terrain/filled.tif\",\n  \"flowAccumPath\": \"evo/octrees/tls2021/terrain/flow_accum.asc\",\n  \"flowAccumTifPath\": \"evo/octrees/tls2021/terrain/flow_accum.tif\",\n  \"groundCells\": 5164,\n  \"hillshadeAltitudeDeg\": 45,\n  \"hillshadeAzimuthDeg\": 315,\n  \"hillshadeMultiPath\": \"evo/octrees/tls2021/terrain/hillshade_multi.asc\",\n  \"hillshadeMultiTifPath\": \"evo/octrees/tls2021/terrain/hillshade_multi.tif\",\n  \"hillshadePath\": \"evo/octrees/tls2021/terrain/hillshade.asc\",\n  \"hillshadeTifPath\": \"evo/octrees/tls2021/terrain/hillshade.tif\",\n  \"hliLatitudeDeg\": 60,\n  \"hliPath\": \"evo/octrees/tls2021/terrain/hli.asc\",\n  \"hliTifPath\": \"evo/octrees/tls2021/terrain/hli.tif\",\n  \"outDir\": \"evo/octrees/tls2021/terrain\",\n  \"planCurvPath\": \"evo/octrees/tls2021/terrain/plan_curvature.asc\",\n  \"planCurvTifPath\": \"evo/octrees/tls2021/terrain/plan_curvature.tif\",\n  \"profileCurvPath\": \"evo/octrees/tls2021/terrain/profile_curvature.asc\",\n  \"profileCurvTifPath\": \"evo/octrees/tls2021/terrain/profile_curvature.tif\",\n  \"rows\": 82,\n  \"slopePath\": \"evo/octrees/tls2021/terrain/slope.asc\",\n  … 12 more lines",
+      "seconds": 28.1
+    },
+    {
+      "cmd": "pointcloudlabeler ground normalize --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"count\": 438346169,\n  \"max\": 25.6562,\n  \"min\": -0.0625602,\n  \"withoutGround\": 0\n}",
+      "seconds": 27.8
+    }
+  ]
+}

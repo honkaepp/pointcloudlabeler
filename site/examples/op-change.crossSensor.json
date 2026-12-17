@@ -1,0 +1,14 @@
+{
+  "id": "op:change.crossSensor",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler change cross-sensor --tls-dir evo/octrees/tls2021 --als-dir evo/octrees/als2023-auto",
+      "output": "{\n  \"alsTrees\": 99,\n  \"bySize\": [\n    {\n      \"dbhHigh\": 0.15,\n      \"dbhLow\": 0.05,\n      \"f1\": null,\n      \"falseNegatives\": 10,\n      \"falsePositives\": 0,\n      \"nReference\": 10,\n      \"precision\": null,\n      \"recall\": 0,\n      \"truePositives\": 0\n    },\n    {\n      \"dbhHigh\": 0.25,\n      \"dbhLow\": 0.15,\n      \"f1\": 0.933333,\n      \"falseNegatives\": 1,\n      \"falsePositives\": 0,\n      \"nReference\": 8,\n      \"precision\": 1,\n      \"recall\": 0.875,\n      \"truePositives\": 7\n  … 134 more lines",
+      "seconds": 24.1
+    }
+  ]
+}

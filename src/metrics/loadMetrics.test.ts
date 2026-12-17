@@ -185,6 +185,37 @@ describe('mergeStemFits', () => {
     expect(mergeStemFits(rows, new Map())).toBe(rows);
   });
 
+  /** Trees of the Evo demo plot: low bushes whose breast-height circle
+   *  was 0.6–2.9 m across under a 2–3 m crown. Such a circle is used by
+   *  nothing, with or without a stem fit. */
+  it('turns down a breast-height circle that cannot be a stem', () => {
+    const bush = { ...tree(1, 1.2), height: 4.8, crownDiameter: 2.4, basalArea: Math.PI * 0.36 };
+    const plain = tree(2, 0.30);
+    const rows = mergeStemFits([bush, plain], null);
+    expect(rows[0].dbhSource).toBe('rejected');
+    expect(rows[0].dbh).toBeNaN();
+    expect(rows[0].basalArea).toBeNaN();
+    expect(rows[0].dbhRejected).toBeCloseTo(1.2, 12);
+    expect(rows[1]).toBe(plain);
+    expect(rows[1].dbhSource).toBeUndefined();
+  });
+
+  it('falls back to the algebraic diameter when the fit is the one that cannot be a stem', () => {
+    const small = { ...tree(1, 0.08), height: 4.8, crownDiameter: 2.4 };
+    const rows = mergeStemFits([small], new Map([[1, fit(1, 1.1)]]));
+    expect(rows[0].dbh).toBeCloseTo(0.08, 12);
+    expect(rows[0].dbhSource).toBeUndefined();
+    const both = mergeStemFits([{ ...small, dbh: 1.2 }], new Map([[1, fit(1, 1.1)]]));
+    expect(both[0].dbhSource).toBe('rejected');
+    expect(both[0].dbhRejected).toBeCloseTo(1.1, 12);
+  });
+
+  it('leaves a thick tree with a crown to match alone', () => {
+    // an old open-grown tree: 6.8 cm per metre of height, a 24 m crown
+    const veteran = { ...tree(1, 1.5), height: 22, crownDiameter: 24 };
+    expect(mergeStemFits([veteran], null)[0].dbh).toBeCloseTo(1.5, 12);
+  });
+
   /** A fit for a tree that is not in this dataset's metrics — a stale
    *  sidecar after re-segmentation — must not invent a row. */
   it('does not add trees the metrics pass did not report', () => {

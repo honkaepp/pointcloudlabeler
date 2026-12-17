@@ -1,0 +1,14 @@
+{
+  "id": "op:metrics.biomass",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "version": "0.2.0",
+  "images": [],
+  "results": [],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics biomass --octree-dir evo/octrees/tls2021",
+      "output": "{\n  \"fallbackCount\": 57,\n  \"fallbackDensity\": {\n    \"density\": 400,\n    \"label\": \"Scots pine (Pinus sylvestris)\"\n  },\n  \"fallbackSpecies\": \"pine\",\n  \"params\": {\n    \"branchUncFraction\": 0.25,\n    \"carbonFraction\": 0.5,\n    \"carbonFractionStd\": 0.02,\n    \"density\": 400,\n    \"densityStd\": 25\n  },\n  \"totals\": {\n    \"biomass\": 5818.62,\n    \"biomassStd\": 363.664,\n    \"carbon\": 2909.31,\n    \"carbonStd\": 215.883,\n    \"co2e\": 10667.47,\n    \"co2eStd\": 791.571,\n    \"trees\": 57\n  },\n  \"trees\": [\n  … 48 more lines",
+      "seconds": 0
+    }
+  ]
+}

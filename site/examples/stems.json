@@ -1,0 +1,36 @@
+{
+  "id": "stems",
+  "data": "Evo plot 1001 · terrestrial scan, 2021 · 438 million points · its published segmentation (65 labelled trees)",
+  "intro": "The command line's counterpart of the panel's calipers: a RANSAC circle fitted along every stem, where the breast-height band holds one. The widest circle (69 cm) is on a 13 m object under a 3 m crown — not a stem — and the measurements turn it down (see [the Metrics tab](help:metrics-module)).",
+  "version": "0.2.0",
+  "images": [
+    {
+      "file": "stems.webp",
+      "alt": "The Stems panel beside one isolated tree",
+      "caption": "The **Stems** panel with one Evo tree isolated: its DBH, d6, a taper series, the height and the stem's length, a click each.",
+      "width": 1360,
+      "height": 859
+    }
+  ],
+  "results": [
+    [
+      "Stems fitted",
+      "47 of 65"
+    ],
+    [
+      "DBH, median (range)",
+      "27.9 cm (5.3 – 68.9 cm)"
+    ],
+    [
+      "Circle fit error, median",
+      "0.63 cm"
+    ]
+  ],
+  "cli": [
+    {
+      "cmd": "pointcloudlabeler metrics stems --octree-dir evo/octrees/tls2021",
+      "output": "[\n  {\n    \"bandCount\": 79654,\n    \"centerX\": null,\n    \"centerY\": null,\n    \"dbh\": null,\n    \"inlierCount\": 0,\n    \"rmse\": null,\n    \"treeId\": 10,\n    \"writtenStemPoints\": 0\n  },\n  {\n    \"bandCount\": 33175,\n    \"centerX\": null,\n    \"centerY\": null,\n    \"dbh\": null,\n    \"inlierCount\": 0,\n    \"rmse\": null,\n    \"treeId\": 13,\n    \"writtenStemPoints\": 0\n  },\n  … 63 more\n]",
+      "seconds": 19.1
+    }
+  ]
+}
