@@ -15,7 +15,8 @@ import type { AnalysisLayer, LayerKind, LayerPayload } from '../../layers/analys
 import type { CompareApi, CompareRequest } from '../../three/comparePose';
 import type { IsolateMargin } from '../../three/filterGeometry';
 import type { DensityMetricsResult, OctreeListEntry, OpenOctree, RasterLayer } from '../../persistence/octreeReader';
-import type { BranchFile } from '../../persistence/branchStore';
+import type { BranchFile, BranchPalette } from '../../persistence/branchStore';
+import type { TreePalette } from '../../three/palette';
 
 /** A second (and beyond) point cloud rendered into the scene as a
  *  read-only overlay alongside the primary editable cloud. Edits +
@@ -169,6 +170,10 @@ export interface BranchMarksView {
    *  points except the active branch's (what is left is what has not
    *  been cut yet); 'onlyActive' shows nothing but the active branch. */
   filter: 'all' | 'hideMarked' | 'onlyActive';
+  /** Trees whose points outside every branch are drawn grey while the
+   *  branches are painted (display.branchGreyTree); null leaves them in
+   *  the colour mode's colours. */
+  greyTrees: Set<number> | null;
 }
 
 /** Measurement graphics the Branches panel draws in the viewport: the
@@ -275,6 +280,14 @@ export interface DisplayConfig {
    *  tools act on. Only shown while colouring by tree_id or semantic
    *  (the editable modes). Default pink. */
   activeTreeColor: string;
+  /** How tree ids are coloured (three/palette.ts). Kept on this computer
+   *  with the two below (shell/colourPrefs.ts). */
+  treePalette: TreePalette;
+  /** How cut branches are painted (persistence/branchStore.ts). */
+  branchPalette: BranchPalette;
+  /** Draw a tree that has cut branches grey under them, so a branch's
+   *  colour never sinks into its tree's. */
+  branchGreyTree: boolean;
   /** Colour ramp for the scalar modes (height / intensity). */
   ramp: ColorRamp;
   /** On-screen point size in pixels (fixed, distance-independent). 1 is
@@ -307,6 +320,14 @@ export interface DisplayConfig {
    *  workflow. Default is the neutral grey the tools panel used to hard
    *  code. */
   unlabeledColor: string;
+  /** In the Tree id colours, tint each unlabelled point faintly towards
+   *  the colour of the tree nearest it (three/nearestTree.ts), so a
+   *  cluster of them beside two trees shows which it is more likely part
+   *  of. Display only: no tree id changes. Kept on this computer. */
+  unlabeledTint: boolean;
+  /** How far from a tree (metres) the tint reaches; points farther from
+   *  every tree stay plain. */
+  unlabeledTintReach: number;
   /** Per-extra-column ramp range overrides — keyed by extra name. When an
    *  entry is present, the `extra:<name>` colour mode uses that lo/hi
    *  instead of the cloud-wide observed range from metadata.extras.
@@ -359,10 +380,15 @@ export const DEFAULT_DISPLAY: DisplayConfig = {
   // higher so a powerful GPU isn't artificially capped.
   pointBudget: 4_000_000,
   activeTreeColor: '#ff47bc',
+  treePalette: 'vivid',
+  branchPalette: 'bright',
+  branchGreyTree: true,
   ramp: 'forest',
   pointSize: 1,
   customRamp: ['#1a1a3a', '#e0b84a'],
   unlabeledColor: '#787878',
+  unlabeledTint: true,
+  unlabeledTintReach: 1.5,
   extraRangeOverrides: {},
   depthCueUnassigned: true,
   depthCueStrength: 0.7,
@@ -646,6 +672,14 @@ export interface ColorHistogram {
   samples: number;
 }
 
+/** What the attach tool did: points given a tree, how many trees they
+ *  went to, and the selected unlabelled points it left. */
+export interface AttachResult {
+  points: number;
+  trees: number;
+  left: number;
+}
+
 export interface OctreeShellApi {
   apply: (action: { treeId?: number; semantic?: 0 | 1 | 2 | 3 | 4; deleted?: 0 | 1 | 2; standingDeadwood?: number; layingDeadwood?: number }) => void;
   clearSelection: () => void;
@@ -703,6 +737,13 @@ export interface OctreeShellApi {
    *  added. Backs Tree Review's one-click "absorb nearby unassigned"
    *  instead of lassoing a stray ring by hand. */
   selectVisibleUnassigned: () => number;
+  /** Give each selected unlabelled point the id of the tree nearest it
+   *  within `reach` metres (three/nearestTree.ts) — the tree the tint
+   *  leans it towards — as ONE undo step that gives the selection back.
+   *  Selected points not streamed in are read from the cloud. Ground
+   *  points and points beyond the reach are left (`left`); labelled
+   *  points are not touched. */
+  attachToNearest: (reach: number) => Promise<AttachResult>;
 
   /** Merge every `fromIds` tree into `toId` (persists treemap.json and
    *  re-folds the view). */

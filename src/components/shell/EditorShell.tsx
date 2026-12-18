@@ -11,6 +11,8 @@ import { useShotsHandle } from '../../testing/siteShots';
 import { openOctree, isDeadwoodExtra, type OpenOctree, type OctreeListEntry, type RasterLayer } from '../../persistence/octreeReader';
 import type { SecondaryCloud } from './OctreeShellContext';
 import { readHeightMode, writeHeightMode } from './heightMode';
+import { colourPrefsOf, readColourPrefs, touchesColourPrefs, writeColourPrefs } from './colourPrefs';
+import { setTreePalette } from '../../three/palette';
 import { parsePlotBoundary } from '../../utils/plotBoundary';
 import { cancelStage, canCancel } from '../../ui/cancelStage';
 import { deriveOverlays, newLayerId, upsertLayer, type AnalysisLayer, type LayerHeader } from '../../layers/analysisLayers';
@@ -80,7 +82,7 @@ import BranchPanel from './BranchPanel';
 import CompareSync from './CompareSync'; // the second window's link
 import StemPanel from './StemPanel';
 import {
-  buildMarks, branchColor, emptyBranchFile, parseBranchFile, serializeBranchFile, type BranchFile,
+  buildMarks, branchColorIn, setBranchPalette, emptyBranchFile, parseBranchFile, serializeBranchFile, type BranchFile,
 } from '../../persistence/branchStore';
 import { deadwoodAssignId } from './deadwoodId';
 import SegmentPanel from './SegmentPanel';
@@ -162,7 +164,11 @@ export default function EditorShell({
   const desktop = (window as unknown as { desktop?: Desktop }).desktop;
   // The height mode is the one Display choice that holds across
   // restarts — see heightMode.ts.
-  const [display, setDisplayState] = useState<DisplayConfig>(() => ({ ...DEFAULT_DISPLAY, heightMode: readHeightMode() }));
+  const [display, setDisplayState] = useState<DisplayConfig>(() => ({ ...DEFAULT_DISPLAY, heightMode: readHeightMode(), ...readColourPrefs() }));
+  // The palettes live in the modules every surface asks for a tree's or a
+  // branch's colour, so they are set before anything below draws one.
+  setTreePalette(display.treePalette);
+  setBranchPalette(display.branchPalette);
   const [tools, setToolsState] = useState<ToolsConfig>(DEFAULT_TOOLS);
   const [filters, setFiltersState] = useState<FilterConfig>(DEFAULT_FILTERS);
   const [rasterLayers, setRasterLayers] = useState<RasterLayer[]>([]);
@@ -246,21 +252,28 @@ export default function EditorShell({
   // The marks are rebuilt only when some branch's membership changed —
   // a saved measurement, a rename or "done" leaves every `members` array
   // as it was — because a new marks object repaints every loaded node.
-  const branchGeomCache = useRef<{ members: BranchFile['branches'][number]['members'][]; marks: Map<string, Map<number, number>>; colors: Map<number, [number, number, number]> } | null>(null);
+  const branchGeomCache = useRef<{ members: BranchFile['branches'][number]['members'][]; marks: Map<string, Map<number, number>>; colors: Map<number, [number, number, number]>; palette: string; trees: Set<number> } | null>(null);
   const branchGeom = useMemo(() => {
     const members = branchFile.branches.map(b => b.members);
     const c = branchGeomCache.current;
-    if (c && c.members.length === members.length && c.members.every((m, i) => m === members[i])) return c;
+    const trees = new Set<number>(branchFile.branches.map(b => b.treeId).filter((t): t is number => t !== null && t > 0));
+    if (c && c.palette === display.branchPalette && c.members.length === members.length && c.members.every((m, i) => m === members[i])) {
+      return c.trees.size === trees.size && [...trees].every(t => c.trees.has(t)) ? c : { ...c, trees };
+    }
     const colors = new Map<number, [number, number, number]>();
-    for (const b of branchFile.branches) colors.set(b.id, branchColor(b.id));
-    const next = { members, marks: buildMarks(branchFile), colors };
+    for (const b of branchFile.branches) colors.set(b.id, branchColorIn(display.branchPalette, b.id));
+    const marks = c && c.members.length === members.length && c.members.every((m, i) => m === members[i]) ? c.marks : buildMarks(branchFile);
+    const next = { members, marks, colors, palette: display.branchPalette, trees };
     branchGeomCache.current = next;
     return next;
-  }, [branchFile]);
+  }, [branchFile, display.branchPalette]);
   const branchMarks = useMemo<BranchMarksView | null>(() => {
     if (branchGeom.members.length === 0) return null;
-    return { marks: branchGeom.marks, colors: branchGeom.colors, activeId: branchView.activeId, paint: branchView.paint, filter: branchView.filter };
-  }, [branchGeom, branchView]);
+    return {
+      marks: branchGeom.marks, colors: branchGeom.colors, activeId: branchView.activeId, paint: branchView.paint, filter: branchView.filter,
+      greyTrees: display.branchGreyTree && branchView.paint && branchGeom.trees.size > 0 ? branchGeom.trees : null,
+    };
+  }, [branchGeom, branchView, display.branchGreyTree]);
   // Report hand-off summaries — each producing panel writes its own slot on
   // a successful run; the Report panel only reads. See OctreeShellContext's
   // "Report hand-off summaries" section for why these exist (stem taper /
@@ -356,6 +369,7 @@ export default function EditorShell({
       applyToSelection: blocked,
       applyToRecords: blocked,
       selectVisibleUnassigned: blocked,
+      attachToNearest: () => Promise.resolve({ points: 0, trees: 0, left: 0 }),
       undo: () => {},
       redo: () => {},
       newTree: () => {},
@@ -381,7 +395,11 @@ export default function EditorShell({
 
   const setDisplay = useCallback((patch: Partial<DisplayConfig>) => {
     if (patch.heightMode) writeHeightMode(patch.heightMode);
-    setDisplayState(d => ({ ...d, ...patch }));
+    setDisplayState(d => {
+      const next = { ...d, ...patch };
+      if (touchesColourPrefs(patch)) writeColourPrefs(colourPrefsOf(next));
+      return next;
+    });
   }, []);
   // The view's projection switch (ViewHud), a stable callback
   const onProjection = useCallback((p: 'perspective' | 'ortho') => setDisplay({ projection: p }), [setDisplay]);

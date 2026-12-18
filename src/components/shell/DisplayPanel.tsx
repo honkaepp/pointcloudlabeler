@@ -18,7 +18,9 @@ import { runResetAllPreferences, runResetPanelLayout } from './preferencesReset'
 import RangeEditor, { isStretchable, useRampStretch } from './RangeEditor';
 import TreeMetricPicker from './TreeMetricPicker';
 import { treeMetricDef, type TreeMetricKey } from '../../three/treeMetricColors';
-import { Err, Lead, LinkBtn, Note, RunButton } from './panelUi';
+import { Choice, Err, Lead, LinkBtn, Note, RunButton } from './panelUi';
+import { TREE_PALETTES, treeIdColorIn, type TreePalette } from '../../three/palette';
+import { TINT_REACH_MAX, TINT_REACH_MIN } from './colourPrefs';
 import {
   BUILT_IN_LOOKS, applyLook, deleteUserLook, isLookActive, loadUserLooks, lookAvailable, lookFromDisplay, saveUserLook, type Look,
 } from './looks';
@@ -289,6 +291,32 @@ export default function DisplayPanel() {
           </div>
         )}
 
+        {/* The tree palette: which colours the trees get. A colour that
+            sinks into its neighbours', or that the active tree's
+            highlight or a painted branch disappears into, is a palette
+            the user can change. */}
+        {display.colorMode === 'tree_id' && (() => {
+          const p = TREE_PALETTES.find(x => x.id === display.treePalette) ?? TREE_PALETTES[0];
+          return (
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-2">
+                <span className="text-[12px] shrink-0" style={{ color: 'var(--text)' }}>Palette</span>
+                <div className="flex-1 min-w-0">
+                  <Choice value={display.treePalette} onChange={(v) => setDisplay({ treePalette: v as TreePalette })}
+                    options={TREE_PALETTES.map(x => [x.id, x.label] as [TreePalette, string])} />
+                </div>
+              </div>
+              <div className="flex gap-0.5" aria-hidden>
+                {Array.from({ length: 12 }, (_, i) => {
+                  const [r, g, b] = treeIdColorIn(display.treePalette, i + 1);
+                  return <span key={i} className="rounded-sm" style={{ width: 14, height: 10, background: `rgb(${r},${g},${b})` }} />;
+                })}
+              </div>
+              <Note>{p.hint}</Note>
+            </div>
+          );
+        })()}
+
         {/* Unlabelled-point colour — meaningful in the categorical edit modes
             (tree_id ≤ 0, semantic = 0, deadwood = (0, 0)). One picker drives
             all three so the unlabelled baseline reads consistently. */}
@@ -311,6 +339,26 @@ export default function DisplayPanel() {
               <LinkBtn onClick={() => setDisplay({ unlabeledColor: '#787878' })} title="Back to the default grey">reset</LinkBtn>
             </div>
             <Note>The points without a label in this colour mode.</Note>
+            {/* Which tree an unlabelled cluster is likely part of: each
+                unlabelled point a little towards the colour of the tree
+                nearest it (three/nearestTree.ts). Display only. */}
+            {display.colorMode === 'tree_id' && (
+              <>
+                <Switch label="Tint by the nearest tree" on={display.unlabeledTint}
+                  onChange={(v) => setDisplay({ unlabeledTint: v })}
+                  title="Each unlabelled point drawn a little towards the colour of the tree nearest it, more the nearer, so a cluster between two trees shows which it is closer to. Only the colours change — no point gets a tree id"
+                  hint={display.unlabeledTint
+                    ? 'Unlabelled points lean to the colour of the tree nearest them, more the nearer. Ground stays plain; no tree id changes.'
+                    : 'Unlabelled points could lean to the colour of the nearest tree.'} />
+                {display.unlabeledTint && (
+                  <Slider label="Reach" value={`${display.unlabeledTintReach.toFixed(2).replace(/0$/, '')} m`}>
+                    <input type="range" min={TINT_REACH_MIN} max={TINT_REACH_MAX} step={0.25} value={display.unlabeledTintReach}
+                      onChange={(e) => setDisplay({ unlabeledTintReach: parseFloat(e.target.value) })} className="w-full"
+                      title="How far from a tree the tint reaches; farther points stay plain" />
+                  </Slider>
+                )}
+              </>
+            )}
           </div>
         )}
 

@@ -22,6 +22,7 @@
 import type { Vec3 } from '../metrics/branchMeasure';
 import { csvField, csvNum } from '../io/csv';
 import { nodeKey, type NodeKey } from './octreePatches';
+import { cycleEntry, DISTINCT_RGB, OKABE_ITO_RGB } from '../three/palette';
 
 export const BRANCH_FORMAT = 'pointcloudlabeler-branches/1';
 
@@ -470,8 +471,35 @@ const PALETTE: [number, number, number][] = [
   [200, 255, 60], [255, 170, 110], [140, 220, 255], [230, 150, 255],
 ];
 
+/** How cut branches are painted. */
+export type BranchPalette = 'bright' | 'distinct' | 'colorblind';
+
+export const BRANCH_PALETTES: ReadonlyArray<{ id: BranchPalette; label: string; hint: string }> = [
+  { id: 'bright', label: 'Bright', hint: 'Twelve light colours clear of the selection red and the active-tree pink. The default.' },
+  { id: 'distinct', label: 'Distinct', hint: 'The 15 colours of the Distinct tree palette, as unlike each other as colours go.' },
+  { id: 'colorblind', label: 'Colour-blind safe', hint: 'The 7 Okabe–Ito colours, told apart with any colour vision.' },
+];
+
+let branchPalette: BranchPalette = 'bright';
+
+/** Paint branches with `p` from now on; an unknown name is the default. */
+export function setBranchPalette(p: BranchPalette | string | undefined): void {
+  branchPalette = BRANCH_PALETTES.some(x => x.id === p) ? (p as BranchPalette) : 'bright';
+}
+
+export function getBranchPalette(): BranchPalette {
+  return branchPalette;
+}
+
+/** A branch's colour in palette `p`. */
+export function branchColorIn(p: BranchPalette, id: number): [number, number, number] {
+  const list = p === 'distinct' ? DISTINCT_RGB : p === 'colorblind' ? OKABE_ITO_RGB : PALETTE;
+  const c = cycleEntry(list, id);
+  return [c[0], c[1], c[2]];
+}
+
 export function branchColor(id: number): [number, number, number] {
-  return PALETTE[((id - 1) % PALETTE.length + PALETTE.length) % PALETTE.length];
+  return branchColorIn(branchPalette, id);
 }
 
 export function branchColorHex(id: number): string {

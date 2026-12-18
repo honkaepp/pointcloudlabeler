@@ -611,6 +611,21 @@ describe('packed patches', () => {
     expect(s.entries(K)).toEqual(after);
   });
 
+  it('apply a different action to each group, one node in several, as one undo step', () => {
+    const s = new PatchStore();
+    s.loadFrom(new Map([[K, [entry({ pointIdx: 2, semantic: 1 })]]]));
+    const before = s.entries(K);
+    const n = s.applyActions([[K, [2, 9], { treeId: 4 }], [K, [6], { treeId: 7 }], [nodeKey(0, 0), [], { treeId: 1 }]], 'sel');
+    expect(n).toBe(3);
+    const after = [entry({ pointIdx: 2, treeId: 4, semantic: 1 }), entry({ pointIdx: 6, treeId: 7 }), entry({ pointIdx: 9, treeId: 4 })];
+    expect(s.entries(K)).toEqual(after);
+    expect(s.undo()).toEqual({ ok: true, meta: 'sel' });
+    expect(s.entries(K)).toEqual(before);
+    expect(s.undo().ok, 'one step, not one per group').toBe(false);
+    s.redo();
+    expect(s.entries(K)).toEqual(after);
+  });
+
   it('load packed nodes as copies, without going through entry objects', () => {
     const packed = NodePatches.fromEntries([entry({ pointIdx: 4, treeId: 2 }), entry({ pointIdx: 1, deleted: 1 })]);
     const s = new PatchStore();

@@ -701,9 +701,19 @@ export class PatchStore {
    *  path. `groups` lists each node's point indices. One undo step.
    *  Returns the number of points edited. */
   applyAction(groups: Iterable<readonly [NodeKey, ArrayLike<number>]>, action: PatchAction, meta?: unknown): number {
+    const each: Array<readonly [NodeKey, ArrayLike<number>, PatchAction]> = [];
+    for (const [key, idxs] of groups) each.push([key, idxs, action]);
+    return this.applyActions(each, meta);
+  }
+
+  /** Apply a different action to each group of points — the points sent
+   *  to their nearest trees, each to its own — as ONE undo step. A node
+   *  may come more than once, with different points. Returns the number
+   *  of points edited. */
+  applyActions(groups: Iterable<readonly [NodeKey, ArrayLike<number>, PatchAction]>, meta?: unknown): number {
     const segments: UndoSegment[] = [];
     let points = 0;
-    for (const [key, idxs] of groups) {
+    for (const [key, idxs, action] of groups) {
       if (idxs.length === 0) continue;
       const pts = sortedUnique(idxs);
       const seg: UndoSegment = { key, points: pts, action: { ...action }, had: new Uint8Array(pts.length), prev: null };

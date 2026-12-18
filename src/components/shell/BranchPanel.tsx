@@ -32,8 +32,8 @@ import {
 import {
   membersFromSelection, createBranch, assignToBranch, removeFromBranch, deleteBranch, updateBranch,
   addDiameter, addLength, removeMeasurement, promoteMeasurement, baseDiameter, primaryLength,
-  branchColorHex, branchSummaryCsv, measurementsCsv, newMeasurementId,
-  type BranchRecord, type DiameterMeasurement, type LengthMeasurement,
+  branchColorHex, branchSummaryCsv, measurementsCsv, newMeasurementId, BRANCH_PALETTES,
+  type BranchPalette, type BranchRecord, type DiameterMeasurement, type LengthMeasurement,
 } from '../../persistence/branchStore';
 import { sectionOverlay, pathOverlay, mergeOverlays, boundsOf } from './branchOverlay';
 import { saveCsvFile } from '../../io/saveDownload';
@@ -43,7 +43,7 @@ import {
   nowIso, mm, ACTIVE_BTN, SectionReader, LengthDraftView, SavedMeasurements,
   useReading, diameterFrom, type SectionRead, type LengthDraft,
 } from './measureUi';
-import { Check, Disclosure, Err, Lead, LinkBtn, Note, Ok, Section, Segmented, Warn, changedSummary } from './panelUi';
+import { Check, Choice, Disclosure, Err, Lead, LinkBtn, Note, Ok, Section, Segmented, Warn, changedSummary } from './panelUi';
 
 /** Where an action's outcome is shown: under the step that did it. */
 type MsgAt = 'cut' | 'list' | 'diameter' | 'length' | 'export';
@@ -55,6 +55,7 @@ export default function BranchPanel() {
   const {
     api, octree, filters, selectedCount, setWorldPicker, editMode, setEditMode, setTools,
     branchFile, updateBranches, branchError, branchView, setBranchView, setBranchOverlay, togglePanel, visiblePanels,
+    display, setDisplay,
   } = useOctreeShell();
 
   const treeId = filters.isolateTreeId;
@@ -382,6 +383,19 @@ export default function BranchPanel() {
             <Check checked={onlyThisTree} onChange={setOnlyThisTree} title="List only the isolated tree's branches">This tree only</Check>
           )}
         </div>
+        {branchView.paint && (
+          <div className="flex items-center gap-3 flex-wrap">
+            <Check checked={display.branchGreyTree} onChange={(v) => setDisplay({ branchGreyTree: v })}
+              title="Draw the rest of a tree that has cut branches grey, so a branch's colour never sinks into its tree's">Grey the tree under them</Check>
+            <div className="flex items-center gap-1.5 flex-1 min-w-[150px]">
+              <span className="text-[12px] shrink-0" style={{ color: 'var(--text-dim)' }}>Colours</span>
+              <div className="flex-1 min-w-0" title={BRANCH_PALETTES.find(x => x.id === display.branchPalette)?.hint}>
+                <Choice value={display.branchPalette} onChange={(v) => setDisplay({ branchPalette: v as BranchPalette })}
+                  options={BRANCH_PALETTES.map(x => [x.id, x.label] as [BranchPalette, string])} />
+              </div>
+            </div>
+          </div>
+        )}
         <Segmented value={branchView.filter} onChange={(v) => setBranchView({ filter: v })} label="Which points to show" options={[
           { v: 'all', label: 'All', title: 'Show every point' },
           { v: 'hideMarked', label: 'Hide cut', title: 'Hide the branches already cut out (the active one stays) — what is left is still to do' },

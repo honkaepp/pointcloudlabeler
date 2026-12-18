@@ -45,6 +45,9 @@ const PERSISTED_KEYS = new Set<string>([
   // which is the defect this setting exists to fix, returning once a
   // day instead of always.
   'pointcloudlabeler-currency',
+  // The tree palette, the branch palette and the grey tree under painted
+  // branches. Must match shell/colourPrefs.ts's COLOUR_PREFS_KEY.
+  'pointcloudlabeler-colour-prefs',
   // Wood density / carbon fraction behind every biomass figure. Must
   // match metrics/biomassSettings.ts's BIOMASS_SETTINGS_KEY — the
   // Metrics module and the Report panel both read it, and a mismatch

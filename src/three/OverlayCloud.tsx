@@ -76,6 +76,9 @@ interface Props {
    *  ground. See three/terrainGrid.ts. */
   flatten?: boolean;
   fallbackTerrain?: TerrainDisplay | null;
+  /** The tree palette in use (three/palette.ts holds it): a change
+   *  repaints the tree-id colours. */
+  treePalette?: string;
 }
 
 /** What the filters read of an overlay tile's points. */
@@ -126,6 +129,7 @@ void main() { gl_FragColor = vec4(vColor, 1.0); }
 
 export default function OverlayCloud({
   octree, primaryOffset, visible, color, colorMode, filters: primaryFilters, syncFilters, syncExtent, flatten = false, fallbackTerrain = null,
+  treePalette,
 }: Props) {
   const { scene } = useThree();
   const filters = useMemo(
@@ -299,7 +303,7 @@ export default function OverlayCloud({
     colorRef.current = color;
     colorModeRef.current = colorMode;
     for (const tile of tilesRef.current) paintTile(tile, colorMode, color, statsRef.current, extraRangesRef.current, named);
-  }, [color, colorMode, named]);
+  }, [color, colorMode, named, treePalette]);
 
   useEffect(() => {
     filtersRef.current = filters;

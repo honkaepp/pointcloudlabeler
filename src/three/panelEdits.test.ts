@@ -12,7 +12,7 @@ const src = stripComments(readFileSync(new URL('./OctreeView.tsx', import.meta.u
 
 /** The shell API's `name:` entry, up to the next key at its level. */
 function entry(name: string): string {
-  const at = src.indexOf(`      ${name}: (`);
+  const at = Math.max(src.indexOf(`      ${name}: (`), src.indexOf(`      ${name}: async (`));
   expect(at, `${name} in the shell API`).toBeGreaterThan(0);
   const [first, ...rest] = src.slice(at).split('\n');
   const stop = rest.findIndex((l) => /^ {6}[A-Za-z]+:/.test(l));
@@ -29,5 +29,13 @@ describe('an edit made from a panel', () => {
     const body = entry('applyToRecords');
     expect(body).toContain('setStoreVersion(storeRef.current.version)');
     expect(body).toContain('setDirty(true)');
+  });
+  it('is done the same way by the attach to the nearest tree, and waits like the others while the cloud is rewritten', () => {
+    const body = entry('attachToNearest');
+    expect(body).toContain('setStoreVersion(storeRef.current.version)');
+    expect(body).toContain('setDirty(true)');
+    expect(body).toContain('clearSelection()');
+    const shell = stripComments(readFileSync(new URL('../components/shell/EditorShell.tsx', import.meta.url), 'utf8'));
+    expect(shell).toMatch(/attachToNearest: \(\) => Promise\.resolve\(\{ points: 0, trees: 0, left: 0 \}\)/);
   });
 });

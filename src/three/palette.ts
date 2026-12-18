@@ -121,16 +121,87 @@ export function hslToRgb(h: number, s: number, l: number): [number, number, numb
   return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
 }
 
-/** Colour for a tree id, 0–255. Callers that treat id ≤ 0 as unassigned
- *  should test that themselves — this answers for any id, including the
- *  negative ones a segmentation tool may have written. */
+// ---- Tree palettes -----------------------------------------------------
+//
+// A tree's colour has to read against its neighbours AND against what is
+// drawn over it — the active tree's highlight, a selection, painted
+// branches — and no one palette is best at both, nor for every eye. So
+// the palette is the user's choice (Display → Tree id), held here, in
+// the one module every surface asks, so a tree is still the same colour
+// everywhere it appears.
+
+/** How tree ids are coloured. */
+export type TreePalette = 'vivid' | 'distinct' | 'colorblind' | 'muted';
+
+export const TREE_PALETTES: ReadonlyArray<{ id: TreePalette; label: string; hint: string }> = [
+  { id: 'vivid', label: 'Vivid', hint: 'Bright hues spread round the colour wheel, a new one for every id. The default.' },
+  { id: 'distinct', label: 'Distinct', hint: '15 colours chosen to be as unlike each other as colours go, none of them the selection red or the active pink. Ids 15 apart share a colour.' },
+  { id: 'colorblind', label: 'Colour-blind safe', hint: 'The 7 Okabe–Ito colours, told apart with any colour vision. Ids 7 apart share a colour.' },
+  { id: 'muted', label: 'Muted', hint: 'Soft colours, so the active tree, a selection and painted branches stand out against them.' },
+];
+
+/** Fifteen colours as unlike each other as colours go (Trubetskoy's
+ *  distinct colours, without the red of a selection, the magenta of the
+ *  active tree, and the ones too dark for a dark background). */
+export const DISTINCT_RGB: ReadonlyArray<readonly [number, number, number]> = [
+  [60, 180, 75], [255, 225, 25], [67, 99, 216], [245, 130, 49], [145, 30, 180],
+  [66, 212, 244], [191, 239, 69], [250, 190, 212], [70, 153, 144], [220, 190, 255],
+  [154, 99, 36], [255, 250, 200], [170, 255, 195], [128, 128, 0], [255, 216, 177],
+];
+
+/** The Okabe–Ito colours (black left out: it is the background's). */
+export const OKABE_ITO_RGB: ReadonlyArray<readonly [number, number, number]> = [
+  [230, 159, 0], [86, 180, 233], [0, 158, 115], [240, 228, 66], [0, 114, 178], [213, 94, 0], [204, 121, 167],
+];
+
+export const MUTED_SAT = 0.35;
+export const MUTED_LIGHT = 0.62;
+
+let treePalette: TreePalette = 'vivid';
+
+/** Colour every surface's trees with `p` from now on. An unknown name is
+ *  the default, so a preference from a newer version cannot break this. */
+export function setTreePalette(p: TreePalette | string | undefined): void {
+  treePalette = TREE_PALETTES.some(x => x.id === p) ? (p as TreePalette) : 'vivid';
+}
+
+export function getTreePalette(): TreePalette {
+  return treePalette;
+}
+
+/** The entry of a list an id lands on — any integer id, negative ones
+ *  included, wraps into it; id 1 takes the first. */
+export function cycleEntry<T>(list: ReadonlyArray<T>, id: number): T {
+  const n = list.length;
+  const i = Number.isFinite(id) ? Math.trunc(id) : 0;
+  return list[(((i - 1) % n) + n) % n];
+}
+
+/** Colour for a tree id in palette `p`, 0–255. */
+export function treeIdColorIn(p: TreePalette, id: number): [number, number, number] {
+  switch (p) {
+    case 'distinct': { const c = cycleEntry(DISTINCT_RGB, id); return [c[0], c[1], c[2]]; }
+    case 'colorblind': { const c = cycleEntry(OKABE_ITO_RGB, id); return [c[0], c[1], c[2]]; }
+    case 'muted': return hslToRgb(id * GOLDEN, MUTED_SAT, MUTED_LIGHT);
+    default: return hslToRgb(id * GOLDEN, TREE_SAT, TREE_LIGHT);
+  }
+}
+
+/** Colour for a tree id, 0–255, in the palette chosen. Callers that
+ *  treat id ≤ 0 as unassigned should test that themselves — this answers
+ *  for any id, including the negative ones a segmentation tool may have
+ *  written. */
 export function treeIdColor(id: number): [number, number, number] {
-  return hslToRgb(id * GOLDEN, TREE_SAT, TREE_LIGHT);
+  return treeIdColorIn(treePalette, id);
 }
 
 /** Colour for a tree id, 0–1, for buffers that hold float colours. */
 export function treeIdColor01(id: number): [number, number, number] {
-  return hslToRgb01(id * GOLDEN, TREE_SAT, TREE_LIGHT);
+  switch (treePalette) {
+    case 'vivid': return hslToRgb01(id * GOLDEN, TREE_SAT, TREE_LIGHT);
+    case 'muted': return hslToRgb01(id * GOLDEN, MUTED_SAT, MUTED_LIGHT);
+    default: { const [r, g, b] = treeIdColor(id); return [r / 255, g / 255, b / 255]; }
+  }
 }
 
 /** ASPRS classification palette, 0–255. */

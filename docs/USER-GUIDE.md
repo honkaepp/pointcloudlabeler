@@ -730,7 +730,9 @@ The range is kept for each colour mode separately. If **Intensity** shows a note
 
 Under the range, the **Ramp** — Forest (the default), Viridis, Plasma, Magma, Inferno, Cividis, Turbo, Ocean, Spectral, RdYlGn, Grayscale, or **Custom** with two colours you pick.
 
-**Unlabelled colour** (in the Tree id, Tree metrics, Semantic and deadwood modes) is the colour of points without a label; **reset** gives back the default grey. **Colour legend** (on by default) shows the scale in the lower-left corner of the view. The legend is also a control: click a class or semantic swatch to hide those points (Alt-click shows only them), type the ramp's ends, or press **Auto** or **Reset**.
+**Palette** (in the Tree id mode) chooses the trees' colours, with a strip of the first twelve beside it: **Vivid** (bright hues round the colour wheel, a new one for every id — the default), **Distinct** (15 colours as unlike each other as colours go, none of them the selection red or the active pink), **Colour-blind safe** (the 7 Okabe–Ito colours) or **Muted** (soft colours, so the active tree, a selection and painted branches stand out). Every panel that shows a tree's colour follows it, and it is kept for the next time.
+
+**Unlabelled colour** (in the Tree id, Tree metrics, Semantic and deadwood modes) is the colour of points without a label; **reset** gives back the default grey. **Tint by the nearest tree** (in the Tree id mode, on by default) draws each unlabelled point a little towards the colour of the tree nearest it — half way in the tree's own half-metre cells, less and less out to **Reach** (0.5–3 m, default 1.5 m) — so a cluster between two trees shows which it is closer to. Ground points and points farther than the reach stay plain. Only the colours change: no point gets a tree id. It is kept for the next time. **Colour legend** (on by default) shows the scale in the lower-left corner of the view. The legend is also a control: click a class or semantic swatch to hide those points (Alt-click shows only them), type the ramp's ends, or press **Auto** or **Reset**.
 
 #### Lighting & shading
 
@@ -1125,6 +1127,8 @@ Each new shape adds to the selection; hold Alt while you draw to take points awa
 2. Select the points.
 3. **Assign** (<kbd>A</kbd>) gives them the active id; **Reset** (<kbd>R</kbd>) sets them back to 0, no tree.
 
+**Attach to the nearest tree** (closed until you open it; nothing happens until you press its button) gives each selected **unlabelled** point the id of the tree nearest it, if one is within **Reach** (0.5–3 m, default 1.5 m) — the tree the Display panel's [tint](#display) leans it towards, so the colours show what it will do; the reach is the tint's. Points that already have a tree are not touched; ground points and points farther from every tree are left, and the panel says how many. Selected points not yet drawn at full detail are read from the cloud, so a lasso takes all of its points. It is one edit: <kbd>Ctrl+Z</kbd> undoes it and gives the selection back.
+
 **More options → Highlight colour** sets the colour the active tree is drawn in (pink by default). **Reset every tree_id…** sets every point of the cloud back to 0, after asking: it is saved at once and cannot be undone.
 
 ##### Semantic
@@ -1147,7 +1151,8 @@ The labels export as the `standing_deadwood` and `laying_deadwood` columns. **Mo
 
 - <kbd>A</kbd> follows the colour mode: a tree id in Tree id colours, a deadwood id in a deadwood mode, the stem label in Semantic. In Height or Class colours it does nothing.
 - **Assign** overwrites earlier labels without asking; look at the colours first.
-- The whole-cloud resets cannot be undone; **Assign**, **Reset** and **Delete** can.
+- The whole-cloud resets cannot be undone; **Assign**, **Reset**, **Attach to the nearest tree** and **Delete** can.
+- **Attach to the nearest tree** decides by distance alone: a branch tip of one tree inside another's crown goes to whichever is nearer. Lasso one gap at a time and look at the colours before you press it.
 - To fix one tree, start in [Tree review](#review): it isolates the tree with its surroundings and makes it the active id.
 
 See also: [Selecting points](#selection) · [Tree ids and labels](#labels) · [History](#history) · [Display](#display) · [Filters](#filters) · [Tree review](#review) · [Auto-segment](#segment)
@@ -1522,6 +1527,7 @@ Under the section the panel shows the *circle fit* (the diameter of a circle fit
 #### Keeping track
 
 - **Paint branches** draws every cut branch in its own colour; **All**, **Hide cut** (hides the branches already cut, so what is left shows) and **Only active** choose what is shown.
+- **Grey the tree under them** (on at first) draws the rest of a tree that has cut branches grey, so a branch's colour never sinks into its tree's. **Colours** chooses the branches' palette: **Bright** (twelve light colours clear of the selection red and the active pink), **Distinct** or **Colour-blind safe**. Both are kept for the next time.
 - **This tree only** limits the list to the isolated tree's branches.
 - Each row shows the branch's points, base diameter (Ø) and length; ✓ marks it done, ⌖ frames it, ✕ deletes the branch and its readings (its points stay in the cloud).
 - The active branch has a name and a note you can edit, and ↻ reads its points again after more of the cloud has loaded.

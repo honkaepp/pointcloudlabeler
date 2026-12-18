@@ -146,7 +146,7 @@ describe('the mode in the point colouring', () => {
     expect(view).toContain('() => ({ shade, treeColors: treeColours?.colors ?? null, classLut }),');
     // the legend is the trees' range, and a recolour follows the colours
     expect(view).toContain('legend = treeColoursRef.current?.range ?? null;');
-    expect(view).toMatch(/\}, \[display\.colorMode, display\.ramp, display\.customRamp, activeTreeId, activeStandingId, activeLayingId, activeRgb, unlabeledRgb, spans, paint, hydrateExtraColumn\]\);/);
+    expect(view).toMatch(/\}, \[display\.colorMode, display\.ramp, display\.customRamp, display\.treePalette, activeTreeId, activeStandingId, activeLayingId, activeRgb, unlabeledRgb, spans, paint, hydrateExtraColumn\]\);/);
     expect(read('../components/shell/TreeGrowthPanel.tsx')).toContain('publishTreeGrowth(octree.dir, result?.matches ?? null);');
     expect(read('../components/shell/QcPanel.tsx')).toContain('publishTreeQc(octree.dir, metrics, flags);');
     expect(read('../components/shell/DisplayPanel.tsx')).toContain("{display.colorMode === 'tree_metric' && <TreeMetricPicker />}");

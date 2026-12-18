@@ -14,7 +14,8 @@ import { isDeadwoodExtra } from '../../persistence/octreeReader';
 import { deadwoodAssignId } from './deadwoodId';
 import { useKeybindings, formatChord, keySuffix, type KeyActionId } from '../../state/keybindings';
 import { confirmDialog } from '../../ui/dialogs';
-import { Disclosure, Lead, LinkBtn, Note, Section, Segmented, Warn } from './panelUi';
+import { Disclosure, Lead, LinkBtn, Note, Ok, Section, Segmented, Warn } from './panelUi';
+import { TINT_REACH_MAX, TINT_REACH_MIN } from './colourPrefs';
 
 const TOOL_HINT: Record<SelectTool, string> = {
   lasso: 'Draw round the points.',
@@ -234,6 +235,7 @@ function TreeIdEditor({ ready, hasSel }: { ready: boolean; hasSel: boolean }) {
         >Reset{resetKey && <Kbd>{resetKey}</Kbd>}</button>
       </div>
       <Note><b>Assign</b> gives the selection the active id; <b>Reset</b> sets it back to 0, no tree. <b>Shift</b>+click a tree in the view to make its id active.</Note>
+      <AttachToNearest ready={ready} hasSel={hasSel} />
       <Disclosure title="More options" open={more} setOpen={setMore} summary="highlight colour · reset the whole cloud">
         <HighlightColour title="The colour the active tree is drawn in" />
         <ResetColumnButton
@@ -244,6 +246,61 @@ function TreeIdEditor({ ready, hasSel }: { ready: boolean; hasSel: boolean }) {
         />
       </Disclosure>
     </>
+  );
+}
+
+/** An optional step, closed until opened, that does nothing until its
+ *  button is pressed: each selected unlabelled point to the tree nearest
+ *  it within the reach — the tree the Display panel's tint leans it
+ *  towards (the reach is the tint's), so the colours preview it. */
+function AttachToNearest({ ready, hasSel }: { ready: boolean; hasSel: boolean }) {
+  const { api, display, setDisplay, selectedCount, datasetBusy } = useOctreeShell();
+  const keys = useKeybindings();
+  const undoKey = keys['edit.undo'] ? formatChord(keys['edit.undo']) : '';
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const reach = display.unlabeledTintReach;
+  const metres = `${reach.toFixed(2).replace(/0$/, '')} m`;
+  const run = async () => {
+    if (!api) return;
+    setBusy(true);
+    setSaid(null);
+    try {
+      const r = await api.attachToNearest(reach);
+      const left = r.left > 0 ? ` ${r.left.toLocaleString()} left: ground, or farther than ${metres} from every tree.` : '';
+      setSaid(r.points > 0
+        ? { ok: true, text: `Attached ${r.points.toLocaleString()} points to ${r.trees.toLocaleString()} ${r.trees === 1 ? 'tree' : 'trees'}.${left}${undoKey ? ` ${undoKey} undoes it.` : ''}` }
+        : { ok: false, text: r.left > 0 ? `None attached.${left}` : 'None of the selected points is unlabelled.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Disclosure title="Attach to the nearest tree" open={open} setOpen={setOpen} summary="unlabelled points near a tree">
+      <div className="flex flex-col gap-2">
+        <Note>
+          Gives each selected <b>unlabelled</b> point the tree nearest it, if one is within the reach: the tree the
+          tint (Display → Tint by the nearest tree) leans it towards. Points that have a tree, ground points and
+          points farther out are left as they are. One edit, undone at once.
+        </Note>
+        <label className="flex flex-col gap-1">
+          <span className="flex items-center justify-between text-[12px]" style={{ color: 'var(--text)' }}>
+            Reach <span className="mono text-[11px]" style={{ color: 'var(--text-dim)' }}>{metres}</span>
+          </span>
+          <input type="range" min={TINT_REACH_MIN} max={TINT_REACH_MAX} step={0.25} value={reach}
+            onChange={(e) => setDisplay({ unlabeledTintReach: parseFloat(e.target.value) })} className="w-full"
+            title="How far from a tree a point can be and still be attached to it; the tint's reach too" />
+        </label>
+        <button
+          className="btn !h-8 !px-2 text-[12px] justify-center"
+          disabled={!ready || !hasSel || busy || datasetBusy}
+          onClick={() => void run()}
+          title="Give each selected unlabelled point the id of the tree nearest it within the reach"
+        >{busy ? 'Attaching…' : hasSel ? `Attach ${selectedCount.toLocaleString()} selected → nearest trees` : 'Select points to attach'}</button>
+        {said && (said.ok ? <Ok>{said.text}</Ok> : <Note>{said.text}</Note>)}
+      </div>
+    </Disclosure>
   );
 }
 

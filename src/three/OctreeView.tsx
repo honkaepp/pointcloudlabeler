@@ -58,6 +58,7 @@ import {
 } from './filterGeometry';
 import { forcedRecordSet } from './forcedRecords';
 import { StrayReachBuilder, isApart, type RingBox, type StrayReach } from './strayReach';
+import { buildNearestTree, planAttach, tintUnlabelled, type AttachPlan, type NearestTree } from './nearestTree';
 import {
   drawnPosition, getTreeShift, shiftForView, shiftSlots, subscribeTreeShift, type ShiftView,
 } from './treeShift';
@@ -93,7 +94,7 @@ import type {
   ColorMode, ColorRamp, DisplayConfig, ToolsConfig, FilterConfig, GroundParams, SegmentParams, DeadwoodParams,
   ViewerStats, OctreeShellApi, SkeletonTransferParams, SkeletonTransferResult, ColorHistogram,
   LeafWoodParams, TreeIsoParams, Li2012Params, M3C2Params, M3C2Result,
-  StemTaperParams, StemTaperResult, BranchMarksView, BranchOverlayData,
+  StemTaperParams, StemTaperResult, BranchMarksView, BranchOverlayData, AttachResult,
 } from '../components/shell/OctreeShellContext';
 import type { ForestParams, ForestResult } from '../components/shell/forest';
 import { ViewCamera, isOrtho, orthoHalfHeight, orthoSizingDistance, syncOrtho } from './viewCamera';
@@ -104,6 +105,7 @@ import {
   publishTreeMetrics, subscribeTreeData, treeColorTexture, treeData, treeMetricDef, treeValueRange, treeValues,
 } from './treeMetricColors';
 import { cachedTreeMetrics, type MetricsSource } from '../metrics/loadMetrics';
+import { greyUnbranched } from './branchPaint';
 
 /** Live subset-preview clip box (world X/Y/Z ranges), shared with the
  *  streamer so freshly-loaded nodes get clipped the same as resident ones. */
@@ -417,6 +419,11 @@ interface SharedShaderUniforms {
    *  from it (strayReach.ts), read by every node as it loads, and the
    *  call that has it built again once a burst of loads settles. */
   stray: { reach: StrayReach | null; stale: (ln: LoadedNode) => void };
+  /** Not a uniform: the nearest tree of each place near one
+   *  (nearestTree.ts), which the unlabelled points are tinted towards in
+   *  the Tree id colours — null while that is off — and the call that
+   *  has it built again when loads or edits change the trees. */
+  nearest: { grid: NearestTree | null; stale: (ln: LoadedNode, edited: boolean) => void };
   /** Tree Review's pull-apart (treeShift.ts): the view offset of each
    *  moved tree, one RGBA float texel per slot (slot 0 = none), read by
    *  the vertex shader through the per-point slot (aShift). uShiftTexSize
@@ -491,6 +498,7 @@ function createSharedUniforms(): SharedShaderUniforms {
     relief: 0,
     branch: { current: null },
     stray: { reach: null, stale: () => {} },
+    nearest: { grid: null, stale: () => {} },
     uShiftTex: { value: shiftTexture(new Float32Array(4), 1, 1) },
     uShiftTexSize: { value: new THREE.Vector2(1, 1) },
     shift: null,
@@ -757,6 +765,9 @@ export interface EditApi {
    *  visible grey ring IS the candidate set, so this replaces a fiddly
    *  lasso with one click. */
   selectVisibleUnassigned: () => number;
+  /** See OctreeShellApi.attachToNearest: writes the edit (one undo step
+   *  that gives the selection back) and says what it did. */
+  attachToNearest: (reach: number) => Promise<AttachResult>;
   /** Screen-space eyedropper: returns the tree_id of the frontmost point
    *  under the cursor (within a few px), or null if nothing is hit. */
   pickTreeIdAt: (x: number, y: number) => number | null;
@@ -1557,6 +1568,17 @@ export default function OctreeView({
         return n;
       },
       selectVisibleUnassigned: () => editApiRef.current?.selectVisibleUnassigned() ?? 0,
+      // An edit like Assign: the selection is cleared so the points show
+      // their new trees, the view redraws them, the dataset is unsaved.
+      attachToNearest: async (reach) => {
+        const r = await editApiRef.current?.attachToNearest(reach) ?? { points: 0, trees: 0, left: 0 };
+        if (r.points > 0) {
+          editApiRef.current?.clearSelection();
+          setStoreVersion(storeRef.current.version);
+          setDirty(true);
+        }
+        return r;
+      },
       pickScenePointAt: (x, y, maxSamples) => editApiRef.current?.pickScenePointAt(x, y, maxSamples) ?? null,
       colorHistogram: (bins) => editApiRef.current?.colorHistogram(bins) ?? null,
       classifyGround: (params) => doClassifyGround(params),
@@ -1741,6 +1763,7 @@ export default function OctreeView({
             syncExtent={c.syncExtent}
             flatten={display.heightMode === 'above_ground'}
             fallbackTerrain={heights.flattenWith}
+            treePalette={display.treePalette}
           />
         ))}
         <OctreeSelectController
@@ -3223,6 +3246,36 @@ export function NodeStreamer({
   // Freshly loaded nodes ask for the isolated tree's reach to be built
   // again (strayReach.ts) through the shared holder.
   sharedUniformsRef.current.stray.stale = strayReachStale;
+
+  // The nearest tree of each place near one (nearestTree.ts), which the
+  // unlabelled points are tinted towards in the Tree id colours: built
+  // from every loaded point when the tint comes on, and again a moment
+  // after an edit changes tree ids or loads add a quarter more tree
+  // points than it was built from — between rebuilds a newly loaded
+  // point is tinted by the grid there is.
+  const [nearestEpoch, setNearestEpoch] = useState(0);
+  const nearestTimerRef = useRef<number | null>(null);
+  /** Tree points the grid was built from, and loaded since. */
+  const nearestCountRef = useRef({ built: 0, added: 0 });
+  const nearestStale = useCallback((ln: LoadedNode, edited: boolean) => {
+    const d = displayRef.current;
+    if (d.colorMode !== 'tree_id' || !d.unlabeledTint) return;
+    if (!edited) {
+      const ids = ln.treeIds;
+      let k = 0;
+      for (let i = 0; i < ids.length; i++) if (ids[i] > 0) k++;
+      if (k === 0) return;
+      const c = nearestCountRef.current;
+      c.added += k;
+      if (sharedUniformsRef.current.nearest.grid && c.added < 0.25 * c.built) return;
+    }
+    // at most once in a while: a long stream of loads still sees its
+    // trees come in, a burst of edits is built for once
+    if (nearestTimerRef.current !== null) return;
+    nearestTimerRef.current = window.setTimeout(() => { nearestTimerRef.current = null; setNearestEpoch((e) => e + 1); }, 800);
+  }, []);
+  useEffect(() => () => { if (nearestTimerRef.current !== null) window.clearTimeout(nearestTimerRef.current); }, []);
+  sharedUniformsRef.current.nearest.stale = nearestStale;
   // Keep the shared render-state's active tree id + highlight colour in
   // sync so loaders + colourers (incl. freshly-streamed nodes) match.
   sharedUniformsRef.current.activeTreeId = activeTreeId;
@@ -3438,6 +3491,8 @@ export function NodeStreamer({
     // before the colours, which paint the isolated tree's strays.
     ln.filterPass = applyFilters(ln, filtersRef.current, octree.meta.offset, sharedUniformsRef.current.stray.reach);
     strayReachStale(ln);
+    // Its tree ids may have changed: the nearest trees are built again.
+    sharedUniformsRef.current.nearest.stale(ln, true);
     applyPreviewClip(ln, subsetPreviewRef.current, octree.meta.offset);
     paintNode(ln, sharedUniformsRef.current, displayRef.current);
     // A point whose tree id changed is drawn where its new tree is.
@@ -3529,6 +3584,38 @@ export function NodeStreamer({
     await Promise.all(Array.from({ length: 6 }, worker));
   }, [octree]);
 
+  // The nearest trees for the tint of the unlabelled points: built when
+  // the tint is on in the Tree id colours (again when its reach changes,
+  // or loads or edits ask, see nearestStale), dropped when it is off.
+  // Declared before the recolour below: when the colour mode changes,
+  // that one paints every node with the grid built here; otherwise this
+  // repaints the nodes the tint shows on.
+  const nearestModeRef = useRef(display.colorMode);
+  useEffect(() => {
+    const su = sharedUniformsRef.current;
+    const modeChanged = nearestModeRef.current !== display.colorMode;
+    nearestModeRef.current = display.colorMode;
+    const had = su.nearest.grid !== null;
+    const on = display.colorMode === 'tree_id' && display.unlabeledTint;
+    const nodes = [...new Set([...loadedRef.current.values(), ...pendingGpuRef.current])];
+    if (on) {
+      su.nearest.grid = buildNearestTree(display.unlabeledTintReach, nodes);
+      let built = 0;
+      for (const ln of nodes) for (let i = 0; i < ln.treeIds.length; i++) if (ln.treeIds[i] > 0) built++;
+      nearestCountRef.current = { built, added: 0 };
+    } else {
+      su.nearest.grid = null;
+    }
+    if (modeChanged || (!had && !su.nearest.grid)) return;
+    for (const ln of nodes) {
+      if (!ln.treeIds.some((v) => v <= 0)) continue;
+      paintNode(ln, su, displayRef.current);
+      const ca = ln.geom?.attributes.color as THREE.BufferAttribute | undefined;
+      if (ca) ca.needsUpdate = true;
+    }
+    invalidate();
+  }, [display.colorMode, display.unlabeledTint, display.unlabeledTintReach, nearestEpoch, invalidate]);
+
   // Recolour every loaded node when the colour mode, ramp, custom-ramp
   // colours, the active tree, the highlight colour, or any per-extra
   // range override changes. The custom ramp's stops are pushed to the
@@ -3554,7 +3641,7 @@ export function NodeStreamer({
       if (extraName && !ln.extras[extraName]) missing.push(ln);
     }
     if (extraName && missing.length > 0) void hydrateExtraColumn(missing, extraName, recolor);
-  }, [display.colorMode, display.ramp, display.customRamp, activeTreeId, activeStandingId, activeLayingId, activeRgb, unlabeledRgb, spans, paint, hydrateExtraColumn]);
+  }, [display.colorMode, display.ramp, display.customRamp, display.treePalette, activeTreeId, activeStandingId, activeLayingId, activeRgb, unlabeledRgb, spans, paint, hydrateExtraColumn]);
 
   // Load the merge overlay (treemap.json) when the dataset changes, then
   // re-fold via the remapVersion bump below.
@@ -4722,6 +4809,65 @@ export function NodeStreamer({
         onSelectionChange(countAll());
         return added;
       },
+      attachToNearest: async (reach) => {
+        // The selection a lasso is still extending to unloaded points is
+        // waited for, so its far points are not left out.
+        for (let t = 0; deepSelPendingRef.current > 0 && t < 600; t++) await new Promise((r) => setTimeout(r, 100));
+        const snapshot: SelectionSnapshot = [];
+        for (const [key, set] of selStore) if (set.size > 0) snapshot.push([key as PatchNodeKey, [...set]]);
+        if (snapshot.length === 0) return { points: 0, trees: 0, left: 0 };
+        // The trees as the view holds them: every loaded point, with
+        // its edits and merges.
+        const nodes = [...new Set([...loadedRef.current.values(), ...pendingGpuRef.current])];
+        const grid = buildNearestTree(reach, nodes);
+        if (!grid) return { points: 0, trees: 0, left: 0 };
+        const plans: Array<[PatchNodeKey, AttachPlan]> = [];
+        for (const [key, idxs] of snapshot) {
+          const rec = parseInt(key.slice(key.indexOf(':') + 1), 10);
+          const plan: AttachPlan = { byTree: new Map(), left: 0 };
+          const ln = loadedRef.current.get(rec);
+          if (ln) {
+            planAttach(plan, idxs, ln.positions, ln.treeIds, ln.deleted, ln.classification, grid);
+          } else {
+            // A selected node not streamed in: read it as the deep
+            // selection did, its edits and merges replayed.
+            const r = octree.records[rec];
+            if (!r) continue;
+            let data: { positions: Float32Array; treeIds: Int32Array; classification: Uint8Array };
+            try {
+              data = await readNodeSelectData(octree.dir, r.byteOffset, r.byteSize, octree.meta.pointBytes, octree.meta.scale, octree.meta.offset);
+            } catch (e) {
+              console.warn(`attach: node rec=${rec} fetch failed`, e);
+              continue;
+            }
+            const count = data.treeIds.length;
+            const deleted = new Uint8Array(count);
+            const entries = storeRef.current.map.get(key);
+            if (entries) {
+              for (let k = 0; k < entries.count; k++) {
+                const pi = entries.pointIdx[k];
+                if (pi >= count) continue;
+                if (entries.treeId[k] >= 0) data.treeIds[pi] = entries.treeId[k];
+                if (entries.deleted[k] === 1) deleted[pi] = 1;
+                else if (entries.deleted[k] === 2) deleted[pi] = 0;
+              }
+            }
+            applyRemapInPlace(data.treeIds, sharedUniformsRef.current.remap);
+            planAttach(plan, idxs, data.positions, data.treeIds, deleted, data.classification, grid);
+          }
+          plans.push([key, plan]);
+        }
+        const groups: Array<readonly [PatchNodeKey, number[], PatchAction]> = [];
+        const trees = new Set<number>();
+        let left = 0;
+        for (const [key, plan] of plans) {
+          left += plan.left;
+          for (const [id, idxs] of plan.byTree) { groups.push([key, idxs, { treeId: id }]); trees.add(id); }
+        }
+        // One undo step, which gives the selection back like an Assign.
+        const points = storeRef.current.applyActions(groups, snapshot);
+        return { points, trees: points > 0 ? trees.size : 0, left };
+      },
       restoreSelection: (snap) => {
         // Replace the live selection with the snapshot an undone apply
         // consumed. Same invalidation as clearSelection: any in-flight
@@ -5478,6 +5624,7 @@ async function loadNode(
     // terrain the streamer holds.
     ln.filterPass = applyFilters(ln, filtersRef.current, octree.meta.offset, shared.stray.reach);
     shared.stray.stale(ln);
+    shared.nearest.stale(ln, false);
     applyPreviewClip(ln, previewRef.current, octree.meta.offset);
     paintNode(ln, shared, displayRef.current);
     // Tree Review's pull-apart, when something is moved: this node's
@@ -5810,11 +5957,14 @@ function paintBranches(ln: LoadedNode): void {
   const bm = ln.branchRef?.current ?? null;
   if (!bm || !bm.paint) return;
   const inner = bm.marks.get(patchNodeKey(ln.tile, ln.record));
-  if (!inner || inner.size === 0) return;
   const colorAttr = ln.geom?.attributes.color as THREE.BufferAttribute | undefined;
   if (!colorAttr) return;
   const colors = colorAttr.array as Uint8Array;
   const sel = ln.selection;
+  // The rest of a cut tree grey first — also in a node that holds none
+  // of its branches' points.
+  if (bm.greyTrees) greyUnbranched(colors, ln.treeIds, bm.greyTrees, inner, sel);
+  if (!inner || inner.size === 0) return;
   const n = ln.treeIds.length;
   for (const [i, id] of inner) {
     if (i >= n) continue;
@@ -5843,6 +5993,7 @@ function paintNode(ln: LoadedNode, shared: SharedShaderUniforms, display: Displa
     { tree: shared.activeTreeId, standing: shared.activeStandingId, laying: shared.activeLayingId },
     shared.activeTreeRgb, s?.height, s?.extra, shared.unlabeledRgb,
     s ? { x: s.x, y: s.y } : undefined, s?.intensity ?? undefined, shared.paint,
+    display.unlabeledTint ? shared.nearest.grid : null,
   );
 }
 
@@ -5965,11 +6116,25 @@ export function colorNode(
   /** The class palette, the tree-metric colours and the intensity
    *  shading (PaintExtras); absent: none of them. */
   paint?: PaintExtras,
+  /** In the Tree id colours, the nearest trees the unlabelled points are
+   *  tinted towards (nearestTree.ts); null or absent: no tint. */
+  nearest?: NearestTree | null,
 ): void {
   refreshNodeColors(ln, mode, ramp, heightSpan, extraRanges, unlabeledRgb, axisSpans, intensitySpan, paint);
   // Shading by intensity over the mode's colours (not over the
   // selection, the highlight, the branches or the strays painted next).
   if (paint?.shade && mode !== 'intensity') shadeByIntensity(ln, paint.shade);
+  // The unlabelled points towards their nearest tree, in the colour that
+  // tree is drawn in (the highlight's for the active one).
+  if (mode === 'tree_id' && nearest) {
+    const ca = ln.geom?.attributes.color as THREE.BufferAttribute | undefined;
+    if (ca) {
+      tintUnlabelled(
+        ca.array as Uint8Array, ln.positions, ln.treeIds, ln.selection, ln.classification, nearest,
+        (id) => (id === activeIds.tree ? activeRgb : treeIdColor(id)),
+      );
+    }
+  }
   if ((mode === 'tree_id' || mode === 'tree_metric') && activeIds.tree > 0) {
     applyActiveHighlight(ln, ln.treeIds, activeIds.tree, activeRgb);
   } else if (mode === 'standing_deadwood' && activeIds.standing > 0 && ln.standingDeadwood) {
